@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>More</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f5f0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4f5f0;font-family:Geist, system-ui, sans-serif;color:#12171a;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+  <div style="flex:1;overflow:hidden;padding:20px 20px 100px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:center;gap:12px">
+      <span style="width:52px;height:52px;border-radius:16px;background:#12171a;color:#ddf85c;font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center">MK</span>
+      <div style="flex:1">
+        <h1 style="margin:0;font-size:20px;font-weight:600">Minhaj Kabir</h1>
+        <p style="margin:0;font-size:13px;color:#5d6569">Turf owner · 2 turfs, both live</p>
+      </div>
+    </div>
+
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="width:46px;height:46px;border-radius:12px;background:#d9e4c4;color:#4e6b00;display:flex;align-items:center;justify-content:center">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M3 10h3v4H3M21 10h-3v4h3"/></svg>
+        </span>
+        <div style="flex:1;min-width:0">
+          <p style="margin:0;font-size:15px;font-weight:600">Mohammadpur Football Hub</p>
+          <p style="margin:0;font-family:'Geist Mono', monospace;font-size:12px;color:#5d6569">TS-5356 · turfsides.com/FDJV346</p>
+        </div>
+        <button type="button" aria-label="Share turf link" style="width:44px;height:44px;border-radius:12px;border:1px solid #e1e4dc;background:#ffffff;display:flex;align-items:center;justify-content:center">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg>
+        </button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;border-top:1px solid #eceee8;padding-top:12px">
+        <div style="flex:1">
+          <p style="margin:0;font-size:14px;font-weight:600">Accepting bookings</p>
+          <p style="margin:0;font-size:12px;color:#5d6569">{{ pauseNote }}</p>
+        </div>
+        <button type="button" role="switch" aria-checked="{{ openStr }}" aria-label="Accepting bookings" onClick="{{ toggle }}" style="width:52px;height:32px;border-radius:999px;border:0;padding:3px;background:{{ trackBg }};display:flex;justify-content:{{ knobSide }}">
+          <span style="width:26px;height:26px;border-radius:50%;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.25)"></span>
+        </button>
+      </div>
+    </div>
+
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:20px;padding:4px 16px">
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid #eceee8">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Turfs, sessions &amp; prices</span>
+        <span style="font-size:13px;color:#5d6569">2</span>
+      </a>
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid #eceee8">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Closures</span>
+        <span style="font-size:13px;color:#5d6569">1 upcoming</span>
+      </a>
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid #eceee8">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Tournaments</span>
+        <span style="font-size:13px;color:#5d6569">Winter Cup · 6/8 teams</span>
+      </a>
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid #eceee8">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Reviews</span>
+        <span style="font-size:13px;color:#5d6569">★ 4.7 · 128</span>
+      </a>
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Stats &amp; reports</span>
+      </a>
+    </div>
+
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:20px;padding:4px 16px">
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid #eceee8">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Profile &amp; security</span>
+        <span style="font-size:13px;color:#5d6569">2-step on</span>
+      </a>
+      <a href="More.dc.html" style="display:flex;align-items:center;gap:12px;min-height:52px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12171a" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        <span style="flex:1;font-size:15px;font-weight:500">Settings</span>
+        <span style="font-size:13px;color:#5d6569">Dark mode, devices</span>
+      </a>
+    </div>
+
+    <button type="button" style="min-height:48px;border-radius:14px;border:1px solid #f1b8ad;background:#ffffff;color:#b42318;font-size:15px;font-weight:600">Sign out</button>
+  </div>
+
+  <nav aria-label="Main" style="position:absolute;left:0;right:0;bottom:0;height:84px;background:#ffffff;border-top:1px solid #e1e4dc;display:flex;align-items:flex-start;justify-content:space-around;padding-top:8px;box-sizing:border-box">
+    <a href="Main.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Today</a>
+    <a href="Bookings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Bookings</a>
+    <a href="Scan.dc.html" aria-label="Scan ticket" style="width:64px;display:flex;justify-content:center;margin-top:-22px">
+      <span style="width:58px;height:58px;border-radius:20px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(18,23,26,0.18)">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>
+      </span></a>
+    <a href="Earnings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Earnings</a>
+    <a href="More.dc.html" aria-current="page" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:#12171a">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { open: true }; }
+  renderVals() {
+    const open = !!this.state.open;
+    return {
+      openStr: open ? 'true' : 'false',
+      trackBg: open ? '#12171a' : '#c9cec3',
+      knobSide: open ? 'flex-end' : 'flex-start',
+      pauseNote: open ? 'Players can book now' : 'Paused: “Closed today because of rain.”',
+      toggle: () => this.setState({ open: !open }),
+    };
+  }
+}
+</script>
+</body>
+</html>

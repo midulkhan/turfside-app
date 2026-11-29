@@ -306,18 +306,22 @@ export async function buildApp() {
     app.post(`${A}/logout`, { preHandler: guard }, async (req) => auth.logout(req.user!.sessionId, realm));
     if (realm === 'owner') {
       // Reset by account email (owner dashboard) or by mobile number (player app). The code is
-      // emailed either way; an unknown email or number gets the same answer (no account discovery).
+      // emailed either way. An unknown email or number is told so plainly, like sign-up does.
       const resetWho = z.union([z.object({ email }), z.object({ phone: phone10 })]);
-      app.post(`${A}/password/reset/start`, authLimit, async (req) => {
-        const b = parse(resetWho, req.body);
-        const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
-        return phone ? auth.resetStart(phone, req.ip, realm) : { sent: true };
+      const resetPhone = async (b: { email: string } | { phone: string }) => {
+        if (!('email' in b)) return b.phone;
+        const phone = await auth.phoneForEmail(b.email, realm);
+        if (!phone) throw new ApiError('not_found', 'There’s no TurfSides account with this email.', 'email');
+        return phone;
+      };
+      app.post(`${A}/password/reset/start`, authLimit, async (req) => auth.resetStart(await resetPhone(parse(resetWho, req.body)), req.ip, realm));
+      app.post(`${A}/password/reset/check`, authLimit, async (req) => {
+        const b = parse(z.intersection(resetWho, z.object({ code: code6 })), req.body);
+        return auth.resetCheck(await resetPhone(b), b.code, realm);
       });
       app.post(`${A}/password/reset/verify`, authLimit, async (req) => {
         const b = parse(z.intersection(resetWho, z.object({ code: code6, newPassword: password })), req.body);
-        const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
-        if (!phone) throw new ApiError('invalid', 'That code is not right. Try again.');
-        return auth.resetVerify(phone, b.code, b.newPassword, meta(req), realm);
+        return auth.resetVerify(await resetPhone(b), b.code, b.newPassword, meta(req), realm);
       });
     }
 

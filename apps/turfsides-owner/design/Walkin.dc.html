@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Walk-in or phone booking</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f5f0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button,input,textarea{font-family:inherit}
+button{cursor:pointer}
+input::placeholder,textarea::placeholder{color:#7a8286}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4f5f0;font-family:Geist, system-ui, sans-serif;color:#12171a;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+  <div style="display:flex;align-items:center;gap:12px;padding:20px 20px 8px">
+    <a href="Main.dc.html" aria-label="Back" style="width:44px;height:44px;border-radius:12px;background:#ffffff;border:1px solid #e1e4dc;display:flex;align-items:center;justify-content:center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <div>
+      <h1 style="margin:0;font-size:19px;font-weight:600">Walk-in booking</h1>
+      <p style="margin:0;font-size:12.5px;color:#5d6569">Mohammadpur Football Hub · Today, Sat 28 Nov</p>
+    </div>
+  </div>
+
+  <div style="flex:1;overflow:hidden;padding:8px 20px 120px;display:flex;flex-direction:column;gap:16px">
+    <div>
+      <p style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5d6569">Open sessions · pick one or more</p>
+      <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px">
+        <sc-for list="{{ sessions }}" as="s" hint-placeholder-count="6">
+          <sc-if value="{{ s.on }}" hint-placeholder-val="{{ false }}">
+            <button type="button" aria-pressed="true" onClick="{{ s.toggle }}" style="min-height:58px;border-radius:14px;border:2px solid #12171a;background:#12171a;color:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px">
+              <span style="font-size:14px;font-weight:600">{{ s.time }}</span>
+              <span style="font-size:12px;color:#ddf85c">{{ s.price }}</span>
+            </button>
+          </sc-if>
+          <sc-if value="{{ s.off }}" hint-placeholder-val="{{ true }}">
+            <button type="button" aria-pressed="false" onClick="{{ s.toggle }}" style="min-height:58px;border-radius:14px;border:1px solid #e1e4dc;background:#ffffff;color:#12171a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px">
+              <span style="font-size:14px;font-weight:600">{{ s.time }}</span>
+              <span style="font-size:12px;color:#5d6569">{{ s.price }}</span>
+            </button>
+          </sc-if>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Customer name
+        <input type="text" value="Tanvir Islam" style="height:48px;border-radius:12px;border:1px solid #d5d9d0;background:#ffffff;padding:0 14px;font-size:15px;color:#12171a;box-sizing:border-box">
+      </label>
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Phone
+        <input type="tel" value="01712 345678" style="height:48px;border-radius:12px;border:1px solid #d5d9d0;background:#ffffff;padding:0 14px;font-size:15px;color:#12171a;box-sizing:border-box">
+      </label>
+      <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Email
+        <input type="email" placeholder="name@example.com" style="height:48px;border-radius:12px;border:1px solid #d5d9d0;background:#ffffff;padding:0 14px;font-size:15px;color:#12171a;box-sizing:border-box">
+        <span style="font-size:12px;font-weight:400;color:#5d6569">Their ticket (QR code) is emailed here.</span>
+      </label>
+      <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Amount charged
+          <input type="text" inputmode="numeric" placeholder="{{ listed }}" style="height:48px;border-radius:12px;border:1px solid #d5d9d0;background:#ffffff;padding:0 14px;font-size:15px;color:#12171a;box-sizing:border-box">
+        </label>
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Note
+          <input type="text" placeholder="Only you see it" style="height:48px;border-radius:12px;border:1px solid #d5d9d0;background:#ffffff;padding:0 14px;font-size:15px;color:#12171a;box-sizing:border-box">
+        </label>
+      </div>
+      <p style="margin:0;font-size:12px;color:#5d6569">Listed price {{ listed }}. Change the amount for a discount. If this phone or email has a TurfSides account, the booking shows in their app too.</p>
+    </div>
+  </div>
+
+  <div style="position:absolute;left:0;right:0;bottom:0;background:#ffffff;border-top:1px solid #e1e4dc;padding:14px 20px 24px;display:flex;align-items:center;gap:14px">
+    <div style="flex:1">
+      <p style="margin:0;font-size:12px;color:#5d6569">{{ countLabel }}</p>
+      <p style="margin:0;font-size:20px;font-weight:700">{{ listed }}</p>
+    </div>
+    <button type="button" style="min-height:52px;padding:0 22px;border-radius:16px;border:0;background:#12171a;color:#ffffff;font-size:15px;font-weight:600">Book &amp; email ticket</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { picked: ['8:00 PM'] }; }
+  renderVals() {
+    const all = [
+      ['3:00 PM', 1800], ['4:00 PM', 1800], ['5:00 PM', 2000],
+      ['8:00 PM', 2200], ['11:00 PM', 2000], ['12:00 AM', 1600],
+    ];
+    const picked = this.state.picked;
+    const fmt = (n) => '৳' + n.toLocaleString('en-IN');
+    const total = all.filter(([t]) => picked.includes(t)).reduce((n, [, p]) => n + p, 0);
+    const sessions = all.map(([time, p]) => {
+      const on = picked.includes(time);
+      return {
+        time, price: fmt(p), on, off: !on,
+        toggle: () => this.setState({ picked: on ? picked.filter((x) => x !== time) : [...picked, time] }),
+      };
+    });
+    return {
+      sessions,
+      listed: fmt(total),
+      countLabel: picked.length === 1 ? '1 session' : picked.length + ' sessions',
+    };
+  }
+}
+</script>
+</body>
+</html>

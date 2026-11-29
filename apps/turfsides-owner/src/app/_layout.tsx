@@ -1,0 +1,129 @@
+import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold, useFonts } from '@expo-google-fonts/geist';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { persistOptions, queryClient } from '@/api/query-client';
+import { LiveProvider } from '@/api/realtime';
+import { SessionProvider, useSession } from '@/api/session';
+import { VenueProvider } from '@/api/venue';
+import { installDeviceLabel } from '@/lib/device';
+import { ThemeProvider, useTheme } from '@/ui/theme';
+
+installDeviceLabel();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
+
+function Navigator() {
+  const { ready, user } = useSession();
+  const { c, dark } = useTheme();
+  const [fonts, fontError] = useFonts({
+    Geist_400Regular,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    Geist_700Bold,
+    'Taka-Medium': require('@/assets/fonts/Taka-Medium.ttf'),
+    'Taka-Bold': require('@/assets/fonts/Taka-Bold.ttf'),
+    'Taka-ExtraBold': require('@/assets/fonts/Taka-ExtraBold.ttf'),
+  });
+  const [fontWaitOver, setFontWaitOver] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setFontWaitOver(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  const appReady = ready && (fonts || !!fontError || fontWaitOver);
+  useEffect(() => {
+    if (appReady) SplashScreen.hideAsync().catch(() => {});
+  }, [appReady]);
+  if (!appReady) return null;
+
+  const stack = (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, statusBarStyle: dark ? 'light' : 'dark' }}>
+      <Stack.Protected guard={!user}>
+        <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
+        <Stack.Screen name="sign-up" />
+      </Stack.Protected>
+      <Stack.Protected guard={!!user}>
+        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="today" />
+        <Stack.Screen name="booking/[id]" />
+        <Stack.Screen name="walkin" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="walkin-edit" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="close-time" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="notifications" />
+        <Stack.Screen name="payouts" />
+        <Stack.Screen name="closures" />
+        <Stack.Screen name="reviews" />
+        <Stack.Screen name="tournaments" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="search" options={{ animation: 'fade' }} />
+        <Stack.Screen name="stats" />
+        <Stack.Screen name="turfs" />
+        <Stack.Screen name="turf/[id]" />
+        <Stack.Screen name="tournament/[id]" />
+        <Stack.Screen name="tournament/edit" options={{ presentation: 'modal' }} />
+      </Stack.Protected>
+    </Stack>
+  );
+  return user ? (
+    <VenueProvider>
+      <LiveProvider>{stack}</LiveProvider>
+    </VenueProvider>
+  ) : (
+    stack
+  );
+}
+
+function Themed({ children }: { children: ReactNode }) {
+  const { c, dark } = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      {children}
+    </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+          <ThemeProvider>
+            <SessionProvider>
+              <Themed>
+                <Navigator />
+              </Themed>
+            </SessionProvider>
+          </ThemeProvider>
+        </PersistQueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+/** Start-up crash: show what happened instead of a blank screen (plain RN, no providers). */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+  return (
+    <View style={{ flex: 1, backgroundColor: '#f4f5f0', paddingTop: 64, paddingHorizontal: 20 }}>
+      <Text style={{ fontSize: 22, fontWeight: '700', color: '#12171a' }}>Something went wrong</Text>
+      <ScrollView style={{ marginTop: 16, maxHeight: 360, flexGrow: 0 }}>
+        <Text selectable style={{ fontSize: 12, color: '#12171a' }}>
+          {String(error?.message ?? error)}
+        </Text>
+      </ScrollView>
+      <Pressable onPress={retry} style={{ marginTop: 20, height: 52, borderRadius: 14, backgroundColor: '#12171a', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}

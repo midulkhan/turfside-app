@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;cursor:pointer;color:inherit}
+</style>
+</helmet>
+<div style="width:390px;min-height:1540px;box-sizing:border-box;background:{{ t.bg }};font-family:Geist, system-ui, sans-serif;color:{{ t.text }};position:relative;display:flex;flex-direction:column;gap:18px;padding:20px 20px 110px">
+
+  <div style="display:flex;align-items:center;gap:12px">
+    <span style="width:44px;height:44px;border-radius:14px;background:#ddf85c;color:#12171a;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center">MK</span>
+    <div style="flex:1;min-width:0">
+      <p style="margin:0;font-size:13px;color:{{ t.dim }}">Good evening</p>
+      <h1 style="margin:0;font-size:22px;font-weight:600;letter-spacing:-0.01em">Minhaj</h1>
+    </div>
+    <button type="button" style="min-height:44px;padding:0 12px;border-radius:12px;border:1px solid {{ t.line }};background:{{ t.card }};display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600">All turfs
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <a href="Notifications.dc.html" aria-label="Notifications, 3 new" style="position:relative;width:44px;height:44px;border-radius:12px;border:1px solid {{ t.line }};background:{{ t.card }};display:flex;align-items:center;justify-content:center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+      <span style="position:absolute;top:9px;right:10px;width:9px;height:9px;border-radius:50%;background:#ff5a1f;border:2px solid {{ t.card }}"></span>
+    </a>
+  </div>
+
+  <div style="background:{{ t.hero }};color:#ffffff;border-radius:24px;padding:18px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <span style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#aab3b7">Next game</span>
+      <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#ddf85c"><span style="width:7px;height:7px;border-radius:50%;background:#ddf85c"></span>Live</span>
+    </div>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+      <div>
+        <p style="margin:0;font-size:32px;font-weight:700;letter-spacing:-0.02em">6:00 PM</p>
+        <p style="margin:2px 0 0;font-size:14px;color:#c9d0d3">Starts in 25 min · until 7:00 PM</p>
+      </div>
+      <span style="font-size:12px;font-weight:600;background:#ddf85c;color:#12171a;padding:5px 10px;border-radius:999px">Paid</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.07);border-radius:14px;padding:10px 12px">
+      <span style="width:36px;height:36px;border-radius:10px;background:#2d373b;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">RA</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Rafi Ahmed</span>
+        <span style="display:block;font-size:12px;color:#aab3b7">Mohammadpur Football Hub · 5-a-side</span>
+      </span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <a href="Scan.dc.html" style="flex:1;min-height:46px;border-radius:14px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>Scan to check in</a>
+      <a href="Booking.dc.html" style="min-height:46px;padding:0 16px;border-radius:14px;border:1px solid #3a4549;display:flex;align-items:center;font-size:14px;font-weight:600">Details</a>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:8px">
+    <a href="Walkin.dc.html" style="min-height:76px;border-radius:16px;background:{{ t.card }};border:1px solid {{ t.line }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600">
+      <span style="width:32px;height:32px;border-radius:10px;background:{{ t.orangeSoft }};color:{{ t.orange }};display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>Walk-in</a>
+    <a href="Main.dc.html" style="min-height:76px;border-radius:16px;background:{{ t.card }};border:1px solid {{ t.line }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600">
+      <span style="width:32px;height:32px;border-radius:10px;background:{{ t.limeSoft }};color:{{ t.limeText }};display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg></span>Schedule</a>
+    <button type="button" style="min-height:76px;border-radius:16px;background:{{ t.card }};border:1px solid {{ t.line }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600">
+      <span style="width:32px;height:32px;border-radius:10px;background:{{ t.chip }};display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>Close time</button>
+    <a href="More.dc.html" style="min-height:76px;border-radius:16px;background:{{ t.card }};border:1px solid {{ t.line }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600">
+      <span style="width:32px;height:32px;border-radius:10px;background:{{ t.chip }};display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span>Pause</a>
+  </div>
+
+  <div style="background:{{ t.card }};border:1px solid {{ t.line }};border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <h2 style="margin:0;font-size:16px;font-weight:600">Today · Sat 28 Nov</h2>
+      <a href="Main.dc.html" style="min-height:32px;display:flex;align-items:center;font-size:13px;font-weight:600;color:{{ t.limeText }}">Day sheet</a>
+    </div>
+    <div style="display:flex;height:10px;border-radius:999px;overflow:hidden;background:{{ t.chip }}" role="img" aria-label="9 booked, 1 closed, 5 open of 15 sessions">
+      <span style="width:60%;background:{{ t.barOn }}"></span>
+      <span style="width:6.7%;background:{{ t.dimBar }}"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px">
+      <div><p style="margin:0;font-size:22px;font-weight:700">9</p><p style="margin:0;font-size:12px;color:{{ t.dim }}">booked of 15</p></div>
+      <div><p style="margin:0;font-size:22px;font-weight:700">5</p><p style="margin:0;font-size:12px;color:{{ t.dim }}">open to book</p></div>
+      <div><p style="margin:0;font-size:22px;font-weight:700">৳18,400</p><p style="margin:0;font-size:12px;color:{{ t.dim }}">revenue</p></div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <span style="font-size:12px;color:{{ t.dim }};margin-right:2px">Open:</span>
+      <a href="Walkin.dc.html" style="min-height:36px;padding:0 12px;border-radius:999px;border:1.5px dashed {{ t.dash }};display:flex;align-items:center;font-size:13px;font-weight:600">8:00 PM · ৳2,200</a>
+      <a href="Walkin.dc.html" style="min-height:36px;padding:0 12px;border-radius:999px;border:1.5px dashed {{ t.dash }};display:flex;align-items:center;font-size:13px;font-weight:600">11:00 PM · ৳2,000</a>
+      <a href="Walkin.dc.html" style="min-height:36px;padding:0 12px;border-radius:999px;border:1.5px dashed {{ t.dash }};display:flex;align-items:center;font-size:13px;font-weight:600">+3</a>
+    </div>
+  </div>
+
+  <a href="Earnings.dc.html" style="background:{{ t.limeSoft }};border:1px solid {{ t.limeLine }};border-radius:20px;padding:16px;display:flex;align-items:center;gap:14px">
+    <span style="width:44px;height:44px;border-radius:14px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2"/></svg>
+    </span>
+    <span style="flex:1;min-width:0">
+      <span style="display:block;font-size:13px;color:{{ t.limeText }};font-weight:500">Tonight’s payout · 12:00 AM</span>
+      <span style="display:block;font-size:24px;font-weight:700;letter-spacing:-0.01em">৳6,360.25</span>
+      <span style="display:block;font-size:12px;color:{{ t.dim }}">3 app bookings, all turfs</span>
+    </span>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+  </a>
+
+  <div style="background:{{ t.card }};border:1px solid {{ t.line }};border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start">
+      <div>
+        <h2 style="margin:0;font-size:16px;font-weight:600">This week</h2>
+        <p style="margin:2px 0 0;font-size:24px;font-weight:700">৳1,05,600</p>
+        <p style="margin:0;font-size:12px;color:{{ t.dim }}">so far · 53 bookings</p>
+      </div>
+      <span style="font-size:12px;font-weight:600;background:{{ t.successSoft }};color:{{ t.success }};padding:5px 10px;border-radius:999px">+12% vs last week</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:8px;align-items:end;height:120px" role="img" aria-label="Revenue per day this week">
+      <sc-for list="{{ days }}" as="d" hint-placeholder-count="7">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end">
+          <span style="width:100%;border-radius:8px;height:{{ d.h }};background:{{ d.bg }};border:{{ d.border }};box-sizing:border-box"></span>
+          <span style="font-size:11px;font-weight:{{ d.weight }};color:{{ d.label }}">{{ d.name }}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px">
+      <div style="background:{{ t.chip }};border-radius:14px;padding:12px">
+        <p style="margin:0;font-size:12px;color:{{ t.dim }}">Occupancy</p>
+        <p style="margin:2px 0 0;font-size:18px;font-weight:700">68%</p>
+      </div>
+      <div style="background:{{ t.chip }};border-radius:14px;padding:12px">
+        <p style="margin:0;font-size:12px;color:{{ t.dim }}">Busiest hour</p>
+        <p style="margin:2px 0 0;font-size:18px;font-weight:700">8–9 PM</p>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:8px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <h2 style="margin:0;font-size:16px;font-weight:600">Latest activity</h2>
+      <a href="Bookings.dc.html" style="min-height:32px;display:flex;align-items:center;font-size:13px;font-weight:600;color:{{ t.limeText }}">All bookings</a>
+    </div>
+    <a href="Booking.dc.html" style="display:flex;align-items:center;gap:12px;background:{{ t.card }};border:1px solid {{ t.line }};border-radius:16px;padding:12px 14px">
+      <span style="width:8px;height:8px;border-radius:50%;background:#2f8a3e"></span>
+      <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">Mehedi Hasan booked</span><span style="display:block;font-size:12px;color:{{ t.dim }}">Sun 29 Nov, 5:00–7:00 PM · 5 min ago</span></span>
+      <b style="font-size:14px">৳4,000</b>
+    </a>
+    <a href="Bookings.dc.html" style="display:flex;align-items:center;gap:12px;background:{{ t.card }};border:1px solid {{ t.line }};border-radius:16px;padding:12px 14px">
+      <span style="width:8px;height:8px;border-radius:50%;background:#d92d20"></span>
+      <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">Jahid Kabir cancelled</span><span style="display:block;font-size:12px;color:{{ t.dim }}">Sun 29 Nov, 8:00 PM · refunded · 1 h ago</span></span>
+      <s style="font-size:14px;font-weight:600;color:{{ t.dim }}">৳2,200</s>
+    </a>
+    <a href="Bookings.dc.html" style="display:flex;align-items:center;gap:12px;background:{{ t.card }};border:1px solid {{ t.line }};border-radius:16px;padding:12px 14px">
+      <span style="width:8px;height:8px;border-radius:50%;background:#ff5a1f"></span>
+      <span style="flex:1;min-width:0"><span style="display:block;font-size:14px;font-weight:600">Walk-in · Karim Hossain</span><span style="display:block;font-size:12px;color:{{ t.dim }}">Today, 7:00–8:00 PM · added by you</span></span>
+      <b style="font-size:14px">৳1,800</b>
+    </a>
+  </div>
+
+  <nav aria-label="Main" style="position:absolute;left:0;right:0;bottom:0;height:84px;background:{{ t.card }};border-top:1px solid {{ t.line }};display:flex;align-items:flex-start;justify-content:space-around;padding-top:8px;box-sizing:border-box">
+    <a href="Home.dc.html" aria-current="page" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="Bookings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:{{ t.dim }}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Bookings</a>
+    <a href="Scan.dc.html" aria-label="Scan ticket" style="width:64px;display:flex;justify-content:center;margin-top:-22px">
+      <span style="width:58px;height:58px;border-radius:20px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,0.22)">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>
+      </span></a>
+    <a href="Earnings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:{{ t.dim }}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Earnings</a>
+    <a href="More.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:{{ t.dim }}">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":1540}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const t = dark ? {
+      bg: '#0d1113', card: '#161c1e', line: '#263034', text: '#f2f4f1', dim: '#9aa3a7', hero: '#1d2528',
+      chip: '#20282b', limeSoft: '#27300f', limeLine: '#3b4a12', limeText: '#c8e64f', orange: '#ff6a33',
+      orangeSoft: '#3a1d10', success: '#6fd27f', successSoft: '#13301a', barOn: '#ddf85c', dimBar: '#4a5559', dash: '#3a4549',
+    } : {
+      bg: '#f4f5f0', card: '#ffffff', line: '#e1e4dc', text: '#12171a', dim: '#5d6569', hero: '#12171a',
+      chip: '#eef0ea', limeSoft: '#f3fccb', limeLine: '#d7ee7f', limeText: '#4e6b00', orange: '#c2410c',
+      orangeSoft: '#fff1e9', success: '#2f7a3a', successSoft: '#e6f4e8', barOn: '#12171a', dimBar: '#a9b0a4', dash: '#c9cec3',
+    };
+    const week = [['Mon', 14.2], ['Tue', 16.8], ['Wed', 12.1], ['Thu', 19.5], ['Fri', 24.6], ['Sat', 18.4], ['Sun', 9.6]];
+    const max = 24.6;
+    const days = week.map(([name, v], i) => {
+      const today = i === 5, ahead = i === 6;
+      return {
+        name,
+        h: Math.round((v / max) * 92) + 'px',
+        bg: ahead ? 'transparent' : today ? '#ddf85c' : (dark ? '#3a4549' : '#cfd4ca'),
+        border: ahead ? '1.5px dashed ' + t.dash : '0',
+        label: today ? t.text : t.dim,
+        weight: today ? 700 : 500,
+      };
+    });
+    return { t, days };
+  }
+}
+</script>
+</body>
+</html>

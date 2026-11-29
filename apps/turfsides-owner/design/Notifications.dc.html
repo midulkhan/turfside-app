@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notifications</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f5f0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4f5f0;font-family:Geist, system-ui, sans-serif;color:#12171a;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+  <div style="display:flex;align-items:center;gap:12px;padding:20px 20px 14px">
+    <a href="Main.dc.html" aria-label="Back" style="width:44px;height:44px;border-radius:12px;background:#ffffff;border:1px solid #e1e4dc;display:flex;align-items:center;justify-content:center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <div style="flex:1">
+      <h1 style="margin:0;font-size:22px;font-weight:600">Notifications</h1>
+      <p style="margin:0;font-size:12.5px;color:#5d6569">Bookings, cancellations, reviews and team entries</p>
+    </div>
+    <span style="font-size:12px;font-weight:600;background:#ffe6da;color:#8a2e08;padding:5px 10px;border-radius:999px">3 new</span>
+  </div>
+
+  <div style="flex:1;overflow:hidden;padding:0 20px 24px;display:flex;flex-direction:column;gap:8px">
+    <p style="margin:6px 0 0;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#5d6569">Today</p>
+
+    <a href="Booking.dc.html" style="display:flex;gap:12px;background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:14px">
+      <span style="width:40px;height:40px;flex:none;border-radius:12px;background:#f3fccb;color:#4e6b00;display:flex;align-items:center;justify-content:center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;font-weight:600">New booking</b><span style="font-size:12px;color:#5d6569">5 min ago</span></span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#4a5155;line-height:1.4">Mehedi Hasan booked Sun 29 Nov, 5:00–7:00 PM (৳4,000).</span>
+        <span style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:#5d6569"><span style="width:8px;height:8px;border-radius:50%;background:#ff5a1f"></span>Mohammadpur Football Hub</span>
+      </span>
+    </a>
+
+    <a href="Bookings.dc.html" style="display:flex;gap:12px;background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:14px">
+      <span style="width:40px;height:40px;flex:none;border-radius:12px;background:#feeceb;color:#b42318;display:flex;align-items:center;justify-content:center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;font-weight:600">Booking cancelled</b><span style="font-size:12px;color:#5d6569">1 h ago</span></span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#4a5155;line-height:1.4">Jahid Kabir cancelled Sun 29 Nov, 8:00–9:00 PM. Refunded in full.</span>
+        <span style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:#5d6569"><span style="width:8px;height:8px;border-radius:50%;background:#ff5a1f"></span>Mohammadpur Football Hub</span>
+      </span>
+    </a>
+
+    <a href="More.dc.html" style="display:flex;gap:12px;background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:14px">
+      <span style="width:40px;height:40px;flex:none;border-radius:12px;background:#fff6e5;color:#b54708;display:flex;align-items:center;justify-content:center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;font-weight:600">New review · 5 stars</b><span style="font-size:12px;color:#5d6569">3 h ago</span></span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#4a5155;line-height:1.4">“Great lights and a clean pitch. Will book again.”</span>
+        <span style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:#5d6569"><span style="width:8px;height:8px;border-radius:50%;background:#ff5a1f"></span>Mohammadpur Football Hub</span>
+      </span>
+    </a>
+
+    <p style="margin:10px 0 0;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#5d6569">Earlier</p>
+
+    <a href="More.dc.html" style="display:flex;gap:12px;background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:14px">
+      <span style="width:40px;height:40px;flex:none;border-radius:12px;background:#e8effc;color:#2f5bb7;display:flex;align-items:center;justify-content:center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;font-weight:600">Team registered</b><span style="font-size:12px;color:#5d6569">2 d ago</span></span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#4a5155;line-height:1.4">Dhanmondi Strikers entered the Winter Cup.</span>
+      </span>
+    </a>
+
+    <a href="Booking.dc.html" style="display:flex;gap:12px;background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:14px">
+      <span style="width:40px;height:40px;flex:none;border-radius:12px;background:#f3fccb;color:#4e6b00;display:flex;align-items:center;justify-content:center">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px;font-weight:600">New booking</b><span style="font-size:12px;color:#5d6569">2 d ago</span></span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#4a5155;line-height:1.4">Rafi Ahmed booked Sat 28 Nov, 6:00–7:00 PM (৳2,000).</span>
+      </span>
+    </a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

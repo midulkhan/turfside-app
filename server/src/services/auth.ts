@@ -112,7 +112,8 @@ async function issueOtp(
     : new ApiError('not_configured', 'We couldn’t email your code right now. Try again in a moment.');
 }
 
-async function consumeOtp(phone: string, purpose: Purpose, code: string, realm: Realm = 'player') {
+/** Check a code; with `consume` false the code stays usable (a wrong guess still counts as an attempt). */
+async function consumeOtp(phone: string, purpose: Purpose, code: string, realm: Realm = 'player', consume = true) {
   // Errors are returned out of the transaction and thrown after it commits: thrown inside, the
   // rollback would also undo the wrong-guess count and the attempt limit would never trigger.
   const out = await tx(async (c): Promise<{ error: ApiError } | { payload: Record<string, unknown> | null }> => {
@@ -128,7 +129,7 @@ async function consumeOtp(phone: string, purpose: Purpose, code: string, realm: 
       await c.query('update otp_codes set attempts = attempts + 1 where id = $1', [row.id]);
       return { error: new ApiError('invalid', 'That code is not right. Try again.') };
     }
-    await c.query('update otp_codes set consumed_at = now() where id = $1', [row.id]);
+    if (consume) await c.query('update otp_codes set consumed_at = now() where id = $1', [row.id]);
     return { payload: row.payload as Record<string, unknown> | null };
   });
   if ('error' in out) throw out.error;
@@ -281,8 +282,16 @@ export async function phoneForEmail(email: string, realm: Realm = 'player') {
 
 export async function resetStart(phone: string, ip: string, realm: Realm = 'player') {
   const u = await one<{ email: string | null; name: string }>(`select email, name from ${T(realm).users} where phone = $1 and deleted_at is null`, [phone]);
-  if (!u) return { sent: true }; // no account discovery here
+  // Say plainly when there's no account (like sign-up does), so people don't wait for a code that
+  // never comes. Scraping is held back by the per-minute auth rate limit.
+  if (!u) throw new ApiError('not_found', 'There’s no TurfSides account with this number.', 'phone');
   return issueOtp(phone, 'reset', null, ip, { email: u.email, name: u.name }, realm);
+}
+
+/** Check the emailed code before asking for a new password; the code stays valid for resetVerify. */
+export async function resetCheck(phone: string, code: string, realm: Realm = 'player') {
+  await consumeOtp(phone, 'reset', code, realm, false);
+  return { ok: true };
 }
 
 export async function resetVerify(phone: string, code: string, newPassword: string, meta: { ip: string; ua?: string; device?: string }, realm: Realm = 'player') {

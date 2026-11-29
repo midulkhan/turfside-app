@@ -1,0 +1,125 @@
+import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAddBlock } from '@/api/queries';
+import type { BlockKind } from '@/api/types';
+import { useVenue } from '@/api/venue';
+import { addDays, shortDay, todayDhaka } from '@/lib/format';
+import { Button, Card, Field, Header, Segments, T, goBack } from '@/ui/kit';
+import { TurfPicker } from '@/ui/parts';
+import { useTheme } from '@/ui/theme';
+
+const KINDS: { key: BlockKind; label: string }[] = [
+  { key: 'closed', label: 'Closed' },
+  { key: 'maintenance', label: 'Maintenance' },
+  { key: 'event', label: 'Event' },
+  { key: 'private', label: 'Private / corporate' },
+];
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
+
+/** Close time: one day or several, the whole day or from–to, with a kind and a reason. */
+export default function CloseTime() {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const p = useLocalSearchParams<{ day?: string; start?: string; end?: string }>();
+  const { venue, venues } = useVenue();
+  const add = useAddBlock();
+
+  const [span, setSpan] = useState<'one' | 'many'>('one');
+  const [from, setFrom] = useState(p.day ?? todayDhaka());
+  const [to, setTo] = useState(addDays(p.day ?? todayDhaka(), 1));
+  const [whole, setWhole] = useState<'whole' | 'times'>(p.start ? 'times' : 'whole');
+  const [start, setStart] = useState(p.start ?? '18:00');
+  const [end, setEnd] = useState(p.end ?? '19:00');
+  const [kind, setKind] = useState<BlockKind>('closed');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const problem = !isDay(from)
+    ? 'Enter the day as YYYY-MM-DD.'
+    : span === 'many' && (!isDay(to) || to < from)
+      ? 'The last day must be on or after the first day.'
+      : span === 'many' && daysBetween(from, to) > 91
+        ? 'Close at most 92 days at a time.'
+        : whole === 'times' && (!isTime(start) || !isTime(end))
+          ? 'Enter times as HH:MM, like 18:00.'
+          : null;
+
+  const save = () => {
+    setError(null);
+    if (problem || !venue) return setError(problem);
+    add.mutate(
+      {
+        venueId: venue.id,
+        from,
+        to: span === 'many' ? to : undefined,
+        start: whole === 'times' ? start : undefined,
+        end: whole === 'times' ? end : undefined,
+        kind,
+        reason: reason.trim() || undefined,
+      },
+      { onSuccess: goBack, onError: (e) => setError(e.message) },
+    );
+  };
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Header title="Close time" subtitle="Players can’t book closed time" />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 24, gap: 18 }} keyboardShouldPersistTaps="handled">
+        {venues.length > 1 ? (
+          <View style={{ gap: 6 }}>
+            <T size={13} weight="medium" color={c.dim}>
+              Turf
+            </T>
+            <TurfPicker allowAll={false} />
+          </View>
+        ) : null}
+        <Segments items={[{ key: 'one', label: 'One day' }, { key: 'many', label: 'Several days' }]} value={span} onChange={setSpan} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Field label={span === 'many' ? 'From' : 'Day'} value={from} onChangeText={setFrom} placeholder="YYYY-MM-DD" hint={isDay(from) ? shortDay(from) : undefined} autoCorrect={false} />
+          </View>
+          {span === 'many' ? (
+            <View style={{ flex: 1 }}>
+              <Field label="To (inclusive)" value={to} onChangeText={setTo} placeholder="YYYY-MM-DD" hint={isDay(to) ? shortDay(to) : undefined} autoCorrect={false} />
+            </View>
+          ) : null}
+        </View>
+        <Segments items={[{ key: 'whole', label: 'Whole day' }, { key: 'times', label: 'From – to' }]} value={whole} onChange={setWhole} />
+        {whole === 'whole' ? (
+          <T size={12} color={c.dim}>
+            From opening to closing time.
+          </T>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field label="From" value={start} onChangeText={setStart} placeholder="18:00" keyboardType="numbers-and-punctuation" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="To" value={end} onChangeText={setEnd} placeholder="19:00" keyboardType="numbers-and-punctuation" hint="24-hour, e.g. 01:00 for after midnight" />
+            </View>
+          </View>
+        )}
+        <View style={{ gap: 8 }}>
+          <T size={13} weight="medium" color={c.dim}>
+            Why
+          </T>
+          <Segments items={KINDS} value={kind} onChange={setKind} />
+        </View>
+        <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Floodlight repair" maxLength={200} />
+        {error ? (
+          <Card tone="orange">
+            <T size={13} color={c.orange}>
+              {error}
+            </T>
+          </Card>
+        ) : null}
+        <Button label="Close this time" loading={add.isPending} onPress={save} />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}

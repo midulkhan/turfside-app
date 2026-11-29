@@ -435,17 +435,20 @@ d('owner dashboard', () => {
     const o = await newUser('owner');
     const email = String(o.user.email);
     const R = '/v1/owner/auth/password/reset';
-    // Unknown email: same answer, nothing sent, no account discovery.
+    // Unknown email: told plainly, nothing sent.
     const ghost = await call('POST', `${R}/start`, { email: 'nobody-here@test.turfsides.dev' });
-    expect(ghost.status).toBe(200);
+    expect(ghost.status).toBe(404);
     expect(ghost.json.devCode).toBeUndefined();
     // The owner's email is not a player account: the player reset knows nothing about it.
-    expect((await call('POST', '/v1/auth/password/reset/start', { email })).json.devCode).toBeUndefined();
+    expect((await call('POST', '/v1/auth/password/reset/start', { email })).status).toBe(404);
     // By email, case-insensitive.
     const s1 = await call('POST', `${R}/start`, { email: email.toUpperCase() });
     expect(s1.status, JSON.stringify(s1.json)).toBe(200);
     expect(s1.json.devCode).toMatch(/^\d{6}$/);
     expect((await call('POST', `${R}/verify`, { email, code: '000000', newPassword: 'new pass 4567' })).status).toBe(400);
+    // Checking the code first doesn't use it up; a wrong one is refused.
+    expect((await call('POST', `${R}/check`, { email, code: '000000' })).status).toBe(400);
+    expect((await call('POST', `${R}/check`, { email, code: s1.json.devCode })).status).toBe(200);
     const ok = await call('POST', `${R}/verify`, { email, code: s1.json.devCode, newPassword: 'new pass 4567' });
     expect(ok.status, JSON.stringify(ok.json)).toBe(200);
     expect((await call('POST', '/v1/owner/auth/login', { identifier: email, password: 'new pass 4567' })).status).toBe(200);

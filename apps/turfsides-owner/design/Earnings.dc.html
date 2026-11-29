@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Earnings and payouts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f5f0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4f5f0;font-family:Geist, system-ui, sans-serif;color:#12171a;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+  <div style="padding:20px 20px 0;display:flex;flex-direction:column;gap:14px">
+    <div>
+      <h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-0.02em">Earnings</h1>
+      <p style="margin:2px 0 0;font-size:13px;color:#5d6569">App bookings. Paid to you every night at 12:00 AM.</p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:4px;background:#e7e9e2;border-radius:14px;padding:4px">
+      <sc-for list="{{ ranges }}" as="r" hint-placeholder-count="4">
+        <sc-if value="{{ r.on }}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-pressed="true" onClick="{{ r.pick }}" style="min-height:38px;border-radius:10px;border:0;background:#ffffff;color:#12171a;font-size:13px;font-weight:600;box-shadow:0 1px 2px rgba(18,23,26,0.1)">{{ r.label }}</button>
+        </sc-if>
+        <sc-if value="{{ r.off }}" hint-placeholder-val="{{ true }}">
+          <button type="button" aria-pressed="false" onClick="{{ r.pick }}" style="min-height:38px;border-radius:10px;border:0;background:transparent;color:#4a5155;font-size:13px;font-weight:500">{{ r.label }}</button>
+        </sc-if>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="flex:1;overflow:hidden;padding:14px 20px 100px;display:flex;flex-direction:column;gap:12px">
+    <div style="background:#12171a;color:#ffffff;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:13px;color:#aab3b7">Next payout · tonight at 12:00 AM</span>
+        <span style="font-size:11px;font-weight:600;color:#12171a;background:#ddf85c;padding:4px 9px;border-radius:999px">All turfs</span>
+      </div>
+      <p style="margin:0;font-size:36px;font-weight:700;letter-spacing:-0.02em">৳6,360.25</p>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:13px;color:#aab3b7">3 bookings not paid out yet</span>
+        <button type="button" style="min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #384246;background:transparent;color:#ffffff;font-size:13px;font-weight:600">Payout history</button>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:10px">
+      <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:18px;padding:14px">
+        <p style="margin:0;font-size:12.5px;color:#5d6569">Sales</p>
+        <p style="margin:6px 0 0;font-size:20px;font-weight:700">{{ e.sales }}</p>
+        <p style="margin:2px 0 0;font-size:12px;color:#5d6569">{{ e.salesSub }}</p>
+      </div>
+      <div style="background:#f3fccb;border:1px solid #d7ee7f;border-radius:18px;padding:14px">
+        <p style="margin:0;font-size:12.5px;color:#3d4a00">Total payout</p>
+        <p style="margin:6px 0 0;font-size:20px;font-weight:700">{{ e.payout }}</p>
+        <p style="margin:2px 0 0;font-size:12px;color:#3d4a00">{{ e.payoutSub }}</p>
+      </div>
+      <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:18px;padding:14px">
+        <p style="margin:0;font-size:12.5px;color:#5d6569">Cancelled</p>
+        <p style="margin:6px 0 0;font-size:20px;font-weight:700">{{ e.cancelled }}</p>
+        <p style="margin:2px 0 0;font-size:12px;color:#5d6569">{{ e.lost }}</p>
+      </div>
+      <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:18px;padding:14px">
+        <p style="margin:0;font-size:12.5px;color:#5d6569">Walk-ins</p>
+        <p style="margin:6px 0 0;font-size:20px;font-weight:700">{{ e.walkins }}</p>
+        <p style="margin:2px 0 0;font-size:12px;color:#5d6569">{{ e.walkinSub }}</p>
+      </div>
+    </div>
+
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:18px;padding:6px 16px">
+      <p style="margin:8px 0 2px;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#5d6569">In the next payout</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eceee8">
+        <span><b style="display:block;font-family:'Geist Mono', monospace;font-size:13px;font-weight:600">TS-261128-0042</b><span style="font-size:12px;color:#5d6569">Sat 28 Nov, 6:00–7:00 PM · Rafi Ahmed</span></span>
+        <b style="font-size:14px">৳1,957</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eceee8">
+        <span><b style="display:block;font-family:'Geist Mono', monospace;font-size:13px;font-weight:600">TS-261129-0007</b><span style="font-size:12px;color:#5d6569">Sun 29 Nov, 5:00–7:00 PM · Mehedi Hasan</span></span>
+        <b style="font-size:14px">৳3,914</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0">
+        <span><b style="display:block;font-family:'Geist Mono', monospace;font-size:13px;font-weight:600">TS-261128-0051</b><span style="font-size:12px;color:#5d6569">Sat 28 Nov, 11:00 PM · Sadia Nur</span></span>
+        <b style="font-size:14px">৳489.25</b>
+      </div>
+    </div>
+  </div>
+
+  <nav aria-label="Main" style="position:absolute;left:0;right:0;bottom:0;height:84px;background:#ffffff;border-top:1px solid #e1e4dc;display:flex;align-items:flex-start;justify-content:space-around;padding-top:8px;box-sizing:border-box">
+    <a href="Main.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Today</a>
+    <a href="Bookings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Bookings</a>
+    <a href="Scan.dc.html" aria-label="Scan ticket" style="width:64px;display:flex;justify-content:center;margin-top:-22px">
+      <span style="width:58px;height:58px;border-radius:20px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(18,23,26,0.18)">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>
+      </span></a>
+    <a href="Earnings.dc.html" aria-current="page" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:#12171a">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Earnings</a>
+    <a href="More.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { range: '24h' }; }
+  renderVals() {
+    const data = {
+      '24h': { sales: '৳6,000', salesSub: '3 app bookings', payout: '৳5,871', payoutSub: 'from app bookings', cancelled: '0', lost: 'Nothing lost', walkins: '৳3,600', walkinSub: '2 taken at the turf' },
+      '7d': { sales: '৳42,000', salesSub: '21 app bookings', payout: '৳38,944.30', payoutSub: 'after cancellations', cancelled: '1', lost: '৳2,152.70 lost', walkins: '৳19,800', walkinSub: '11 taken at the turf' },
+      '30d': { sales: '৳1,68,000', salesSub: '84 app bookings', payout: '৳1,57,929.90', payoutSub: 'after cancellations', cancelled: '3', lost: '৳6,458.10 lost', walkins: '৳81,000', walkinSub: '45 taken at the turf' },
+      '1y': { sales: '৳15,60,000', salesSub: '780 app bookings', payout: '৳14,79,096.60', payoutSub: 'after cancellations', cancelled: '22', lost: '৳47,363.40 lost', walkins: '৳9,36,000', walkinSub: '520 taken at the turf' },
+    };
+    const labels = { '24h': '24 h', '7d': '7 days', '30d': '30 days', '1y': '1 year' };
+    const ranges = Object.keys(labels).map((k) => {
+      const on = this.state.range === k;
+      return { label: labels[k], on, off: !on, pick: () => this.setState({ range: k }) };
+    });
+    return { ranges, e: data[this.state.range] };
+  }
+}
+</script>
+</body>
+</html>

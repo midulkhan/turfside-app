@@ -1,0 +1,18 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-11-28T17:42:58Z"},"title":"TurfSides Owner — mobile app","launch":{"view":"canvas","page":"home"},"pages":[{"id":"home","name":"Home screen"},{"id":"screens","name":"App screens"}],"boards":{
+"Home.dc.html":{"x":0,"y":0,"w":390,"h":1540,"title":"Home · light","is_interactive":true,"page":"home"},
+"HomeDark.dc.html":{"x":470,"y":0,"w":390,"h":1540,"title":"Home · dark","is_interactive":true,"page":"home"},
+"Main.dc.html":{"x":0,"y":0,"w":390,"h":844,"title":"Today","is_interactive":true,"page":"screens"},
+"Scan.dc.html":{"x":470,"y":0,"w":390,"h":844,"title":"Scan ticket","is_interactive":true,"page":"screens"},
+"Walkin.dc.html":{"x":940,"y":0,"w":390,"h":844,"title":"Walk-in booking","is_interactive":true,"page":"screens"},
+"Booking.dc.html":{"x":1410,"y":0,"w":390,"h":844,"title":"Booking details","is_interactive":true,"page":"screens"},
+"Bookings.dc.html":{"x":0,"y":1244,"w":390,"h":844,"title":"Bookings","is_interactive":true,"page":"screens"},
+"Earnings.dc.html":{"x":470,"y":1244,"w":390,"h":844,"title":"Earnings & payouts","is_interactive":true,"page":"screens"},
+"Notifications.dc.html":{"x":940,"y":1244,"w":390,"h":844,"title":"Notifications","is_interactive":true,"page":"screens"},
+"More.dc.html":{"x":1410,"y":1244,"w":390,"h":844,"title":"More","is_interactive":true,"page":"screens"}
+},"order":["Home.dc.html","HomeDark.dc.html","Main.dc.html","Scan.dc.html","Walkin.dc.html","Booking.dc.html","Bookings.dc.html","Earnings.dc.html","Notifications.dc.html","More.dc.html"],
+"notes":{
+"home":{"x":0,"y":-300,"text":"Home screen","kind":"title1","maxW":860,"page":"home"},
+"homeNote":{"x":940,"y":0,"w":300,"text":"Full scroll shown. On the phone the tab bar stays fixed at the bottom while the page scrolls.\n\nEverything here refreshes live (same realtime as the dashboard).","page":"home"},
+"row1":{"x":0,"y":-300,"text":"Run the day at the turf","kind":"title1","maxW":1800,"page":"screens"},
+"row2":{"x":0,"y":944,"text":"Bookings, money and the rest","kind":"title1","maxW":1800,"page":"screens"}
+},"designSystems":[]}

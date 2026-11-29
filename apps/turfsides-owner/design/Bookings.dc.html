@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bookings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f5f0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button,input{font-family:inherit}
+button{cursor:pointer}
+input::placeholder{color:#7a8286}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#f4f5f0;font-family:Geist, system-ui, sans-serif;color:#12171a;position:relative;overflow:hidden;display:flex;flex-direction:column">
+
+  <div style="padding:20px 20px 0;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <h1 style="margin:0;font-size:28px;font-weight:600;letter-spacing:-0.02em">Bookings</h1>
+      <a href="Walkin.dc.html" style="min-height:44px;padding:0 14px;border-radius:12px;background:#12171a;color:#ffffff;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Walk-in</a>
+    </div>
+    <label style="display:flex;align-items:center;gap:10px;height:46px;border-radius:12px;background:#ffffff;border:1px solid #e1e4dc;padding:0 14px">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5d6569" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" aria-label="Search bookings" placeholder="Name, phone or code" style="flex:1;border:0;outline:none;background:transparent;font-size:15px;color:#12171a">
+    </label>
+    <div style="display:flex;gap:6px;overflow-x:auto;margin-right:-20px;padding-right:20px">
+      <sc-for list="{{ periods }}" as="p" hint-placeholder-count="5">
+        <sc-if value="{{ p.on }}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-pressed="true" onClick="{{ p.pick }}" style="min-height:38px;padding:0 14px;border-radius:999px;border:0;background:#12171a;color:#ffffff;font-size:13px;font-weight:600;white-space:nowrap">{{ p.label }}</button>
+        </sc-if>
+        <sc-if value="{{ p.off }}" hint-placeholder-val="{{ true }}">
+          <button type="button" aria-pressed="false" onClick="{{ p.pick }}" style="min-height:38px;padding:0 14px;border-radius:999px;border:1px solid #e1e4dc;background:#ffffff;color:#12171a;font-size:13px;font-weight:500;white-space:nowrap">{{ p.label }}</button>
+        </sc-if>
+      </sc-for>
+    </div>
+    <p style="margin:0;font-size:13px;color:#5d6569">24 bookings · all turfs</p>
+  </div>
+
+  <div style="flex:1;overflow:hidden;padding:10px 20px 100px;display:flex;flex-direction:column;gap:8px">
+    <p style="margin:4px 0 0;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#5d6569">Today · Sat 28 Nov</p>
+    <a href="Booking.dc.html" style="background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <span style="width:40px;height:40px;border-radius:12px;background:#f3fccb;color:#4e6b00;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center">RA</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Rafi Ahmed</span>
+        <span style="display:block;font-size:12px;color:#5d6569">6:00–7:00 PM · App · Confirmed</span>
+      </span>
+      <span style="text-align:right"><b style="font-size:14px;font-weight:600">৳2,000</b><span style="display:block;font-size:11.5px;color:#5d6569">you get ৳1,957</span></span>
+    </a>
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <span style="width:40px;height:40px;border-radius:12px;background:#fff1e9;color:#b13a0a;display:flex;align-items:center;justify-content:center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="m9 20 3-6 3 3v4M7 13l2-4 4 1 3 3"/></svg>
+      </span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Karim Hossain</span>
+        <span style="display:block;font-size:12px;color:#5d6569">7:00–8:00 PM · Walk-in · Checked in</span>
+      </span>
+      <b style="font-size:14px;font-weight:600">৳1,800</b>
+    </div>
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <span style="width:40px;height:40px;border-radius:12px;background:#f3fccb;color:#4e6b00;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center">SN</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Sadia Nur</span>
+        <span style="display:block;font-size:12px;color:#5d6569">11:00 PM–12:00 AM · App · Paid ৳500, ৳1,500 at turf</span>
+      </span>
+      <b style="font-size:14px;font-weight:600">৳2,000</b>
+    </div>
+
+    <p style="margin:8px 0 0;font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#5d6569">Tomorrow · Sun 29 Nov</p>
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center">
+      <span style="width:40px;height:40px;border-radius:12px;background:#f3fccb;color:#4e6b00;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center">MH</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Mehedi Hasan</span>
+        <span style="display:block;font-size:12px;color:#5d6569">5:00–7:00 PM · App · 2 sessions</span>
+      </span>
+      <span style="text-align:right"><b style="font-size:14px;font-weight:600">৳4,000</b><span style="display:block;font-size:11.5px;color:#5d6569">you get ৳3,914</span></span>
+    </div>
+    <div style="background:#ffffff;border:1px solid #e1e4dc;border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center;opacity:0.7">
+      <span style="width:40px;height:40px;border-radius:12px;background:#eceee8;color:#5d6569;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center">JK</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:14px;font-weight:600">Jahid Kabir</span>
+        <span style="display:block;font-size:12px;color:#b42318">8:00–9:00 PM · App · Cancelled, refunded</span>
+      </span>
+      <s style="font-size:14px;font-weight:600;color:#5d6569">৳2,200</s>
+    </div>
+  </div>
+
+  <nav aria-label="Main" style="position:absolute;left:0;right:0;bottom:0;height:84px;background:#ffffff;border-top:1px solid #e1e4dc;display:flex;align-items:flex-start;justify-content:space-around;padding-top:8px;box-sizing:border-box">
+    <a href="Main.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Today</a>
+    <a href="Bookings.dc.html" aria-current="page" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:#12171a">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Bookings</a>
+    <a href="Scan.dc.html" aria-label="Scan ticket" style="width:64px;display:flex;justify-content:center;margin-top:-22px">
+      <span style="width:58px;height:58px;border-radius:20px;background:#ddf85c;color:#12171a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(18,23,26,0.18)">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"/></svg>
+      </span></a>
+    <a href="Earnings.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>Earnings</a>
+    <a href="More.dc.html" style="width:64px;min-height:48px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;color:#5d6569">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { period: 'Upcoming' }; }
+  renderVals() {
+    const periods = ['Upcoming', 'Today', '7 days', '30 days', 'All'].map((label) => {
+      const on = this.state.period === label;
+      return { label, on, off: !on, pick: () => this.setState({ period: label }) };
+    });
+    return { periods };
+  }
+}
+</script>
+</body>
+</html>

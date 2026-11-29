@@ -1,0 +1,152 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+
+import { useEarnings, useEntries } from '@/api/queries';
+import type { EarningsRange } from '@/api/types';
+import { useVenue } from '@/api/venue';
+import { fromPoisha } from '@/lib/format';
+import { Card, ErrorNote, Loading, T, TabTitle } from '@/ui/kit';
+import { EntryLine, TurfPicker } from '@/ui/parts';
+import { useTheme } from '@/ui/theme';
+
+const RANGES: { key: EarningsRange; label: string }[] = [
+  { key: '24h', label: '24 hours' },
+  { key: '7d', label: '7 days' },
+  { key: '30d', label: '30 days' },
+  { key: '1y', label: '1 year' },
+];
+
+/** Money from app bookings (poisha). Walk-in money is taken at the turf and only shown as a count. */
+export default function EarningsScreen() {
+  const { c } = useTheme();
+  const { filterId, venues } = useVenue();
+  const [range, setRange] = useState<EarningsRange>('7d');
+  const q = useEarnings(range, filterId);
+  const pending = useEntries('pending');
+  // While a new range loads, show nothing rather than the last range's numbers.
+  const e = q.data?.range === range ? q.data : undefined;
+  const nb = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <TabTitle title="Earnings" subtitle="App bookings. Paid to you every night at 12:00 AM." right={venues.length > 1 ? <TurfPicker /> : undefined} />
+      <View style={{ marginHorizontal: 16, flexDirection: 'row', gap: 4, backgroundColor: c.chip, borderRadius: 14, padding: 4 }}>
+        {RANGES.map((r) => {
+          const on = r.key === range;
+          return (
+            <Pressable
+              key={r.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              onPress={() => setRange(r.key)}
+              style={{ flex: 1, minHeight: 38, borderRadius: 10, backgroundColor: on ? c.card : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <T size={13} weight={on ? 'semibold' : 'medium'} color={on ? c.text : c.dim}>
+                {r.label}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={q.isRefetching}
+            onRefresh={() => {
+              void q.refetch();
+              void pending.refetch();
+            }}
+          />
+        }
+      >
+        <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <T size={13} color={c.heroDim}>
+              Next payout · tonight at 12:00 AM
+            </T>
+            <View style={{ backgroundColor: c.lime, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 }}>
+              <T size={11} weight="semibold" color={c.onLime}>
+                All turfs
+              </T>
+            </View>
+          </View>
+          <T size={36} weight="bold" color="#ffffff" style={{ letterSpacing: -0.7 }}>
+            {q.data ? fromPoisha(q.data.balance.nextPayout) : '—'}
+          </T>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <T size={13} color={c.heroDim} style={{ flex: 1 }}>
+              {!q.data
+                ? ' '
+                : q.data.balance.pending < 0
+                  ? `${fromPoisha(-q.data.balance.pending)} of refunds come off it`
+                  : q.data.balance.pendingEntries
+                    ? `${nb(q.data.balance.pendingEntries, 'booking')} not paid out yet`
+                    : 'Nothing pending yet'}
+            </T>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/payouts')}
+              style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.heroLine, justifyContent: 'center' }}
+            >
+              <T size={13} weight="semibold" color="#ffffff">
+                Payout history
+              </T>
+            </Pressable>
+          </View>
+        </View>
+
+        {q.error && !q.data ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null}
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <Tile label="Sales" value={e ? fromPoisha(e.sales.gross) : null} sub={e ? `${nb(e.sales.bookings, 'app booking')}` : ''} />
+          <Tile lime label="Total payout" value={e ? fromPoisha(e.earnings) : null} sub={e ? (e.cancelled.app.bookings ? 'after cancellations' : 'from app bookings') : ''} />
+          <Tile label="Cancelled" value={e ? String(e.cancelled.bookings) : null} sub={e ? (e.cancelled.lost ? `${fromPoisha(e.cancelled.lost)} lost` : 'Nothing lost') : ''} />
+          <Tile
+            label="Walk-ins"
+            value={e ? String(e.walkins.bookings) : null}
+            sub={e ? `${fromPoisha(e.walkins.amount)} taken at the turf${e.cancelled.walkin.bookings ? ` (${e.cancelled.walkin.bookings} cancelled)` : ''}` : ''}
+          />
+        </View>
+
+        <Card style={{ paddingVertical: 6 }}>
+          <T size={12} weight="semibold" color={c.dim} style={{ letterSpacing: 0.7, marginTop: 8, marginBottom: 2 }}>
+            IN THE NEXT PAYOUT
+          </T>
+          {pending.isPending ? (
+            <Loading />
+          ) : pending.data?.items.length ? (
+            pending.data.items.map((x, i) => <EntryLine key={x.id} x={x} last={i === pending.data!.items.length - 1} />)
+          ) : (
+            <T size={13} color={c.dim} style={{ paddingVertical: 12 }}>
+              Nothing waiting. New app bookings are added here.
+            </T>
+          )}
+        </Card>
+      </ScrollView>
+    </View>
+  );
+}
+
+function Tile({ label, value, sub, lime }: { label: string; value: string | null; sub: string; lime?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <Card tone={lime ? 'lime' : undefined} style={{ width: '48.4%', borderRadius: 18, gap: 2 }}>
+      <T size={12.5} color={lime ? c.limeText : c.dim}>
+        {label}
+      </T>
+      {value === null ? (
+        <View style={{ height: 26, width: '70%', borderRadius: 6, backgroundColor: c.chip, marginTop: 6 }} />
+      ) : (
+        <T size={20} weight="bold" style={{ marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>
+          {value}
+        </T>
+      )}
+      <T size={12} color={lime ? c.limeText : c.dim}>
+        {sub}
+      </T>
+    </Card>
+  );
+}

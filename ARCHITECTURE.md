@@ -21,7 +21,7 @@ In-app payments are the business model: every booking goes through the app.
 | Player app | Players | Built | Repo root (`src/`), Expo |
 | API | Everyone | Built | `server/` (Fastify) → api.turfsides.com |
 | Owner dashboard (web) | Turf owners | Built (v1) | Separate Next.js 16 project `turfsidesadmin` (owner's Mac: `~/Projects/turfsidesadmin`); moves to `apps/owner-web` with the monorepo |
-| Owner app (mobile) | Turf owners & staff | Planned | `apps/owner-mobile` (Expo) |
+| Owner app (mobile) | Turf owners & staff | Planned | `apps/turfsides-owner` (Expo) |
 | Company dashboard | TurfSides team only | Planned | `apps/admin-web` (Next.js) |
 
 ---
@@ -239,7 +239,7 @@ the `slot_updates` realtime feed. The API connects as the DB owner.
 
 ```
 apps/player/        today's Expo app (moved from the root)
-apps/owner-mobile/  Expo
+apps/turfsides-owner/  Expo
 apps/owner-web/     Next.js
 apps/admin-web/     Next.js (company only, separate domain e.g. admin.turfsides.com)
 server/             the same Fastify API
