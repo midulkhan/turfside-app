@@ -239,6 +239,7 @@ export type ApiErrorCode =
   | 'conflict'
   | 'rate_limited'
   | 'not_configured'
+  | 'upgrade_required'
   | 'internal';
 
 export class ApiError extends Error {
@@ -267,14 +268,18 @@ export type PlayerRequest = {
   status: 'open' | 'full' | 'pending' | 'accepted' | 'declined';
 };
 
-/** Returned by sign-in, sign-up verification, password reset and token refresh. */
+/** Returned by sign-in and sign-up code verification, and by token refresh. */
 export type AuthResult = { user: User; accessToken: string; refreshToken: string };
 
 /** Returned when the server texts a code. `devCode` is only sent by non-production servers. */
 /** A code went out: where (email via Sender, SMS) and, for email, the masked address. */
-export type CodeSent = { sent: true; devCode?: string; channels?: ('email' | 'sms')[]; email?: string };
-/** Sign-in step 1 passed (password right): a code went to the account's email. */
-export type LoginChallenge = CodeSent & { otpRequired: true; challenge: string };
+/**
+ * A 6-digit code went to an inbox. `email` is masked ("mi****@gmail.com"). `ticket` is the random
+ * proof that this device asked for it: kept in memory only, sent back with the code, never stored.
+ * `devCode` only ever comes from test servers.
+ */
+export type CodeSent = { sent: true; email: string; expiresIn: number; resendIn: number; devCode?: string };
+export type CodeTicket = CodeSent & { ticket: string };
 
 export type AppConfig = {
   paymentsEnabled: boolean;

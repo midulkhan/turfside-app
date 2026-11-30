@@ -1,16 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { ChevronDown, KeyRound, LogOut, Monitor, Smartphone, Trash2, type LucideIcon } from 'lucide-react-native';
+import { ChevronDown, LogOut, MailCheck, Monitor, Smartphone, Trash2, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alert } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
 import { Card, Divider } from '@/components/ui/card';
 import { Overline, ScreenHeader } from '@/components/ui/headers';
-import { PasswordInput } from '@/components/ui/input';
+import { EmailConfirm } from '@/components/auth/email-confirm';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Text } from '@/components/ui/text';
@@ -18,7 +17,6 @@ import * as api from '@/features/api/client';
 import { errorMessage } from '@/features/session/pending-signup';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
-import { isStrongPassword } from '@/lib/validation';
 import { createStyles } from '@/theme/styles';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 
@@ -81,95 +79,22 @@ function Expandable({
   );
 }
 
-function ChangePassword({ onDone }: { onDone: () => void }) {
-  const qc = useQueryClient();
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [submitted, setSubmitted] = useState(false);
-  const change = useMutation({
-    mutationFn: () => api.changePassword(current, next),
-    onSuccess: (r) => {
-      haptic.success();
-      qc.invalidateQueries({ queryKey: SESSIONS });
-      Alert.alert(
-        'Password changed',
-        r.signedOut
-          ? `We signed you out on ${r.signedOut} other ${r.signedOut === 1 ? 'device' : 'devices'}.`
-          : 'Use your new password next time you sign in.',
-      );
-      onDone();
-    },
-    onError: () => haptic.error(),
-  });
-  const nextError = submitted && !isStrongPassword(next) ? 'Use at least 8 characters.' : undefined;
-  const confirmError = submitted && confirm !== next ? 'Passwords don’t match.' : undefined;
-  const submit = () => {
-    setSubmitted(true);
-    if (!current || !isStrongPassword(next) || confirm !== next) return haptic.error();
-    change.mutate();
-  };
-  return (
-    <View style={styles.form}>
-      <PasswordInput
-        label="Current password"
-        value={current}
-        onChangeText={setCurrent}
-        autoComplete="current-password"
-        textContentType="password"
-        error={submitted && !current ? 'Enter your current password.' : undefined}
-      />
-      <PasswordInput
-        label="New password"
-        value={next}
-        onChangeText={setNext}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        hint="At least 8 characters."
-        error={nextError}
-      />
-      <PasswordInput
-        label="Confirm new password"
-        value={confirm}
-        onChangeText={setConfirm}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        returnKeyType="done"
-        onSubmitEditing={submit}
-        error={confirmError}
-      />
-      {change.isError ? (
-        <Text variant="label" color={colors.danger}>
-          {errorMessage(change.error)}
-        </Text>
-      ) : null}
-      <Button label="Update password" variant="dark" loading={change.isPending} onPress={submit} />
-      <Text variant="caption" color={colors.textMuted} align="center">
-        Changing your password signs you out on your other devices.
-      </Text>
-    </View>
-  );
-}
-
 function DeleteAccount() {
   const { signOut } = useSession();
-  const [password, setPassword] = useState('');
   const del = useMutation({
-    mutationFn: () => api.deleteAccount(password),
+    mutationFn: (v: { ticket: string; code: string }) => api.deleteAccount(v.ticket, v.code),
     onSuccess: async () => {
       haptic.success();
-      await signOut(); // clears every cached screen and drops back to sign-in
+      await signOut(); // clears every cached screen
       Alert.alert('Account deleted', 'Your TurfSides account and personal data have been removed.');
     },
     onError: () => haptic.error(),
   });
-  const confirm = () => {
-    if (!password) return haptic.error();
+  const confirm = (ticket: string, code: string) =>
     Alert.alert('Delete your account?', 'This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete account', style: 'destructive', onPress: () => del.mutate() },
+      { text: 'Delete account', style: 'destructive', onPress: () => del.mutate({ ticket, code }) },
     ]);
-  };
   return (
     <View style={styles.form}>
       <View style={styles.bullets}>
@@ -177,7 +102,7 @@ function DeleteAccount() {
           'Your profile, photo, saved turfs and addresses are erased.',
           'You’re signed out on every device.',
           'Past bookings stay with the turf as anonymous records.',
-          'You can sign up again later with the same number.',
+          'You can create a new account later with the same email.',
         ].map((t) => (
           <View key={t} style={styles.bullet}>
             <View style={styles.dot} />
@@ -187,30 +112,7 @@ function DeleteAccount() {
           </View>
         ))}
       </View>
-      <PasswordInput
-        label="Enter your password to confirm"
-        value={password}
-        onChangeText={setPassword}
-        autoComplete="current-password"
-        textContentType="password"
-        returnKeyType="done"
-        onSubmitEditing={confirm}
-      />
-      {del.isError ? (
-        <Text variant="label" color={colors.danger}>
-          {errorMessage(del.error)}
-        </Text>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        disabled={del.isPending}
-        onPress={confirm}
-        style={({ pressed }) => [styles.dangerBtn, (pressed || del.isPending) && styles.dangerPressed]}>
-        {del.isPending ? <ActivityIndicator color="#FFFFFF" /> : <Trash2 size={18} color="#FFFFFF" strokeWidth={2} />}
-        <Text variant="bodyStrong" color="#FFFFFF">
-          Delete my account
-        </Text>
-      </Pressable>
+      <EmailConfirm action="Delete my account" danger onConfirm={confirm} busy={del.isPending} error={del.isError ? errorMessage(del.error) : undefined} />
     </View>
   );
 }
@@ -339,10 +241,10 @@ function Devices() {
 }
 
 export default function Privacy() {
+  const { user } = useSession();
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
-  const [open, setOpen] = useState<'password' | 'delete' | null>(null);
-  const toggle = (k: 'password' | 'delete') => setOpen((o) => (o === k ? null : k));
+  const [open, setOpen] = useState(false);
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
@@ -354,16 +256,18 @@ export default function Privacy() {
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[8] }]}>
-          <Overline>Sign-in</Overline>
-          <Card padded={false}>
-            <Expandable
-              icon={KeyRound}
-              label="Change password"
-              hint="Update the password you sign in with"
-              open={open === 'password'}
-              onToggle={() => toggle('password')}>
-              <ChangePassword onDone={() => setOpen(null)} />
-            </Expandable>
+          <Card style={styles.info}>
+            <View style={styles.rowIcon}>
+              <MailCheck size={19} color={colors.ink} strokeWidth={1.8} />
+            </View>
+            <View style={styles.flex}>
+              <Text variant="bodyStrong">Signing in</Text>
+              <Text variant="label" color={colors.textMuted}>
+                {user?.email
+                  ? `You sign in with a one-time code sent to ${user.email}. There’s no password to steal or forget.`
+                  : 'You sign in with a one-time code sent to your email. There’s no password to steal or forget.'}
+              </Text>
+            </View>
           </Card>
 
           <Overline>Signed-in devices</Overline>
@@ -371,7 +275,7 @@ export default function Privacy() {
             <Devices />
           </Card>
           <Text variant="caption" color={colors.textMuted} style={styles.note}>
-            Don’t recognise a device? Sign it out and change your password.
+            Don’t recognise a device? Sign it out. It can only get back in with a new code from your email.
           </Text>
 
           <Overline>Account</Overline>
@@ -381,8 +285,8 @@ export default function Privacy() {
               label="Delete account"
               hint="Permanently remove your account and data"
               danger
-              open={open === 'delete'}
-              onToggle={() => toggle('delete')}>
+              open={open}
+              onToggle={() => setOpen((o) => !o)}>
               <DeleteAccount />
             </Expandable>
           </Card>
@@ -426,4 +330,5 @@ const styles = createStyles(() => ({
   devicePad: { padding: space[4], gap: space[3] },
   signOutBtn: { minHeight: 36, justifyContent: 'center', paddingLeft: space[2] },
   note: { paddingHorizontal: space[1] },
+  info: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start', padding: space[4] },
 }));

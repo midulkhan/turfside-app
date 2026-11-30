@@ -24,7 +24,7 @@ type SessionState = {
   user: User | null;
   place: Place;
   completeOnboarding: () => void;
-  /** Store the tokens from sign-in / sign-up / password reset and enter the app. */
+  /** Store the tokens from sign-in / sign-up and enter the app. */
   signIn: (auth: AuthResult) => Promise<void>;
   signOut: () => Promise<void>;
   /** Replace the cached profile after an edit (e.g. a new photo). */

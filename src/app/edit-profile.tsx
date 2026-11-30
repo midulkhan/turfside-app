@@ -1,15 +1,16 @@
 import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Check, Phone, UserRound } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alert } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Overline, ScreenHeader } from '@/components/ui/headers';
-import { Input, PasswordInput, PhoneInput } from '@/components/ui/input';
+import { EmailConfirm } from '@/components/auth/email-confirm';
+import { Input, PhoneInput } from '@/components/ui/input';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
@@ -20,10 +21,9 @@ import { isBdMobile, isName } from '@/lib/validation';
 import { createStyles } from '@/theme/styles';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 
-const RESEND_SECONDS = 30;
 const pretty = (p: string) => (p.length === 10 ? `+880 ${p.slice(0, 4)} ${p.slice(4)}` : `+880 ${p}`);
 
-/** Edit your name, and change your phone number (confirmed with a code sent to the new number). */
+/** Edit your name, and change your mobile number (confirmed with a code from your email). */
 export default function EditProfile() {
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
@@ -43,12 +43,12 @@ export default function EditProfile() {
             <NameForm />
           </Card>
 
-          <Overline>Phone number</Overline>
+          <Overline>Mobile number</Overline>
           <Card style={styles.card}>
             <PhoneForm />
           </Card>
           <Text variant="caption" color={colors.textMuted} style={styles.note}>
-            Your phone number is how you sign in. We text a code to the new number before changing it, and let your old number know.
+            Turfs and your squad use this number to reach you about your games.
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -107,99 +107,27 @@ function NameForm() {
 
 function PhoneForm() {
   const { user, updateUser } = useSession();
-  const [step, setStep] = useState<'details' | 'code'>('details');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const [wait, setWait] = useState(0);
+  // Remounts the confirm step after a change, so the next change starts with a fresh code.
+  const [round, setRound] = useState(0);
 
-  useEffect(() => {
-    if (wait <= 0) return;
-    const t = setTimeout(() => setWait((w) => w - 1), 1000);
-    return () => clearTimeout(t);
-  }, [wait]);
-
-  const start = useMutation({
-    mutationFn: () => api.startPhoneChange(phone, password),
-    onSuccess: (r) => {
-      haptic.success();
-      setStep('code');
-      setWait(RESEND_SECONDS);
-      // Outside production the server returns the code (no SMS gateway): fill it in for testing.
-      if (r.devCode) setCode(r.devCode);
-    },
-    onError: () => haptic.error(),
-  });
-  const verify = useMutation({
-    mutationFn: () => api.verifyPhoneChange(phone, code),
+  const change = useMutation({
+    mutationFn: (v: { ticket: string; code: string }) => api.changePhone(phone, v.ticket, v.code),
     onSuccess: (u) => {
       haptic.success();
       updateUser(u);
-      Alert.alert('Number changed', `You now sign in with ${pretty(u.phone)}.`);
-      setStep('details');
+      Alert.alert('Number updated', `Your mobile number is now ${pretty(u.phone)}.`);
       setPhone('');
-      setPassword('');
-      setCode('');
       setSubmitted(false);
-      start.reset();
+      setRound((r) => r + 1);
+      change.reset();
     },
     onError: () => haptic.error(),
   });
 
+  const valid = isBdMobile(phone) && phone !== user?.phone;
   const phoneError = submitted && !isBdMobile(phone) ? 'Enter a valid mobile number.' : phone && phone === user?.phone ? 'That’s already your number.' : undefined;
-  const sendCode = () => {
-    setSubmitted(true);
-    if (!isBdMobile(phone) || phone === user?.phone || !password) return haptic.error();
-    start.mutate();
-  };
-
-  if (step === 'code')
-    return (
-      <View style={styles.form}>
-        <View style={styles.head}>
-          <Text variant="title">Enter the code</Text>
-          <Text variant="label" color={colors.textMuted}>
-            We sent a 6-digit code to {pretty(phone)}.
-          </Text>
-        </View>
-        <Input
-          label="Code"
-          value={code}
-          onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
-          keyboardType="number-pad"
-          inputMode="numeric"
-          textContentType="oneTimeCode"
-          autoComplete="sms-otp"
-          maxLength={6}
-          placeholder="••••••"
-          autoFocus
-          returnKeyType="done"
-          onSubmitEditing={() => code.length === 6 && verify.mutate()}
-          error={verify.isError ? errorMessage(verify.error) : undefined}
-        />
-        <Button label="Verify and change number" small onPress={() => verify.mutate()} loading={verify.isPending} disabled={code.length !== 6} />
-        <View style={styles.links}>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => {
-              setStep('details');
-              setCode('');
-              verify.reset();
-            }}>
-            <Text variant="labelStrong" color={colors.textMuted}>
-              Change number
-            </Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" hitSlop={8} disabled={wait > 0 || start.isPending} onPress={() => start.mutate()}>
-            <Text variant="labelStrong" color={wait > 0 ? colors.textSubtle : colors.text}>
-              {wait > 0 ? `Resend in ${wait}s` : 'Resend code'}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    );
 
   return (
     <View style={styles.form}>
@@ -214,19 +142,27 @@ function PhoneForm() {
           <Text variant="bodyStrong">{user?.phone ? pretty(user.phone) : '—'}</Text>
         </View>
       </View>
-      <PhoneInput label="New number" value={phone} onChangeText={setPhone} error={phoneError} />
-      <PasswordInput
-        label="Your password"
-        value={password}
-        onChangeText={setPassword}
-        autoComplete="current-password"
-        textContentType="password"
-        hint="To confirm it’s you."
-        returnKeyType="send"
-        onSubmitEditing={sendCode}
-        error={submitted && !password ? 'Enter your password.' : start.isError ? errorMessage(start.error) : undefined}
+      <PhoneInput
+        label="New number"
+        value={phone}
+        onChangeText={(v) => {
+          setPhone(v);
+          change.reset();
+        }}
+        error={phoneError}
       />
-      <Button label="Send code" small onPress={sendCode} loading={start.isPending} />
+      <EmailConfirm
+        key={round}
+        action="Change number"
+        canStart={valid}
+        onStartBlocked={() => setSubmitted(true)}
+        onConfirm={(ticket, code) => {
+          setSubmitted(true);
+          if (valid) change.mutate({ ticket, code });
+        }}
+        busy={change.isPending}
+        error={change.isError ? errorMessage(change.error) : undefined}
+      />
     </View>
   );
 }

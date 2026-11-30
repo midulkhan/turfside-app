@@ -10,12 +10,14 @@ const API = process.env.API_URL;
 const d = API ? describe : describe.skip;
 
 type Json = Record<string, any>;
-/** Two-step sign-in: password, then the emailed code (returned as devCode by the test server). */
-async function signIn(identifier: string, password: string, headers: Record<string, string> = {}) {
-  const step1 = await call('POST', '/v1/auth/login', { identifier, password }, undefined, headers);
-  if (step1.status !== 200 || step1.json.accessToken) return step1; // two-step off: signed in already
-  return call('POST', '/v1/auth/login/verify', { challenge: step1.json.challenge, code: step1.json.devCode }, undefined, headers);
+/** Passwordless sign-in: email → ticket + emailed code (returned as devCode by the test server). */
+async function signIn(email: string, headers: Record<string, string> = {}) {
+  const step1 = await call('POST', '/v1/auth/email/start', { email }, undefined, headers);
+  if (step1.status !== 200) return step1;
+  return call('POST', '/v1/auth/email/verify', { ticket: step1.json.ticket, code: step1.json.devCode }, undefined, headers);
 }
+const wrongCode = (c: string) => (c === '000000' ? '111111' : '000000');
+const freshEmail = (pre = 't') => `${pre}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`;
 
 async function call(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -37,13 +39,13 @@ async function call(method: string, path: string, body?: unknown, token?: string
 const day0 = (slotId: string) => slotId.split(':')[1];
 const phone = () => `17${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 
-async function newUser(name = 'Test Player') {
+async function newUser(name = 'Test Player', email = freshEmail()) {
   const p = phone();
-  const start = await call('POST', '/v1/auth/signup/start', { name, phone: p, email: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`, password: 'correct horse 1' });
+  const start = await call('POST', '/v1/auth/signup/start', { name, phone: p, email });
   expect(start.status).toBe(200);
-  const verify = await call('POST', '/v1/auth/signup/verify', { phone: p, code: start.json.devCode });
+  const verify = await call('POST', '/v1/auth/signup/verify', { ticket: start.json.ticket, code: start.json.devCode });
   expect(verify.status).toBe(200);
-  return { phone: p, ...verify.json } as { phone: string; accessToken: string; refreshToken: string; user: Json };
+  return { phone: p, email, ...verify.json } as { phone: string; email: string; accessToken: string; refreshToken: string; user: Json };
 }
 
 async function freeSlot(venueId = 'v_bashundhara', offset = 1) {
@@ -67,43 +69,91 @@ d('TurfSides API', () => {
     expect(r.json.db).toBe('ok');
   });
 
-  it('auth: two-step sign-in is off by default, and needs the emailed code when switched on', async () => {
-    // Off (default): the password alone signs you in.
-    const settings = (await call('GET', '/v1/me/settings', undefined, a.accessToken)).json;
-    expect(settings).toMatchObject({ twoFactor: false, hasEmail: true });
-    const plain = await call('POST', '/v1/auth/login', { identifier: a.phone, password: 'correct horse 1' });
-    expect(plain.status).toBe(200);
-    expect(plain.json.accessToken).toBeTruthy();
-    expect(plain.json.otpRequired).toBeUndefined();
-    // On: a code is needed after the password.
-    expect((await call('PUT', '/v1/me/settings', { twoFactor: true }, a.accessToken)).json.twoFactor).toBe(true);
-    const step1 = await call('POST', '/v1/auth/login', { identifier: a.phone, password: 'correct horse 1' });
-    expect(step1.status).toBe(200);
-    expect(step1.json).toMatchObject({ otpRequired: true });
-    expect(step1.json.accessToken).toBeUndefined(); // no session from the password alone
-    expect(step1.json.challenge).not.toContain(a.phone);
-    const wrong = await call('POST', '/v1/auth/login/verify', { challenge: step1.json.challenge, code: step1.json.devCode === '000000' ? '111111' : '000000' });
+  it('auth: sign in with an emailed code; unknown emails are told plainly', async () => {
+    const none = await call('POST', '/v1/auth/email/start', { email: freshEmail('nobody') });
+    expect(none.status).toBe(404);
+    expect(none.json.error).toMatchObject({ code: 'not_found', field: 'email' });
+    expect(none.json.ticket).toBeUndefined();
+    expect((await call('POST', '/v1/auth/email/start', { email: 'not an email' })).status).toBe(400);
+    expect((await call('POST', '/v1/auth/email/start', { email: 'a@b@c.com' })).status).toBe(400);
+
+    // Typed in a different case, with spaces: same account. The ticket never contains the email.
+    const start = await call('POST', '/v1/auth/email/start', { email: `  ${a.email.toUpperCase()} ` });
+    expect(start.status).toBe(200);
+    expect(start.json).toMatchObject({ sent: true, expiresIn: 600 });
+    expect(start.json.ticket).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(start.json.email).toContain('*');
+    expect(start.json.ticket).not.toContain(a.email);
+    const wrong = await call('POST', '/v1/auth/email/verify', { ticket: start.json.ticket, code: wrongCode(start.json.devCode) });
     expect(wrong.status).toBe(400);
-    const forged = await call('POST', '/v1/auth/login/verify', { challenge: `${step1.json.challenge}x`, code: step1.json.devCode });
+    expect(wrong.json.error.message).toMatch(/4 tries left/);
+    const forged = await call('POST', '/v1/auth/email/verify', { ticket: `${start.json.ticket.slice(0, -1)}A`, code: start.json.devCode });
     expect(forged.status).toBe(400);
-    const ok = await call('POST', '/v1/auth/login/verify', { challenge: step1.json.challenge, code: step1.json.devCode });
+    const ok = await call('POST', '/v1/auth/email/verify', { ticket: start.json.ticket, code: start.json.devCode });
     expect(ok.status, JSON.stringify(ok.json)).toBe(200);
-    expect(ok.json.accessToken).toBeTruthy();
+    expect(ok.json.user.id).toBe(a.user.id);
     // A code works once.
-    expect((await call('POST', '/v1/auth/login/verify', { challenge: step1.json.challenge, code: step1.json.devCode })).status).toBe(400);
-    // Switched off again: back to password only.
-    // Turning it off needs the password: without it, or with a wrong one, it stays on.
-    expect((await call('PUT', '/v1/me/settings', { twoFactor: false }, ok.json.accessToken)).status).toBe(400);
-    expect((await call('PUT', '/v1/me/settings', { twoFactor: false, password: 'wrong pass 99' }, ok.json.accessToken)).status).toBe(400);
-    expect((await call('GET', '/v1/me/settings', undefined, ok.json.accessToken)).json.twoFactor).toBe(true);
-    expect((await call('PUT', '/v1/me/settings', { twoFactor: false, password: 'correct horse 1' }, ok.json.accessToken)).json.twoFactor).toBe(false);
-    expect((await call('POST', '/v1/auth/login', { identifier: a.phone, password: 'correct horse 1' })).json.accessToken).toBeTruthy();
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: start.json.ticket, code: start.json.devCode })).status).toBe(400);
   });
 
-  it('auth: login, wrong password, refresh rotation with reuse detection', async () => {
-    const bad = await call('POST', '/v1/auth/login', { identifier: a.phone, password: 'nope-nope' });
-    expect(bad.status).toBe(401);
-    const ok = await signIn(`+880${a.phone}`, 'correct horse 1');
+  it('auth: a code only works with its own ticket, purpose, and only the newest one', async () => {
+    const u = await newUser('Ticket Bound');
+    const first = (await call('POST', '/v1/auth/email/start', { email: u.email })).json;
+    const second = (await call('POST', '/v1/auth/email/start', { email: u.email })).json;
+    // The first request was replaced by the second.
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: first.ticket, code: first.devCode })).status).toBe(400);
+    // Right code, wrong flow: a sign-in ticket can't finish a sign-up.
+    expect((await call('POST', '/v1/auth/signup/verify', { ticket: second.ticket, code: second.devCode })).status).toBe(400);
+    // That didn't burn it: the sign-in still works.
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: second.ticket, code: second.devCode })).status).toBe(200);
+  });
+
+  it('auth: resend gives a new code on the same ticket and the old code stops working', async () => {
+    const u = await newUser('Resender');
+    const s1 = (await call('POST', '/v1/auth/email/start', { email: u.email })).json;
+    const r = await call('POST', '/v1/auth/code/resend', { ticket: s1.ticket });
+    expect(r.status).toBe(200);
+    if (r.json.devCode !== s1.devCode) expect((await call('POST', '/v1/auth/email/verify', { ticket: s1.ticket, code: s1.devCode })).status).toBe(400);
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: s1.ticket, code: r.json.devCode })).status).toBe(200);
+    expect((await call('POST', '/v1/auth/code/resend', { ticket: s1.ticket })).status).toBe(400); // used up
+  });
+
+  it('auth: 5 wrong guesses kill a code; 10 per inbox pause codes for that email', async () => {
+    const u = await newUser('Guessed At');
+    const s1 = (await call('POST', '/v1/auth/email/start', { email: u.email })).json;
+    for (let i = 0; i < 5; i++) await call('POST', '/v1/auth/email/verify', { ticket: s1.ticket, code: wrongCode(s1.devCode) });
+    // Even the right code is refused now.
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: s1.ticket, code: s1.devCode })).status).not.toBe(200);
+    const s2 = (await call('POST', '/v1/auth/email/start', { email: u.email })).json;
+    for (let i = 0; i < 5; i++) await call('POST', '/v1/auth/email/verify', { ticket: s2.ticket, code: wrongCode(s2.devCode) });
+    const paused = await call('POST', '/v1/auth/email/start', { email: u.email });
+    expect(paused.status).toBe(429);
+    expect(paused.json.error.message).toMatch(/paused/);
+  });
+
+  it('auth: one inbox is one account (Gmail dots, +tags, googlemail.com)', async () => {
+    const tag = Math.random().toString(36).slice(2, 9);
+    const u = await newUser('Gmail Person', `jo.hn.${tag}@gmail.com`);
+    // Same inbox, different spelling: sign-in finds the account, the code goes to the registered address.
+    const s = await call('POST', '/v1/auth/email/start', { email: `JOHN${tag}+turf@googlemail.com` });
+    expect(s.status).toBe(200);
+    expect(s.json.email).toMatch(/@gmail\.com$/);
+    expect((await call('POST', '/v1/auth/email/verify', { ticket: s.json.ticket, code: s.json.devCode })).json.user.id).toBe(u.user.id);
+    // And can't open a second account.
+    const dupe = await call('POST', '/v1/auth/signup/start', { name: 'Again', phone: phone(), email: `john.${tag}+2@gmail.com` });
+    expect(dupe.status).toBe(409);
+    expect(dupe.json.error.field).toBe('email');
+  });
+
+  it('auth: password routes are gone for players (older apps are told to update)', async () => {
+    for (const path of ['/v1/auth/login', '/v1/auth/login/verify', '/v1/auth/password/reset/start', '/v1/auth/password/reset/verify'])
+      expect((await call('POST', path, { identifier: a.email, password: 'whatever 123' })).status).toBe(426);
+    expect((await call('POST', '/v1/me/password', { current: 'x', next: 'yyyyyyyy' }, a.accessToken)).status).toBe(404);
+    expect((await call('PUT', '/v1/me/settings', { twoFactor: true }, a.accessToken)).status).toBe(400);
+  });
+
+  it('auth: refresh rotation with reuse detection', async () => {
+    const ok = await signIn(a.email);
     expect(ok.status).toBe(200);
     const r1 = await call('POST', '/v1/auth/refresh', { refreshToken: ok.json.refreshToken });
     expect(r1.status).toBe(200);
@@ -113,10 +163,9 @@ d('TurfSides API', () => {
     expect(after.status).toBe(401); // whole family revoked after reuse
   });
 
-  it('auth: wrong OTP is counted and rejected; protected routes need a token', async () => {
-    const p = phone();
-    await call('POST', '/v1/auth/signup/start', { name: 'Otp Test', phone: p, email: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`, password: 'password123' });
-    const wrong = await call('POST', '/v1/auth/signup/verify', { phone: p, code: '000000' });
+  it('auth: wrong sign-up code is rejected; protected routes need a token', async () => {
+    const start = await call('POST', '/v1/auth/signup/start', { name: 'Otp Test', phone: phone(), email: freshEmail() });
+    const wrong = await call('POST', '/v1/auth/signup/verify', { ticket: start.json.ticket, code: wrongCode(start.json.devCode) });
     expect(wrong.status).toBe(400);
     expect((await call('GET', '/v1/me')).status).toBe(401);
     expect((await call('GET', '/v1/me', undefined, 'garbage')).status).toBe(401);
@@ -275,7 +324,7 @@ d('TurfSides API', () => {
   it('rejects junk input', async () => {
     expect((await call('POST', '/v1/holds', { slotId: "v_x:2026-01-01:1;drop table users" }, a.accessToken)).status).toBe(400);
     expect((await call('GET', '/v1/venues/v_bashundhara/slots?day=yesterday')).status).toBe(400);
-    expect((await call('POST', '/v1/auth/signup/start', { name: 'x', phone: '123', password: 'short' })).status).toBe(400);
+    expect((await call('POST', '/v1/auth/signup/start', { name: 'x', phone: '123', email: 'nope' })).status).toBe(400);
   });
 });
 
@@ -451,10 +500,12 @@ d('cart: one order, one turf, many slots', () => {
   });
 });
 
-d('account: settings, devices, password, deletion', () => {
-  const login = async (phone: string, password: string, device: string) =>
+d('account: settings, devices, deletion', () => {
+  const login = async (email: string, device: string) =>
     // Sent URL-encoded like the app (header values must be ASCII for Android's HTTP stack).
-    signIn(phone, password, { 'x-device': encodeURIComponent(device) });
+    signIn(email, { 'x-device': encodeURIComponent(device) });
+  /** The emailed re-confirm code for sensitive actions. */
+  const confirm = async (token: string) => (await call('POST', '/v1/me/confirm/start', {}, token)).json as { ticket: string; devCode: string };
 
   it('toggles the notification setting', async () => {
     const a = await newUser('Settings');
@@ -465,9 +516,8 @@ d('account: settings, devices, password, deletion', () => {
 
   it('lists devices, signs out one, then all others', async () => {
     const a = await newUser('Devices');
-    const phone = a.phone;
-    const p = (await login(phone, 'correct horse 1', 'iPhone 15 · iOS 18.1')).json;
-    const q = (await login(phone, 'correct horse 1', 'Pixel 8 · Android 15')).json;
+    const p = (await login(a.email, 'iPhone 15 · iOS 18.1')).json;
+    const q = (await login(a.email, 'Pixel 8 · Android 15')).json;
     const list = (await call('GET', '/v1/me/sessions', undefined, p.accessToken)).json as Json[];
     expect(list.length).toBe(3);
     expect(list.find((s) => s.current)!.device).toBe('iPhone 15 · iOS 18.1');
@@ -484,47 +534,53 @@ d('account: settings, devices, password, deletion', () => {
     expect((await call('GET', '/v1/me/sessions', undefined, r.accessToken)).json[0].current).toBe(true);
   });
 
-  it('changes the password and signs out other devices', async () => {
-    const a = await newUser('Passwords');
-    const other = (await login(a.phone, 'correct horse 1', 'Old phone')).json;
-    expect((await call('POST', '/v1/me/password', { current: 'wrong pass 1', next: 'new horse 22' }, a.accessToken)).status).toBe(400);
-    const ok = await call('POST', '/v1/me/password', { current: 'correct horse 1', next: 'new horse 22' }, a.accessToken);
-    expect(ok.status).toBe(200);
-    expect(ok.json.signedOut).toBe(1);
-    expect((await call('POST', '/v1/auth/refresh', { refreshToken: other.refreshToken })).status).toBe(401);
-    expect((await login(a.phone, 'correct horse 1', 'x')).status).toBe(401);
-    expect((await login(a.phone, 'new horse 22', 'x')).status).toBe(200);
-  });
-
-  it('deletes the account: data gone, phone free, sessions ended', async () => {
+  it('deletes the account after an emailed code: data gone, email and phone free, sessions ended', async () => {
     const a = await newUser('Leaver');
     await call('PUT', '/v1/me/saved/v_bashundhara', undefined, a.accessToken);
-    expect((await call('POST', '/v1/me/delete', { password: 'nope nope 1' }, a.accessToken)).status).toBe(400);
-    const del = await call('POST', '/v1/me/delete', { password: 'correct horse 1' }, a.accessToken);
+    expect((await call('POST', '/v1/me/delete', {}, a.accessToken)).status).toBe(400);
+    const c = await confirm(a.accessToken);
+    expect((await call('POST', '/v1/me/delete', { ticket: c.ticket, code: wrongCode(c.devCode) }, a.accessToken)).status).toBe(400);
+    // Someone else's code is no good either.
+    const other = await newUser('Other');
+    const oc = await confirm(other.accessToken);
+    expect((await call('POST', '/v1/me/delete', { ticket: oc.ticket, code: oc.devCode }, a.accessToken)).status).toBe(400);
+    const del = await call('POST', '/v1/me/delete', { ticket: c.ticket, code: c.devCode }, a.accessToken);
     expect(del.status).toBe(200);
     expect((await call('GET', '/v1/me', undefined, a.accessToken)).status).toBe(401);
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: a.refreshToken })).status).toBe(401);
-    expect((await login(a.phone, 'correct horse 1', 'x')).status).toBe(401);
-    // The number is free to sign up again (a taken number answers "already registered" outside prod;
-    // 429 here is only the per-number SMS cooldown from this test's own sign-up).
-    const again = await call('POST', '/v1/auth/signup/start', { name: 'Comeback', phone: a.phone, email: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`, password: 'correct horse 1' });
-    expect([200, 429]).toContain(again.status);
-    expect(again.json.note).toBeUndefined();
+    expect((await call('POST', '/v1/auth/email/start', { email: a.email })).status).toBe(404);
+    const again = await call('POST', '/v1/auth/signup/start', { name: 'Comeback', phone: a.phone, email: a.email });
+    expect(again.status).toBe(200);
+  });
+
+  it('changes the phone number after an emailed code', async () => {
+    const a = await newUser('Mover');
+    const b2 = await newUser('Taken');
+    const next = phone();
+    const c = await confirm(a.accessToken);
+    expect((await call('POST', '/v1/me/phone', { phone: b2.phone, ticket: c.ticket, code: c.devCode }, a.accessToken)).status).toBe(409);
+    expect((await call('POST', '/v1/me/phone', { phone: next, ticket: c.ticket, code: wrongCode(c.devCode) }, a.accessToken)).status).toBe(400);
+    const ok = await call('POST', '/v1/me/phone', { phone: next, ticket: c.ticket, code: c.devCode }, a.accessToken);
+    expect(ok.status).toBe(200);
+    expect(ok.json.phone).toBe(next);
+    // The old SMS/password routes are owner-only now.
+    expect((await call('POST', '/v1/me/phone/start', { phone: phone(), password: 'x' }, a.accessToken)).status).toBe(404);
   });
 
   it('sign-up needs both phone and email, and says clearly when either already has an account', async () => {
     const u = await newUser('Already Here');
     const me = (await call('GET', '/v1/me', undefined, u.accessToken)).json;
     const fresh = () => `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`;
-    // Email is required now.
-    expect((await call('POST', '/v1/auth/signup/start', { name: 'No Email', phone: phone(), password: 'correct horse 1' })).status).toBe(400);
+    // Email and phone are both required; no password is asked for.
+    expect((await call('POST', '/v1/auth/signup/start', { name: 'No Email', phone: phone() })).status).toBe(400);
+    expect((await call('POST', '/v1/auth/signup/start', { name: 'No Phone', email: fresh() })).status).toBe(400);
     // Same number, new email: told it's the number, no code sent.
-    const byPhone = await call('POST', '/v1/auth/signup/start', { name: 'Dupe', phone: me.phone, email: fresh(), password: 'correct horse 1' });
+    const byPhone = await call('POST', '/v1/auth/signup/start', { name: 'Dupe', phone: me.phone, email: fresh() });
     expect(byPhone.status).toBe(409);
     expect(byPhone.json.error).toMatchObject({ code: 'conflict', field: 'phone' });
     expect(byPhone.json.devCode).toBeUndefined();
     // New number, same email (any case): told it's the email.
-    const byEmail = await call('POST', '/v1/auth/signup/start', { name: 'Dupe', phone: phone(), email: me.email.toUpperCase(), password: 'correct horse 1' });
+    const byEmail = await call('POST', '/v1/auth/signup/start', { name: 'Dupe', phone: phone(), email: me.email.toUpperCase() });
     expect(byEmail.status).toBe(409);
     expect(byEmail.json.error).toMatchObject({ code: 'conflict', field: 'email' });
   });
@@ -537,7 +593,8 @@ d('account: settings, devices, password, deletion', () => {
     const pay = await call('POST', '/v1/payments', { holdId: hold.json.holdId }, a.accessToken, { 'Idempotency-Key': randomUUID() });
     await fetch(`${API}/v1/payments/simulate/${pay.json.paymentId}`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'action=pay' });
     await call('GET', `/v1/payments/${pay.json.paymentId}`, undefined, a.accessToken);
-    const del = await call('POST', '/v1/me/delete', { password: 'correct horse 1' }, a.accessToken);
+    const c = await confirm(a.accessToken);
+    const del = await call('POST', '/v1/me/delete', { ticket: c.ticket, code: c.devCode }, a.accessToken);
     expect(del.status).toBe(409);
     expect(del.json.error.message).toMatch(/upcoming booking/);
   });

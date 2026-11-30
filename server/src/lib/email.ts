@@ -118,8 +118,15 @@ export async function emailState() {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** The verification-code email: plain, branded, readable everywhere (inline styles only). */
-export function codeEmail(o: { name?: string; code: string; minutes: number; purpose: 'signup' | 'reset' | 'login' }) {
-  const what = o.purpose === 'signup' ? 'finish creating your account' : o.purpose === 'login' ? 'sign in to your account' : 'reset your password';
+export function codeEmail(o: { name?: string; code: string; minutes: number; purpose: 'signup' | 'reset' | 'login' | 'confirm' }) {
+  const what =
+    o.purpose === 'signup'
+      ? 'finish creating your account'
+      : o.purpose === 'login'
+        ? 'sign in to your account'
+        : o.purpose === 'confirm'
+          ? 'confirm a change to your account'
+          : 'reset your password';
   const hello = o.name ? `Hi ${esc(o.name.split(' ')[0])},` : 'Hi,';
   // Plain wording that mail apps recognise as a one-time code (Gmail's "Copy code" button):
   // the code in the subject and the first line, labelled "verification code", as plain digits.
@@ -140,4 +147,19 @@ export function codeEmail(o: { name?: string; code: string; minutes: number; pur
 <p style="margin:16px 0 0;font-size:12px;color:#8A9196">TurfSides · Book a turf. Find your squad.</p>
 </td></tr></table></body></html>`;
   return { subject, html, text };
+}
+
+/** Short security notice ("your mobile number was changed"), plain and HTML. */
+export function noticeEmail(o: { name?: string; subject: string; body: string }) {
+  const hello = o.name ? `Hi ${esc(o.name.split(' ')[0])},` : 'Hi,';
+  const tail = 'If this wasn’t you, reply to this email or contact support right away.';
+  const text = `${hello.replace(/&[^;]+;/g, '')}\n\n${o.body}\n\n${tail}\n\nTurfSides`;
+  const html = `<!doctype html><html><body style="margin:0;background:#F3F3EF;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#161B1D">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#FFFFFF;border-radius:24px;padding:28px">
+<tr><td><p style="margin:0 0 8px;font-size:16px">${hello}</p><p style="margin:0 0 16px;font-size:16px;line-height:24px">${esc(o.body)}</p>
+<p style="margin:0;font-size:14px;line-height:21px;color:#5C6468">${tail}</p></td></tr></table>
+<p style="margin:16px 0 0;font-size:12px;color:#8A9196">TurfSides · Book a turf. Find your squad.</p>
+</td></tr></table></body></html>`;
+  return { subject: o.subject, html, text };
 }

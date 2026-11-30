@@ -138,7 +138,8 @@ These were decided by the owner. The website must behave exactly the same as the
 
 ### 3.5 Other rules
 - Reviews: one per player per turf, only after playing; final (no edit/delete).
-- Turning 2FA off requires the password.
+- **Players have no passwords.** Sign-in and sign-up are an emailed 6-digit code (see §7). The phone
+  number is asked for at sign-up as contact details only; never offer, mention or hint at signing in by phone.
 - Prices: one-hour sessions show "/hr"; other session lengths show minutes ("/90 min", "/120 min").
 - Turf share message and share card: see §5.9.
 
@@ -244,10 +245,16 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
 - Member status `paid` means **confirmed** (historical name). `shareUrl` on each request = its share link.
 
 ### 5.8 Account
-- Players: `/v1/auth/*` (signup start/verify with emailed code, login, login/verify + resend for 2FA, refresh,
-  logout, password reset start/verify) and `/v1/me` (profile), `/v1/me/settings` (2FA off needs `password`),
-  `/v1/me/sessions` (+ revoke, revoke-others), `/v1/me/password`, `/v1/me/phone/start|verify`, `/v1/me/avatar`
-  (upload via `POST /v1/uploads` → R2), `/v1/me/delete`, `/v1/me/saved/:venueId`, `/v1/me/places`,
+- Players (passwordless): `POST /v1/auth/email/start {email}` → `{ticket, email (masked), expiresIn, resendIn}`
+  or **404 field `email`** ("no account with this email"); `POST /v1/auth/email/verify {ticket, code}` → session.
+  `POST /v1/auth/signup/start {name, email, phone}` → ticket, or **409 field `email`/`phone`** (already registered)
+  or 400 field `email` (domain takes no mail); `POST /v1/auth/signup/verify {ticket, code}` → creates the account
+  and the session. `POST /v1/auth/code/resend {ticket}`. Then `refresh`, `logout`. The old `login`,
+  `login/verify|resend` and `password/reset/*` answer **426** "update the app".
+- `/v1/me` (profile), `/v1/me/settings` (`notifications` only), `/v1/me/sessions` (+ revoke, revoke-others),
+  sensitive changes with a fresh emailed code: `POST /v1/me/confirm/start` → ticket (+ `confirm/resend`),
+  then `POST /v1/me/phone {phone, ticket, code}` or `POST /v1/me/delete {ticket, code}`. `/v1/me/avatar`
+  (upload via `POST /v1/uploads` → R2), `/v1/me/saved/:venueId`, `/v1/me/places`,
   `/v1/me/notifications` (paged with `limit` + `before` cursor), `/v1/me/requests`.
 - Push tokens (`/v1/me/push-token`) are for the phone app; the website doesn't register any.
 
@@ -303,8 +310,8 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   (reusing an old one fails). Sessions are per device and can be revoked.
 - The phone app keeps the refresh token in secure storage. A browser has no equivalent, so:
   - **Never put the refresh token in `localStorage`/`sessionStorage`** (any XSS would steal 30-day access).
-  - Recommended: a small **BFF** in the Next.js app (`web/app/api/auth/*`): it calls `/v1/auth/login`,
-    `/verify`, `/refresh`, `/logout` server-side, keeps the refresh token in an **httpOnly, Secure,
+  - Recommended: a small **BFF** in the Next.js app (`web/app/api/auth/*`): it calls `/v1/auth/email/verify`,
+    `/signup/verify`, `/refresh`, `/logout` server-side, keeps the refresh token in an **httpOnly, Secure,
     SameSite=Lax** cookie, and hands the browser only the short-lived access token (kept in memory).
   - One refresh at a time (the app's `http.ts` shares one in-flight refresh between parallel 401s; copy that).
   - Logout: call `/v1/auth/logout`, clear the cookie, clear the query cache.
@@ -314,7 +321,10 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   `CORS_ORIGINS` env var on cPanel. Never use `*`.
 - Content Security Policy: allow `api.turfsides.com`, the R2 photo host, the Supabase realtime host, bKash
   pages (navigation only) and the map tiles you use. No inline scripts except Next's nonce'd ones.
-- 2FA: if `/v1/auth/login` answers with a challenge, show the code step (`login/verify`, `login/resend`).
+- Sign-in is two screens: email → code. Keep the `ticket` **in memory only** (never in the URL, storage or
+  logs). Show the server's messages as they are ("That code isn’t right. 3 tries left.", "No account found").
+  The server does every check (10-min expiry, single use, 5 tries per code, 10 wrong per inbox per day,
+  send limits, one inbox = one account); never re-implement or loosen them in the website.
 - Owner accounts must never be able to sign in on the player website (different audience; the API already enforces it).
 
 ---
@@ -491,7 +501,7 @@ When the website takes over turfsides.com:
   5. Hold expiry → "your hold expired" path.
   6. Squads: post, request, accept → confirmed, "Game On", no pay button; leave → spot reopens.
   7. Share codes: `/<code>` for a turf and for a game; unknown code → 404 page; OG tags present.
-  8. Account: sign up with code, 2FA login, refresh after 15 min (fake clock or short-lived token), logout clears data.
+  8. Account: sign up with code, sign in with code (wrong code, no account), refresh after 15 min (fake clock or short-lived token), logout clears data.
   9. Members-only pages as guest → sign-in state, never a crash or someone else's data.
   10. Cache freshness: owner edits a turf (owner API) → website shows it on next load.
 - **Security checks**: no tokens in `localStorage`; responses with `Authorization` not cached (check headers);

@@ -26,7 +26,7 @@ d('notifications paging', () => {
     const post = (path: string, body: unknown) =>
       fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<Json>);
     const start = await post('/v1/auth/signup/start', { name: 'Paging Pat', phone: p, email: `n${Date.now().toString(36)}@test.turfsides.dev`, password: 'correct horse 1' });
-    const v = await post('/v1/auth/signup/verify', { phone: p, code: start.devCode });
+    const v = await post('/v1/auth/signup/verify', { ticket: start.ticket, code: start.devCode });
     token = v.accessToken;
     // 25 notifications: 12 share one timestamp (the tricky case), the rest a second apart.
     await db.query(

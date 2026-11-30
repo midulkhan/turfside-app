@@ -1,5 +1,5 @@
 import { ApiError } from '../errors';
-import { hashPassword, randomToken, verifyPassword } from '../lib/crypto';
+import { hashPassword, verifyPassword } from '../lib/crypto';
 import { deleteObject } from '../lib/storage';
 import { dhakaToday } from '../lib/time';
 import { one, q, tx } from '../db';
@@ -123,20 +123,23 @@ export async function changePassword(userId: string, currentId: string, current:
  * The user row stays as an anonymous record because past bookings and payments (which the
  * turf and our accounting need) point at it. Refused while a game is still ahead.
  */
-/** Player accounts only. Owner accounts are closed through support (they own turfs and bookings). */
-export async function deleteAccount(userId: string, password: string) {
-  const u = await one<{ password_hash: string; avatar_key: string | null }>(
-    'select password_hash, avatar_key from users where id = $1 and deleted_at is null',
-    [userId],
-  );
-  if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
-  if (!(await verifyPassword(password, u.password_hash))) throw new ApiError('invalid', 'That password is incorrect.');
+/**
+ * Player accounts only. Owner accounts are closed through support (they own turfs and bookings).
+ * The caller has already confirmed it's really the account holder (an emailed code).
+ */
+export async function assertCanDelete(userId: string) {
   const upcoming = await one<{ n: number }>(
     "select count(*)::int n from bookings where user_id = $1 and status in ('confirmed','checked_in') and day >= $2",
     [userId, dhakaToday()],
   );
   if (upcoming && upcoming.n > 0)
     throw new ApiError('conflict', `You have ${upcoming.n === 1 ? 'an upcoming booking' : `${upcoming.n} upcoming bookings`}. Cancel ${upcoming.n === 1 ? 'it' : 'them'} or wait until ${upcoming.n === 1 ? 'it’s' : 'they’re'} played, then delete your account.`);
+}
+
+export async function deleteAccount(userId: string) {
+  const u = await one<{ avatar_key: string | null }>('select avatar_key from users where id = $1 and deleted_at is null', [userId]);
+  if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
+  await assertCanDelete(userId);
 
   await tx(async (c) => {
     // Free anything in the cart straight away.
@@ -151,9 +154,9 @@ export async function deleteAccount(userId: string, password: string) {
     await c.query('update sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [userId]);
     await c.query(
       `update users set name = 'Deleted user', phone = null, email = null, avatar_key = null,
-              password_hash = $2, notify_enabled = false, deleted_at = now(), updated_at = now()
+              password_hash = null, notify_enabled = false, deleted_at = now(), updated_at = now()
         where id = $1`,
-      [userId, await hashPassword(randomToken())],
+      [userId],
     );
   });
   // An owner account moved over from this one may still show the same photo.

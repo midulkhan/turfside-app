@@ -57,6 +57,8 @@ const schema = z.object({
   PUSH_DRY_RUN: bool,
   /** Test servers: keep booking emails in memory (GET /v1/test/emails) instead of sending them. */
   EMAIL_DRY_RUN: bool,
+  /** Refuse sign-ups whose email domain takes no mail (DNS MX check). Unset: on in production only. */
+  EMAIL_DOMAIN_CHECK: z.enum(['true', 'false', '1', '0']).optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().default(465),
   SMTP_USER: z.string().optional(),
@@ -111,6 +113,7 @@ if (!parsed.success) {
 
 export const config = parsed.data;
 export const isProd = config.NODE_ENV === 'production';
+export const emailDomainCheck = config.EMAIL_DOMAIN_CHECK ? ['true', '1'].includes(config.EMAIL_DOMAIN_CHECK) : isProd;
 
 if (isProd && config.BKASH_MODE === 'simulate') {
   console.error('BKASH_MODE=simulate is not allowed when NODE_ENV=production.');

@@ -13,7 +13,7 @@ const OTP_MAX_ATTEMPTS = 5;
 const REFRESH_DAYS = 30;
 
 type Purpose = 'signup' | 'reset' | 'phone_change' | 'login';
-type UserRow = { id: string; name: string; phone: string; email: string | null; roles: string[]; password_hash: string; avatar_key?: string | null };
+export type UserRow = { id: string; name: string; phone: string; email: string | null; roles: string[]; password_hash: string; avatar_key?: string | null };
 
 /**
  * Two kinds of account, kept apart: players (`users`, the player app) and turf owners
@@ -113,25 +113,29 @@ async function issueOtp(
 }
 
 async function consumeOtp(phone: string, purpose: Purpose, code: string, realm: Realm = 'player') {
-  return tx(async (c) => {
+  // Errors are returned out of the transaction and thrown after it commits: thrown inside, the
+  // rollback would also undo the wrong-guess count and the attempt limit would never trigger.
+  const out = await tx(async (c): Promise<{ error: ApiError } | { payload: Record<string, unknown> | null }> => {
     const row = (
       await c.query<{ id: string; code_hash: string; attempts: number; payload: unknown; expires_at: Date }>(
         'select id, code_hash, attempts, payload, expires_at from otp_codes where phone = $1 and purpose = $2 and realm = $3 and consumed_at is null order by created_at desc limit 1 for update',
         [phone, purpose, realm],
       )
     ).rows[0];
-    if (!row || new Date(row.expires_at) < new Date()) throw new ApiError('invalid', 'That code has expired. Request a new one.');
-    if (row.attempts >= OTP_MAX_ATTEMPTS) throw new ApiError('rate_limited', 'Too many attempts. Request a new code.');
+    if (!row || new Date(row.expires_at) < new Date()) return { error: new ApiError('invalid', 'That code has expired. Request a new one.') };
+    if (row.attempts >= OTP_MAX_ATTEMPTS) return { error: new ApiError('rate_limited', 'Too many attempts. Request a new code.') };
     if (!safeEqual(row.code_hash, hmac(otpSecret(), ns(realm, `${phone}:${purpose}:${code}`)))) {
       await c.query('update otp_codes set attempts = attempts + 1 where id = $1', [row.id]);
-      throw new ApiError('invalid', 'That code is not right. Try again.');
+      return { error: new ApiError('invalid', 'That code is not right. Try again.') };
     }
     await c.query('update otp_codes set consumed_at = now() where id = $1', [row.id]);
-    return row.payload as Record<string, unknown> | null;
+    return { payload: row.payload as Record<string, unknown> | null };
   });
+  if ('error' in out) throw out.error;
+  return out.payload;
 }
 
-async function createSession(u: UserRow, meta: { ip: string; ua?: string; device?: string }, realm: Realm = 'player') {
+export async function createSession(u: UserRow, meta: { ip: string; ua?: string; device?: string }, realm: Realm = 'player') {
   const refresh = randomToken(32);
   const s = await one<{ id: string }>(
     `insert into ${T(realm).sessions} (user_id, refresh_hash, expires_at, user_agent, ip, device) values ($1,$2, now() + make_interval(days => $3), $4, $5, $6) returning id`,

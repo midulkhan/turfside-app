@@ -22,7 +22,7 @@ import type { MatchType,
   ExploreParams,
   ExploreResult,
   Hold,
-  LoginChallenge,
+  CodeTicket,
   MyReview,
   Match,
   MatchFeedParams,
@@ -48,27 +48,21 @@ const enc = encodeURIComponent;
 export const getConfig = (signal?: AbortSignal) => request<AppConfig>('GET', '/v1/config', { signal });
 
 // ---- auth -------------------------------------------------------------------
-/** The player app only creates player accounts; owners sign up in the owner app. */
-export const signupStart = (b: { name: string; phone: string; email: string; password: string }) =>
-  request<CodeSent>('POST', '/v1/auth/signup/start', { body: { ...b, role: 'player' } });
+// Passwordless: every sign-in and sign-up is a 6-digit code emailed to the player, bound to a
+// ticket held by this device. The phone number is contact details only, never a way to sign in.
 
-export const signupVerify = (phone: string, code: string) =>
-  request<AuthResult>('POST', '/v1/auth/signup/verify', { body: { phone, code } });
+/** Sign in, step 1. A 404 with field 'email' means there is no account with this email. */
+export const emailStart = (email: string) => request<CodeTicket>('POST', '/v1/auth/email/start', { body: { email } });
+/** Sign in, step 2. */
+export const emailVerify = (ticket: string, code: string) => request<AuthResult>('POST', '/v1/auth/email/verify', { body: { ticket, code } });
 
-/** Step 1: password. The server then emails a code (two-step sign-in). */
-export const login = (identifier: string, password: string) =>
-  request<LoginChallenge>('POST', '/v1/auth/login', { body: { identifier, password } });
+/** Create an account, step 1. A 409 with field 'email' or 'phone' means that one is already registered. */
+export const signupStart = (b: { name: string; phone: string; email: string }) => request<CodeTicket>('POST', '/v1/auth/signup/start', { body: b });
+/** Create an account, step 2: the account exists only once the email is proven. */
+export const signupVerify = (ticket: string, code: string) => request<AuthResult>('POST', '/v1/auth/signup/verify', { body: { ticket, code } });
 
-/** Step 2: the emailed code opens the session. */
-export const loginVerify = (challenge: string, code: string) =>
-  request<AuthResult>('POST', '/v1/auth/login/verify', { body: { challenge, code } });
-
-export const loginResend = (challenge: string) => request<LoginChallenge>('POST', '/v1/auth/login/resend', { body: { challenge } });
-
-export const resetStart = (phone: string) => request<CodeSent>('POST', '/v1/auth/password/reset/start', { body: { phone } });
-
-export const resetVerify = (phone: string, code: string, newPassword: string) =>
-  request<AuthResult>('POST', '/v1/auth/password/reset/verify', { body: { phone, code, newPassword } });
+/** A new code on the same ticket (sign-in or sign-up). */
+export const resendCode = (ticket: string) => request<CodeSent>('POST', '/v1/auth/code/resend', { body: { ticket } });
 
 /** This phone's Expo push token (server sends booking/squad news to it). */
 export const registerPushToken = (token: string, platform: 'ios' | 'android') =>
@@ -261,22 +255,19 @@ export const deletePlace = (id: string) => request<{ ok: true }>('DELETE', `/v1/
 
 export type ExploreLike = ExploreResult;
 
-// ── Account: settings, devices, password, deletion ──────────────────────
-/** `twoFactor`: two-step sign-in (an emailed code after the password), off by default. */
-export type Settings = { notifications: boolean; twoFactor?: boolean; hasEmail?: boolean };
+// ── Account: settings, devices, deletion ────────────────────────────────
+export type Settings = { notifications: boolean };
 export type DeviceSession = { id: string; device: string; lastActive: number; current: boolean };
 export const getSettings = (signal?: AbortSignal) => request<Settings>('GET', '/v1/me/settings', { auth: 'required', signal });
-/** Turning `twoFactor` off needs the account `password`. */
-export const updateSettings = (patch: Partial<Settings> & { password?: string }) =>
-  request<Settings>('PUT', '/v1/me/settings', { auth: 'required', body: patch });
+export const updateSettings = (patch: Partial<Settings>) => request<Settings>('PUT', '/v1/me/settings', { auth: 'required', body: patch });
 export const getSessions = (signal?: AbortSignal) => request<DeviceSession[]>('GET', '/v1/me/sessions', { auth: 'required', signal });
 export const revokeSession = (id: string) => request<{ ok: true }>('DELETE', `/v1/me/sessions/${enc(id)}`, { auth: 'required' });
 export const revokeOtherSessions = () => request<{ signedOut: number }>('POST', '/v1/me/sessions/revoke-others', { auth: 'required', body: {} });
-export const changePassword = (current: string, next: string) =>
-  request<{ ok: true; signedOut: number }>('POST', '/v1/me/password', { auth: 'required', body: { current, next } });
-// Edit profile. The phone is the sign-in, so it changes only after a code sent to the new number.
 export const updateProfile = (b: { name: string }) => request<User>('PATCH', '/v1/me', { auth: 'required', body: b });
-export const startPhoneChange = (phone: string, password: string) =>
-  request<{ sent: true; devCode?: string }>('POST', '/v1/me/phone/start', { auth: 'required', body: { phone, password } });
-export const verifyPhoneChange = (phone: string, code: string) => request<User>('POST', '/v1/me/phone/verify', { auth: 'required', body: { phone, code } });
-export const deleteAccount = (password: string) => request<{ deleted: true }>('POST', '/v1/me/delete', { auth: 'required', body: { password } });
+
+/** Sensitive changes (phone number, deleting the account) need a fresh code from the account email. */
+export const confirmStart = () => request<CodeTicket>('POST', '/v1/me/confirm/start', { auth: 'required', body: {} });
+export const confirmResend = (ticket: string) => request<CodeSent>('POST', '/v1/me/confirm/resend', { auth: 'required', body: { ticket } });
+export const changePhone = (phone: string, ticket: string, code: string) =>
+  request<User>('POST', '/v1/me/phone', { auth: 'required', body: { phone, ticket, code } });
+export const deleteAccount = (ticket: string, code: string) => request<{ deleted: true }>('POST', '/v1/me/delete', { auth: 'required', body: { ticket, code } });

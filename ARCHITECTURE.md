@@ -108,17 +108,17 @@ Base: `https://api.turfsides.com`. JSON. Auth: `Authorization: Bearer <access JW
 rotate via `/v1/auth/refresh`. Sessions are listed/revocable per device.
 
 **Two kinds of account, never mixed** (migration 022): players sign in at `/v1/auth/*` and manage their
-account at `/v1/me/*`; turf owners sign in at `/v1/owner/auth/*` and use `/v1/owner/me/*` (same flows:
-sign-up with an emailed code, login + optional 2FA, refresh, logout, password reset by email or number,
-settings, devices, password, name, phone, photo). Access tokens carry the audience (`turfsides-app` or
+account at `/v1/me/*`; turf owners sign in at `/v1/owner/auth/*` and use `/v1/owner/me/*` **Players are passwordless** (migration 033, `services/passwordless.ts`): sign-in and sign-up are an
+emailed 6-digit code bound to a random ticket; the phone is contact details only. **Owners keep passwords**
+(sign-up with an emailed code, login + optional 2FA, password reset, settings, devices, phone, photo). Access tokens carry the audience (`turfsides-app` or
 `turfsides-owner`): `requireUser` accepts only player tokens, `requireOwner` only owner tokens, so a token
 of one kind gets 401 on the other's routes. Pass scanning (`/v1/passes/*`) is owner-only. Owner accounts
 can't be deleted from the dashboard (support closes them; they own turfs and bookings).
 
 | Area | Routes |
 |---|---|
-| Auth | `/v1/auth/signup/start|verify`, `login`, `login/verify|resend` (email OTP when 2FA is on), `refresh`, `logout`, `password/reset/start|verify` (by `email` or `phone`). Owners: the same under `/v1/owner/auth/*` |
-| Me | Owners: `/v1/owner/me`, `settings`, `sessions`, `password`, `phone/start|verify`, `avatar` (no `delete`). Players: `/v1/me`, `settings` (notifications, `twoFactor`), `sessions`, `password`, `phone/start|verify`, `delete`, `saved`, `places`, `avatar`, `bookings`, `holds`, `notifications`, `requests`, `push-token` |
+| Auth | Players: `/v1/auth/email/start|verify`, `signup/start|verify` (`{ticket, code}`), `code/resend`, `refresh`, `logout`; old password routes answer 426. Owners: `/v1/owner/auth/signup/start|verify`, `login`, `login/verify|resend`, `refresh`, `logout`, `password/reset/start|verify` |
+| Me | Owners: `/v1/owner/me`, `settings`, `sessions`, `password`, `phone/start|verify`, `avatar` (no `delete`). Players: `/v1/me`, `settings` (notifications), `sessions`, `confirm/start|resend` then `phone` / `delete` with `{ticket, code}`, `saved`, `places`, `avatar`, `bookings`, `holds`, `notifications`, `requests`, `push-token` |
 | Venues | `/v1/venues/explore`, `/:id`, `/:id/slots` (**live, never cached**), `/:id/reviews`, `/:id/reviews/mine` |
 | Booking | `/v1/holds` (hold slots) → `/v1/payments` (bKash) → `/v1/bookings/:id`; `cancel` |
 | Squads | `/v1/matches` feed, create, `/:id`, `join`, `pay`, `manage`, accept/decline, `joined`, `mine` |
@@ -191,8 +191,9 @@ the `slot_updates` realtime feed. The API connects as the DB owner.
 4. **Fast and light**: image compression, debouncing, caching (except slots), small payloads —
    it must run well on shared hosting with 1000+ active users.
 5. Phone numbers in squads follow the consent rules in §6.
-6. Codes (OTP) go by **email**; SMS only for changing a phone number or accounts without email.
-   Sign-in 2FA is per user (`Enable 2FA` switch, off by default).
+6. Codes (OTP) go by **email**. Players never have a password and never sign in by phone (no copy, label or
+   placeholder may suggest it). Accounts are found by `users.email_canonical` (provider rules for dots and
+   +tags, kept by a trigger). Code limits live in Postgres (`auth_codes`), not Redis.
 7. **Turf IDs and share links** are made by the database when a turf is created and never change:
    `ref_no` → shown as `TS-5356` (4 digits, random, unique; continues at 10000 if all 9,000 are used)
    and `short_code` → `turfsides.com/FDJV346` (7 capitals/digits, no 0/O/1/I). The app opens these

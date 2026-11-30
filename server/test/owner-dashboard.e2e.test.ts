@@ -32,7 +32,7 @@ async function newUser(role: 'player' | 'owner') {
     password: 'owner pass 123',
     role,
   });
-  return (await call('POST', `${A}/signup/verify`, { phone, code: s.json.devCode })).json as { accessToken: string; user: Json };
+  return (await call('POST', `${A}/signup/verify`, role === 'owner' ? { phone, code: s.json.devCode } : { ticket: s.json.ticket, code: s.json.devCode })).json as { accessToken: string; user: Json };
 }
 const dayIn = (n: number) => new Date(Date.now() + 6 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
 const dow = (day: string) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
@@ -464,12 +464,13 @@ d('owner dashboard', () => {
     expect((await call('GET', '/v1/me', undefined, o.accessToken)).status).toBe(401);
     expect((await call('GET', '/v1/owner/me', undefined, o.accessToken)).json.id).toBe(o.user.id);
     // The owner's credentials don't sign in to the player app, and the reverse.
-    expect((await call('POST', '/v1/auth/login', { identifier: String(o.user.email), password: 'owner pass 123' })).status).toBe(401);
+    // (Players sign in with an emailed code only; the old password route answers "update the app".)
+    expect((await call('POST', '/v1/auth/login', { identifier: String(o.user.email), password: 'owner pass 123' })).status).toBe(426);
     expect((await call('POST', '/v1/owner/auth/login', { identifier: String(p.user.email), password: 'owner pass 123' })).status).toBe(401);
     // The same person can have both: a player account with the owner's number and email.
     const both = await call('POST', '/v1/auth/signup/start', { name: 'Same Person', phone: String(o.user.phone), email: String(o.user.email), password: 'player pass 123' });
     expect(both.status, JSON.stringify(both.json)).toBe(200);
-    const made = await call('POST', '/v1/auth/signup/verify', { phone: String(o.user.phone), code: both.json.devCode });
+    const made = await call('POST', '/v1/auth/signup/verify', { ticket: both.json.ticket, code: both.json.devCode });
     expect(made.status, JSON.stringify(made.json)).toBe(200);
     expect(made.json.user.id).not.toBe(o.user.id);
     // Owner sessions refresh in their own table; a player refresh token is useless there.

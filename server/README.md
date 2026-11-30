@@ -21,9 +21,9 @@ typecheck → build → end-to-end tests on a throwaway Postgres → FTPS upload
 | | |
 |---|---|
 | `GET /health` | DB / cache / payments status and missing config |
-| `POST /v1/auth/signup/start` · `/signup/verify` | SMS code sign-up |
-| `POST /v1/auth/login` · `/refresh` · `/logout` | Sessions (15-min JWT + rotating refresh token) |
-| `POST /v1/auth/password/reset/start` · `/verify` | Password reset by SMS |
+| `POST /v1/auth/email/start` · `/email/verify` | Player sign-in: emailed code + ticket (no passwords) |
+| `POST /v1/auth/signup/start` · `/signup/verify` · `/code/resend` | Player sign-up: name, email, phone → emailed code |
+| `POST /v1/auth/refresh` · `/logout` | Sessions (15-min JWT + rotating refresh token) |
 | `GET /v1/venues/explore?lat&lng&day&format&floodlit&q` | Nearby turfs, adaptive radius 5→30 km |
 | `GET /v1/venues/:id` · `/slots?day=` · `/reviews` | Detail, live availability, reviews |
 | `GET/PUT/DELETE /v1/me/saved/:venueId` | Favourites |
@@ -41,8 +41,9 @@ typecheck → build → end-to-end tests on a throwaway Postgres → FTPS upload
   returns `Completed` with the exact amount and invoice. Late payments for a taken slot
   are flagged `refund_required`, never double-booked.
 - **Idempotent** holds and payments; append-only money ledger; integer poisha everywhere.
-- Passwords: scrypt. OTPs: HMAC-hashed, 5-minute expiry, 5 attempts, resend cool-down,
-  per-phone/IP limits. Refresh tokens: hashed, rotated, reuse revokes the session family.
+- Players: passwordless. Codes: CSPRNG, HMAC-hashed with the ticket, 10-minute expiry, single use,
+  newest only, 5 tries per code, 10 wrong per inbox per day, 6/h and 15/day per inbox, per-IP caps.
+  Owners: scrypt passwords. Refresh tokens: hashed, rotated, reuse revokes the session family.
 - Supabase Data API sees nothing: RLS on every table (only `slot_updates` is public).
 
 ## Local development

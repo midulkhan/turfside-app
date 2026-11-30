@@ -26,7 +26,7 @@ async function newUser(role: 'player' | 'owner') {
   const email = `w${rand()}@test.turfsides.dev`;
   const A = role === 'owner' ? '/v1/owner/auth' : '/v1/auth';
   const s = await call('POST', `${A}/signup/start`, { name: `Walk ${role}`, phone, email, password: 'owner pass 123', role });
-  const v = (await call('POST', `${A}/signup/verify`, { phone, code: s.json.devCode })).json;
+  const v = (await call('POST', `${A}/signup/verify`, role === 'owner' ? { phone, code: s.json.devCode } : { ticket: s.json.ticket, code: s.json.devCode })).json;
   return { accessToken: v.accessToken as string, phone, email };
 }
 const dayIn = (n: number) => new Date(Date.now() + 6 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);

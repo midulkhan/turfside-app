@@ -1,29 +1,35 @@
 import { ApiError } from '@/features/api/types';
 
 /**
- * Sign-up details kept in memory between the form and the code screen, so
- * "Resend code" works without passing the password through route params.
- * Never persisted; gone when the app restarts.
+ * The code flow in progress (sign in or create an account), shared between the email/details
+ * screen and the code screen. Held in memory only, never in route params (on the web those end
+ * up in the address bar and history) and never on disk. Gone when the app restarts.
+ *
+ * `ticket` is the proof that this device asked for the code; the server needs it with the code.
  */
-/** "your email mi****@gmail.com" / "+880 1712 ••• 345" / both, for the code screens. */
-export function sentToLabel(res: { channels?: ('email' | 'sms')[]; email?: string }, phone: string) {
-  const num = phone.length === 10 ? `+880 ${phone.slice(0, 4)} ••• ${phone.slice(-3)}` : 'your number';
-  // Codes go by email now; the number is named only when the server texted it (phone changes).
-  const mail = res.email ?? null;
-  const sms = res.channels ? res.channels.includes('sms') : !mail;
-  return mail && sms ? `${mail} and ${num}` : mail ?? num;
-}
+export type CodeFlow = {
+  mode: 'signin' | 'signup';
+  ticket: string;
+  /** Masked address the code went to ("mi****@gmail.com"). */
+  sentTo: string;
+  /** What the person typed, so "Change email" can put it back. */
+  email: string;
+  resendIn: number;
+  /** Test servers only. */
+  devCode?: string;
+};
 
-export type PendingSignup = { name: string; phone: string; email: string; password: string };
-
-let pending: PendingSignup | null = null;
-export const pendingSignup = {
-  set: (p: PendingSignup) => {
-    pending = p;
+let flow: CodeFlow | null = null;
+export const codeFlow = {
+  set: (f: CodeFlow) => {
+    flow = f;
   },
-  get: () => pending,
+  get: () => flow,
+  update: (patch: Partial<CodeFlow>) => {
+    if (flow) flow = { ...flow, ...patch };
+  },
   clear: () => {
-    pending = null;
+    flow = null;
   },
 };
 

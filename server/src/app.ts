@@ -28,6 +28,7 @@ import { TICKET_HEADERS, ticketPage } from './services/ticket-page';
 import { pdfName, ticketByToken } from './services/tickets';
 import * as account from './services/account';
 import * as auth from './services/auth';
+import * as pwl from './services/passwordless';
 import type { Realm } from './services/auth';
 import * as bookings from './services/bookings';
 import * as owner from './services/owner';
@@ -130,7 +131,7 @@ export async function buildApp() {
     bodyLimit: 32 * 1024,
     logger: {
       level: isProd ? 'info' : 'debug',
-      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'req.body.newPassword', 'req.body.code', 'req.body.refreshToken'],
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'req.body.newPassword', 'req.body.code', 'req.body.ticket', 'req.body.refreshToken'],
     },
     genReqId: () => Math.random().toString(36).slice(2, 10),
   });
@@ -252,56 +253,85 @@ export async function buildApp() {
     const guard = signedIn(realm);
     const live = liveIn(realm);
 
-    app.post(`${A}/signup/start`, authLimit, async (req) => {
-      // Both a mobile number (sign-in, SMS codes, bKash) and an email (receipts, recovery) are required.
-      // `role` is still accepted from older apps and ignored: the endpoint decides the kind of account.
-      const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: phone10, email, password, role: z.string().optional() }), req.body);
-      return auth.signupStart(b, req.ip, realm);
-    });
-    app.post(`${A}/signup/verify`, authLimit, async (req) => {
-      const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
-      return auth.signupVerify(b.phone, b.code, meta(req), realm);
-    });
-    app.post(`${A}/login`, authLimit, async (req) => {
-      const b = parse(z.object({ identifier: z.string().trim().min(3).max(254), password: z.string().min(1).max(128) }), req.body);
-      const isEmail = b.identifier.includes('@');
-      const ident = isEmail ? { kind: 'email' as const, value: parse(email, b.identifier) } : { kind: 'phone' as const, value: parse(phone10, b.identifier) };
-      return auth.login(ident, b.password, meta(req), realm);
-    });
-    app.post(`${A}/login/verify`, authLimit, async (req) => {
-      const b = parse(z.object({ challenge, code: code6 }), req.body);
-      return auth.loginVerify(b.challenge, b.code, meta(req), realm);
-    });
-    app.post(`${A}/login/resend`, authLimit, async (req) => auth.loginResend(parse(z.object({ challenge }), req.body).challenge, req.ip, realm));
+    if (realm === 'player') {
+      // Players: passwordless. Every sign-in and sign-up is an emailed 6-digit code bound to a
+      // ticket (see services/passwordless.ts). The phone number is collected at sign-up as contact
+      // details only; it is never a way to sign in.
+      const ticket = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Start again.');
+      app.post(`${A}/email/start`, authLimit, async (req) => pwl.signinStart(parse(z.object({ email: z.string().max(512) }), req.body).email, req.ip));
+      app.post(`${A}/email/verify`, authLimit, async (req) => {
+        const b = parse(z.object({ ticket, code: code6 }), req.body);
+        return pwl.signinVerify(b.ticket, b.code, meta(req));
+      });
+      app.post(`${A}/signup/start`, authLimit, async (req) => {
+        const b = parse(z.object({ name: z.string().trim().min(2, 'Enter your full name.').max(80), email: z.string().max(512), phone: phone10 }), req.body);
+        return pwl.signupStart(b, req.ip);
+      });
+      app.post(`${A}/signup/verify`, authLimit, async (req) => {
+        const b = parse(z.object({ ticket, code: code6 }), req.body);
+        return pwl.signupVerify(b.ticket, b.code, meta(req));
+      });
+      app.post(`${A}/code/resend`, authLimit, async (req) => pwl.resend(parse(z.object({ ticket }), req.body).ticket, req.ip));
+      // Older app versions (password sign-in): ask them to update rather than fail oddly.
+      const upgrade = async () => {
+        throw new ApiError('upgrade_required', 'Update TurfSides to the latest version to sign in with a code from your email.');
+      };
+      for (const path of ['/login', '/login/verify', '/login/resend', '/password/reset/start', '/password/reset/verify']) app.post(`${A}${path}`, authLimit, upgrade);
+    } else {
+      app.post(`${A}/signup/start`, authLimit, async (req) => {
+        // Both a mobile number (sign-in, SMS codes, bKash) and an email (receipts, recovery) are required.
+        // `role` is still accepted from older apps and ignored: the endpoint decides the kind of account.
+        const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: phone10, email, password, role: z.string().optional() }), req.body);
+        return auth.signupStart(b, req.ip, realm);
+      });
+      app.post(`${A}/signup/verify`, authLimit, async (req) => {
+        const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
+        return auth.signupVerify(b.phone, b.code, meta(req), realm);
+      });
+      app.post(`${A}/login`, authLimit, async (req) => {
+        const b = parse(z.object({ identifier: z.string().trim().min(3).max(254), password: z.string().min(1).max(128) }), req.body);
+        const isEmail = b.identifier.includes('@');
+        const ident = isEmail ? { kind: 'email' as const, value: parse(email, b.identifier) } : { kind: 'phone' as const, value: parse(phone10, b.identifier) };
+        return auth.login(ident, b.password, meta(req), realm);
+      });
+      app.post(`${A}/login/verify`, authLimit, async (req) => {
+        const b = parse(z.object({ challenge, code: code6 }), req.body);
+        return auth.loginVerify(b.challenge, b.code, meta(req), realm);
+      });
+      app.post(`${A}/login/resend`, authLimit, async (req) => auth.loginResend(parse(z.object({ challenge }), req.body).challenge, req.ip, realm));
+    }
     app.post(`${A}/refresh`, authLimit, async (req) =>
       auth.refresh(parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, meta(req), realm),
     );
     app.post(`${A}/logout`, { preHandler: guard }, async (req) => auth.logout(req.user!.sessionId, realm));
-    // Reset by account email (owner dashboard) or by mobile number (player app). The code is
-    // emailed either way; an unknown email or number gets the same answer (no account discovery).
-    const resetWho = z.union([z.object({ email }), z.object({ phone: phone10 })]);
-    app.post(`${A}/password/reset/start`, authLimit, async (req) => {
-      const b = parse(resetWho, req.body);
-      const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
-      return phone ? auth.resetStart(phone, req.ip, realm) : { sent: true };
-    });
-    app.post(`${A}/password/reset/verify`, authLimit, async (req) => {
-      const b = parse(z.intersection(resetWho, z.object({ code: code6, newPassword: password })), req.body);
-      const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
-      if (!phone) throw new ApiError('invalid', 'That code is not right. Try again.');
-      return auth.resetVerify(phone, b.code, b.newPassword, meta(req), realm);
-    });
+    if (realm === 'owner') {
+      // Reset by account email (owner dashboard) or by mobile number (player app). The code is
+      // emailed either way; an unknown email or number gets the same answer (no account discovery).
+      const resetWho = z.union([z.object({ email }), z.object({ phone: phone10 })]);
+      app.post(`${A}/password/reset/start`, authLimit, async (req) => {
+        const b = parse(resetWho, req.body);
+        const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
+        return phone ? auth.resetStart(phone, req.ip, realm) : { sent: true };
+      });
+      app.post(`${A}/password/reset/verify`, authLimit, async (req) => {
+        const b = parse(z.intersection(resetWho, z.object({ code: code6, newPassword: password })), req.body);
+        const phone = 'email' in b ? await auth.phoneForEmail(b.email, realm) : b.phone;
+        if (!phone) throw new ApiError('invalid', 'That code is not right. Try again.');
+        return auth.resetVerify(phone, b.code, b.newPassword, meta(req), realm);
+      });
+    }
 
     // Me + account: settings, devices, password, name, phone, photo.
     app.get(M, { preHandler: guard }, async (req) => auth.me(req.user!.userId, realm));
     app.get(`${M}/settings`, { preHandler: guard }, async (req) => account.getSettings(req.user!.userId, realm));
     // Turning two-step sign-in off needs the password, so rate-limit guesses like other sensitive routes.
+    // Players have no two-step setting any more (every sign-in is already an emailed code).
+    const settingsBody =
+      realm === 'owner'
+        ? z.object({ notifications: z.boolean().optional(), twoFactor: z.boolean().optional(), password: z.string().max(200).optional() }).strict()
+        : z.object({ notifications: z.boolean().optional() }).strict();
     app.put(`${M}/settings`, { preHandler: guard, config: { rateLimit: { max: 20, timeWindow: '15 minutes', keyGenerator: perSession } } }, async (req) =>
-      account.updateSettings(
-        req.user!.userId,
-        parse(z.object({ notifications: z.boolean().optional(), twoFactor: z.boolean().optional(), password: z.string().max(200).optional() }).strict(), req.body),
-        realm,
-      ),
+      account.updateSettings(req.user!.userId, parse(settingsBody, req.body), realm),
     );
     app.get(`${M}/sessions`, { preHandler: live }, async (req) => account.listSessions(req.user!.userId, req.user!.sessionId, realm));
     app.delete(`${M}/sessions/:id`, { preHandler: live }, async (req) => {
@@ -311,23 +341,41 @@ export async function buildApp() {
     });
     app.post(`${M}/sessions/revoke-others`, { preHandler: live }, async (req) => account.revokeOtherSessions(req.user!.userId, req.user!.sessionId, realm));
     const sensitive = { preHandler: live, config: { rateLimit: { max: 8, timeWindow: '15 minutes', keyGenerator: perSession } } };
-    app.post(`${M}/password`, sensitive, async (req) => {
-      const b = parse(z.object({ current: z.string().min(1).max(200), next: password }), req.body);
-      return account.changePassword(req.user!.userId, req.user!.sessionId, b.current, b.next, realm);
-    });
+    if (realm === 'owner')
+      app.post(`${M}/password`, sensitive, async (req) => {
+        const b = parse(z.object({ current: z.string().min(1).max(200), next: password }), req.body);
+        return account.changePassword(req.user!.userId, req.user!.sessionId, b.current, b.next, realm);
+      });
     app.patch(M, { preHandler: live }, async (req) =>
       auth.updateProfile(req.user!.userId, parse(z.object({ name: z.string().trim().min(2, 'Enter your name.').max(80) }), req.body), realm),
     );
-    app.post(`${M}/phone/start`, sensitive, async (req) => {
-      const b = parse(z.object({ phone: phone10, password: z.string().min(1).max(200) }), req.body);
-      return auth.phoneChangeStart(req.user!.userId, b.phone, b.password, req.ip, realm);
-    });
-    app.post(`${M}/phone/verify`, sensitive, async (req) => {
-      const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
-      return auth.phoneChangeVerify(req.user!.userId, b.phone, b.code, realm);
-    });
-    if (realm === 'player')
-      app.post(`${M}/delete`, sensitive, async (req) => account.deleteAccount(req.user!.userId, parse(z.object({ password: z.string().min(1).max(200) }), req.body).password));
+    if (realm === 'owner') {
+      app.post(`${M}/phone/start`, sensitive, async (req) => {
+        const b = parse(z.object({ phone: phone10, password: z.string().min(1).max(200) }), req.body);
+        return auth.phoneChangeStart(req.user!.userId, b.phone, b.password, req.ip, realm);
+      });
+      app.post(`${M}/phone/verify`, sensitive, async (req) => {
+        const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
+        return auth.phoneChangeVerify(req.user!.userId, b.phone, b.code, realm);
+      });
+    } else {
+      // Sensitive changes need a fresh emailed code (a borrowed, unlocked phone isn't enough).
+      const reauth = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Request a new code.'), code: code6 });
+      app.post(`${M}/confirm/start`, sensitive, async (req) => pwl.reauthStart(req.user!.userId, req.ip));
+      app.post(`${M}/confirm/resend`, sensitive, async (req) =>
+        pwl.resend(parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Request a new code.') }), req.body).ticket, req.ip, req.user!.userId),
+      );
+      app.post(`${M}/phone`, sensitive, async (req) => {
+        const b = parse(reauth.extend({ phone: phone10 }), req.body);
+        return pwl.changePhone(req.user!.userId, b.phone, b.ticket, b.code);
+      });
+      app.post(`${M}/delete`, sensitive, async (req) => {
+        const b = parse(reauth, req.body);
+        await account.assertCanDelete(req.user!.userId); // before using up the code
+        await pwl.reauthVerify(req.user!.userId, b.ticket, b.code);
+        return account.deleteAccount(req.user!.userId);
+      });
+    }
 
     // Profile photo: only keys we issued to this account, and only once the file is really in R2.
     const avatarDir = (id: string) => (realm === 'owner' ? `owner-avatars/${id}/` : `avatars/${id}/`);

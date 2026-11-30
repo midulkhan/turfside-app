@@ -1,0 +1,362 @@
+/**
+ * Player sign-in and sign-up with an emailed one-time code. No passwords.
+ *
+ * How a code flow works
+ *  1. The app sends an email (sign-in) or name + email + phone (sign-up). We answer with a
+ *     **ticket**: 32 random bytes the app keeps in memory. A 6-digit code goes to the inbox.
+ *  2. The app sends ticket + code. Both must match: the code alone, or the email + code, opens
+ *     nothing. The ticket is what ties the code to the device that asked for it.
+ *
+ * What the database holds: SHA-256(ticket) and HMAC-SHA256(OTP_SECRET, realm|purpose|ticket|code).
+ * A database leak gives neither a usable ticket nor a code.
+ *
+ * Guessing (NIST SP 800-63B §5.1.3 / OWASP guidance for out-of-band codes):
+ *  - 6 digits from the OS CSPRNG, valid 10 minutes, single use, newest code per inbox only
+ *  - 5 wrong guesses kill a code; 10 wrong guesses per inbox in 24 h pause codes for that inbox
+ *  - 6 codes an hour and 15 a day per inbox, 30 s between sends, and a per-IP cap on top
+ *    ⇒ at most 10 guesses a day against one account: a 1-in-100,000 chance per day, and every
+ *    attempt needs a fresh email to land in the owner's inbox, so they see it happening.
+ *  - comparisons are constant-time; wrong-guess counting is committed even though the request fails.
+ *
+ * "Is there an account with this email?" is answered plainly (the product wants it), so lookups
+ * that find nothing are capped per IP to keep anyone from mass-checking addresses.
+ */
+import { hit } from '../cache';
+import { config, emailDomainCheck, isProd } from '../config';
+import { one, q, tx } from '../db';
+import { ApiError } from '../errors';
+import { hmac, otpCode, randomToken, safeEqual, sha256 } from '../lib/crypto';
+import { codeEmail, emailEnabled, noticeEmail, sendEmail } from '../lib/email';
+import { domainAcceptsMail, maskEmail, normalizeEmail } from '../lib/email-address';
+
+import { createSession, publicUser, TABLES, type UserRow } from './auth';
+
+export const CODE_TTL_MIN = 10;
+const MAX_ATTEMPTS = 5; // per code
+const MAX_SENDS_PER_TICKET = 5; // first send + 4 resends
+const EMAIL_SENDS_PER_HOUR = 6;
+const EMAIL_SENDS_PER_DAY = 15;
+const EMAIL_FAILS_PER_DAY = 10;
+const MISSES_PER_IP_HOUR = 30; // "no account with this email" answers
+const CONFLICTS_PER_IP_HOUR = 30; // "already has an account" answers at sign-up
+
+type Purpose = 'signin' | 'signup' | 'reauth';
+type Meta = { ip: string; ua?: string; device?: string };
+type SignupPayload = { name: string; email: string; phone: string };
+
+const COLS = TABLES.player.cols;
+
+const secret = () => {
+  if (!config.OTP_SECRET) throw new ApiError('not_configured', 'Server secrets are not configured yet.');
+  return config.OTP_SECRET;
+};
+const codeHash = (purpose: Purpose, ticketHash: string, code: string) => hmac(secret(), `v2|player|${purpose}|${ticketHash}|${code}`);
+
+export function requireEmail(raw: unknown) {
+  const e = normalizeEmail(raw);
+  if (!e) throw new ApiError('invalid', 'Enter a valid email address.', 'email');
+  return e;
+}
+
+const byCanonical = (email: string) =>
+  one<UserRow>(
+    `select ${COLS} from users where email_canonical = ts_canonical_email($1) and deleted_at is null order by created_at limit 1`,
+    [email],
+  );
+
+/** Inbox-level limits, counted in Postgres (works with or without Redis, can't be reset by a cache flush). */
+async function inboxLimits(canonical: string) {
+  const r = await one<{ per_hour: number; per_day: number; fails: number; last: Date | null }>(
+    `select coalesce(sum(sends) filter (where last_sent_at > now() - interval '1 hour'), 0)::int per_hour,
+            coalesce(sum(sends), 0)::int per_day,
+            coalesce(sum(attempts), 0)::int fails,
+            max(last_sent_at) last
+       from auth_codes where realm = 'player' and email_canonical = $1 and created_at > now() - interval '24 hours'`,
+    [canonical],
+  );
+  return r ?? { per_hour: 0, per_day: 0, fails: 0, last: null };
+}
+
+const pausedMessage = 'For your security, sign-in codes for this email are paused after too many wrong attempts. Try again in a few hours.';
+
+async function guardSend(canonical: string, ip: string) {
+  const l = await inboxLimits(canonical);
+  if (l.fails >= EMAIL_FAILS_PER_DAY) throw new ApiError('rate_limited', pausedMessage);
+  if (l.last && Date.now() - new Date(l.last).getTime() < config.OTP_RESEND_SECONDS * 1000)
+    throw new ApiError('rate_limited', 'A code was just sent. Wait a few seconds before asking for another.');
+  if (l.per_hour >= EMAIL_SENDS_PER_HOUR || l.per_day >= EMAIL_SENDS_PER_DAY)
+    throw new ApiError('rate_limited', 'Too many codes requested for this email. Try again later.');
+  if ((await hit(`code:ip:${ip}`, 3600)) > config.OTP_IP_LIMIT) throw new ApiError('rate_limited', 'Too many requests. Try again later.');
+}
+
+async function deliver(to: string, name: string | undefined, code: string, purpose: Purpose) {
+  if (!emailEnabled()) throw new ApiError('not_configured', 'Email isn’t set up on the server.');
+  const mail = codeEmail({
+    name,
+    code,
+    minutes: CODE_TTL_MIN,
+    purpose: purpose === 'signup' ? 'signup' : purpose === 'signin' ? 'login' : 'confirm',
+  });
+  await sendEmail({ to, toName: name, ...mail });
+}
+
+/**
+ * Sends a code and returns the ticket. Outside production, if the email can't go out, the code is
+ * returned as `devCode` so the app can be tested; production never does that.
+ */
+async function issue(o: { purpose: Purpose; email: string; name?: string; userId?: string; payload?: SignupPayload; ip: string }) {
+  const canonical = (await one<{ c: string }>('select ts_canonical_email($1) c', [o.email]))!.c;
+  await guardSend(canonical, o.ip);
+  if (Math.random() < 0.02) void pruneAuthCodes().catch(() => {});
+  const ticket = randomToken(32);
+  const ticketHash = sha256(ticket);
+  const code = otpCode();
+  // Newest code only: every older open code for this inbox stops working.
+  await q("update auth_codes set consumed_at = now() where realm = 'player' and email_canonical = $1 and consumed_at is null", [canonical]);
+  await q(
+    `insert into auth_codes (realm, purpose, email_canonical, user_id, ticket_hash, code_hash, payload, expires_at, ip)
+     values ('player', $1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7), $8)`,
+    [
+      o.purpose,
+      canonical,
+      o.userId ?? null,
+      ticketHash,
+      codeHash(o.purpose, ticketHash, code),
+      o.payload ? JSON.stringify(o.payload) : null,
+      CODE_TTL_MIN,
+      o.ip,
+    ],
+  );
+  return sendOrFail(ticketHash, o.email, o.name, code, o.purpose, { ticket });
+}
+
+async function sendOrFail<T extends object>(
+  ticketHash: string,
+  to: string,
+  name: string | undefined,
+  code: string,
+  purpose: Purpose,
+  extra: T,
+) {
+  const out = { ...extra, sent: true as const, email: maskEmail(to), expiresIn: CODE_TTL_MIN * 60, resendIn: config.OTP_RESEND_SECONDS };
+  try {
+    await deliver(to, name, code, purpose);
+    return out;
+  } catch (e) {
+    if (!isProd) return { ...out, devCode: code }; // testing only: nothing went out, show the code
+    await q('update auth_codes set consumed_at = now() where ticket_hash = $1', [ticketHash]);
+    throw e instanceof ApiError && e.code !== 'not_configured'
+      ? e
+      : new ApiError('not_configured', 'We couldn’t email your code right now. Try again in a moment.');
+  }
+}
+
+// ── Sign in ─────────────────────────────────────────────────────────────────
+export async function signinStart(rawEmail: unknown, ip: string) {
+  const email = requireEmail(rawEmail);
+  const u = await byCanonical(email);
+  if (!u) {
+    if ((await hit(`lookup:miss:${ip}`, 3600)) > MISSES_PER_IP_HOUR)
+      throw new ApiError('rate_limited', 'Too many requests. Try again later.');
+    throw new ApiError(
+      'not_found',
+      'We couldn’t find a TurfSides account with this email. Check the spelling, or create a new account.',
+      'email',
+    );
+  }
+  if (!u.email) throw new ApiError('not_found', 'We couldn’t find a TurfSides account with this email.', 'email');
+  // The code goes to the address on the account, not to whatever spelling was typed.
+  return issue({ purpose: 'signin', email: u.email, name: u.name, userId: u.id, ip });
+}
+
+// ── Sign up ─────────────────────────────────────────────────────────────────
+export async function signupStart(input: { name: string; email: unknown; phone: string }, ip: string) {
+  const email = requireEmail(input.email);
+  const conflict = async (msg: string, field: string) => {
+    if ((await hit(`lookup:conflict:${ip}`, 3600)) > CONFLICTS_PER_IP_HOUR)
+      throw new ApiError('rate_limited', 'Too many requests. Try again later.');
+    throw new ApiError('conflict', msg, field);
+  };
+  if (await byCanonical(email)) return conflict('An account with this email already exists. Sign in instead.', 'email');
+  if (await one('select 1 from users where phone = $1', [input.phone]))
+    return conflict('This mobile number is already linked to another TurfSides account.', 'phone');
+  if (emailDomainCheck && !(await domainAcceptsMail(email.slice(email.lastIndexOf('@') + 1))))
+    throw new ApiError('invalid', 'This email address can’t receive mail. Check the part after the @.', 'email');
+  return issue({ purpose: 'signup', email, name: input.name, payload: { name: input.name, email, phone: input.phone }, ip });
+}
+
+// ── Re-confirm (before deleting the account or changing the phone number) ───
+export async function reauthStart(userId: string, ip: string) {
+  const u = await one<UserRow>(`select ${COLS} from users where id = $1 and deleted_at is null`, [userId]);
+  if (!u?.email) throw new ApiError('unauthorized', 'Please sign in again.');
+  return issue({ purpose: 'reauth', email: u.email, name: u.name, userId: u.id, ip });
+}
+
+// ── Resend on the same ticket ───────────────────────────────────────────────
+export async function resend(ticket: string, ip: string, userId?: string) {
+  const ticketHash = sha256(ticket);
+  const row = await one<{
+    id: string;
+    purpose: Purpose;
+    email_canonical: string;
+    user_id: string | null;
+    payload: SignupPayload | null;
+    sends: number;
+  }>(
+    `select id, purpose, email_canonical, user_id, payload, sends from auth_codes
+      where ticket_hash = $1 and realm = 'player' and consumed_at is null and created_at > now() - interval '30 minutes'`,
+    [ticketHash],
+  );
+  if (!row || (row.purpose === 'reauth') !== !!userId || (userId && row.user_id !== userId))
+    throw new ApiError('invalid', 'This code request has expired. Start again.');
+  if (row.sends >= MAX_SENDS_PER_TICKET) throw new ApiError('rate_limited', 'Too many codes requested. Start again in a few minutes.');
+  await guardSend(row.email_canonical, ip);
+  let to: string;
+  let name: string | undefined;
+  if (row.purpose === 'signup') {
+    to = row.payload!.email;
+    name = row.payload!.name;
+  } else {
+    const u = await one<{ email: string | null; name: string }>('select email, name from users where id = $1 and deleted_at is null', [
+      row.user_id,
+    ]);
+    if (!u?.email) throw new ApiError('invalid', 'This code request has expired. Start again.');
+    to = u.email;
+    name = u.name;
+  }
+  const code = otpCode();
+  const r = await q(
+    `update auth_codes set code_hash = $2, attempts = 0, sends = sends + 1, last_sent_at = now(), expires_at = now() + make_interval(mins => $3)
+      where id = $1 and consumed_at is null returning id`,
+    [row.id, codeHash(row.purpose, ticketHash, code), CODE_TTL_MIN],
+  );
+  if (!r.length) throw new ApiError('invalid', 'This code request has expired. Start again.');
+  return sendOrFail(ticketHash, to, name, code, row.purpose, {});
+}
+
+// ── Check a code ────────────────────────────────────────────────────────────
+type Checked = { purpose: Purpose; user_id: string | null; payload: SignupPayload | null; email_canonical: string };
+
+/**
+ * Checks ticket + code and uses the code up. Wrong guesses are counted in their own committed
+ * transaction (an error thrown inside a transaction would roll the count back).
+ */
+async function check(ticket: string, code: string, purpose: Purpose): Promise<Checked> {
+  const ticketHash = sha256(ticket);
+  const expired = new ApiError('invalid', 'That code has expired. Request a new one.');
+  const out = await tx(async (c) => {
+    const row = (
+      await c.query<Checked & { id: string; code_hash: string; attempts: number; expires_at: Date; consumed_at: Date | null }>(
+        `select id, purpose, user_id, payload, email_canonical, code_hash, attempts, expires_at, consumed_at
+           from auth_codes where ticket_hash = $1 and realm = 'player' for update`,
+        [ticketHash],
+      )
+    ).rows[0];
+    if (!row || row.purpose !== purpose || row.consumed_at || new Date(row.expires_at) < new Date()) return { error: expired };
+    if (row.attempts >= MAX_ATTEMPTS) return { error: new ApiError('rate_limited', 'Too many wrong codes. Request a new one.') };
+    const fails = await c.query<{ n: number }>(
+      "select coalesce(sum(attempts), 0)::int n from auth_codes where realm = 'player' and email_canonical = $1 and created_at > now() - interval '24 hours'",
+      [row.email_canonical],
+    );
+    if (fails.rows[0].n >= EMAIL_FAILS_PER_DAY) return { error: new ApiError('rate_limited', pausedMessage) };
+    if (!safeEqual(row.code_hash, codeHash(purpose, ticketHash, code))) {
+      const n = row.attempts + 1;
+      // The last allowed guess also ends the code, so it can't be tried again.
+      await c.query(
+        'update auth_codes set attempts = $2::int, consumed_at = case when $2::int >= $3::int then now() else null end where id = $1',
+        [row.id, n, MAX_ATTEMPTS],
+      );
+      const left = MAX_ATTEMPTS - n;
+      return {
+        error:
+          left > 0
+            ? new ApiError('invalid', `That code isn’t right. ${left} ${left === 1 ? 'try' : 'tries'} left.`, 'code')
+            : new ApiError('rate_limited', 'Too many wrong codes. Request a new one.'),
+      };
+    }
+    await c.query('update auth_codes set consumed_at = now() where id = $1', [row.id]);
+    return { row };
+  });
+  if ('error' in out) throw out.error;
+  return out.row;
+}
+
+export async function signinVerify(ticket: string, code: string, meta: Meta) {
+  const r = await check(ticket, code, 'signin');
+  const u = await one<UserRow>(`select ${COLS} from users where id = $1 and deleted_at is null and email_canonical = $2`, [
+    r.user_id,
+    r.email_canonical,
+  ]);
+  if (!u) throw new ApiError('invalid', 'That code has expired. Request a new one.');
+  return createSession(u, meta, 'player');
+}
+
+export async function signupVerify(ticket: string, code: string, meta: Meta) {
+  const r = await check(ticket, code, 'signup');
+  const p = r.payload;
+  if (!p) throw new ApiError('invalid', 'Start sign-up again.');
+  try {
+    // The email is now proven. The phone is contact details (bookings, squads), not a sign-in.
+    const u = await one<UserRow>(
+      `insert into users (name, phone, email, password_hash, roles) values ($1, $2, $3, null, '{player}') returning ${COLS}`,
+      [p.name, p.phone, p.email],
+    );
+    return createSession(u!, meta, 'player');
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') {
+      const onEmail = /email/.test((e as { constraint?: string }).constraint ?? '');
+      throw new ApiError(
+        'conflict',
+        onEmail
+          ? 'An account with this email already exists. Sign in instead.'
+          : 'This mobile number is already linked to another TurfSides account.',
+        onEmail ? 'email' : 'phone',
+      );
+    }
+    throw e;
+  }
+}
+
+/** For sensitive actions: the code must be a re-confirm code issued to this same signed-in account. */
+export async function reauthVerify(userId: string, ticket: string, code: string) {
+  const r = await check(ticket, code, 'reauth');
+  if (r.user_id !== userId) throw new ApiError('invalid', 'That code has expired. Request a new one.');
+}
+
+/** Change the contact number after an emailed code (the number is not a sign-in, so no SMS step). */
+export async function changePhone(userId: string, phone: string, ticket: string, code: string) {
+  const current = await one<{ phone: string | null }>('select phone from users where id = $1 and deleted_at is null', [userId]);
+  if (!current) throw new ApiError('unauthorized', 'Please sign in again.');
+  if (current.phone === phone) throw new ApiError('invalid', 'That is already your number.', 'phone');
+  if (await one('select 1 from users where phone = $1 and id <> $2', [phone, userId]))
+    throw new ApiError('conflict', 'This mobile number is already linked to another TurfSides account.', 'phone');
+  await reauthVerify(userId, ticket, code);
+  try {
+    const u = await one<UserRow>(
+      `update users set phone = $2, phone_verified_at = null, updated_at = now() where id = $1 and deleted_at is null returning ${COLS}`,
+      [userId, phone],
+    );
+    if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
+    await q("insert into audit_log(action, entity, entity_id, data) values ('user.phone_changed', 'user', $1, '{}')", [userId]);
+    if (u.email && emailEnabled())
+      void sendEmail({
+        to: u.email,
+        toName: u.name,
+        ...noticeEmail({
+          name: u.name,
+          subject: 'Your TurfSides mobile number was changed',
+          body: `The mobile number on your TurfSides account is now ending in ${phone.slice(-3)}.`,
+        }),
+      }).catch(() => {});
+    return publicUser(u);
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505')
+      throw new ApiError('conflict', 'This mobile number is already linked to another TurfSides account.', 'phone');
+    throw e;
+  }
+}
+
+/** Old codes are only evidence for the limits above (24 h); keep two days, then drop. */
+export async function pruneAuthCodes() {
+  await q("delete from auth_codes where created_at < now() - interval '2 days'");
+}

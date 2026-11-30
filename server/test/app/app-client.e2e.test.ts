@@ -49,11 +49,13 @@ d('mobile app client ↔ live API', () => {
     expect(c.horizonDays).toBeGreaterThan(0);
   });
 
-  it('signs up with an SMS code and stores tokens', async () => {
-    const sent = await api.signupStart({ name: 'App Tester', phone, email: `app${Date.now().toString(36)}@test.turfsides.dev`, password: 'app password 1' });
+  const email = `app${Date.now().toString(36)}@test.turfsides.dev`;
+  it('signs up with an emailed code and stores tokens', async () => {
+    const sent = await api.signupStart({ name: 'App Tester', phone, email });
     expect(sent.devCode).toMatch(/^\d{6}$/);
-    await expect(api.signupVerify(phone, '000000')).rejects.toBeInstanceOf(ApiError);
-    const auth = await api.signupVerify(phone, sent.devCode!);
+    expect(sent.ticket.length).toBe(43);
+    await expect(api.signupVerify(sent.ticket, sent.devCode === '000000' ? '111111' : '000000')).rejects.toBeInstanceOf(ApiError);
+    const auth = await api.signupVerify(sent.ticket, sent.devCode!);
     expect(auth.user.phone).toBe(phone);
     await tokens.set(auth.accessToken, auth.refreshToken);
     expect((await api.me()).name).toBe('App Tester');
@@ -139,15 +141,12 @@ d('mobile app client ↔ live API', () => {
     expect(b.passToken).toBe('');
   });
 
-  it('resets the password, then signs in with it', async () => {
-    const sent = await api.resetStart(phone);
-    const auth = await api.resetVerify(phone, sent.devCode!, 'brand new pass 2');
+  it('signs in with an emailed code; an unknown email is told there is no account', async () => {
+    await expect(api.emailStart(`nobody${Date.now().toString(36)}@test.turfsides.dev`)).rejects.toMatchObject({ code: 'not_found', field: 'email' });
+    const sent = await api.emailStart(email.toUpperCase());
+    const auth = await api.emailVerify(sent.ticket, sent.devCode!);
+    expect(auth.user.phone).toBe(phone);
     await tokens.set(auth.accessToken, auth.refreshToken);
-    await expect(api.login(phone, 'app password 1')).rejects.toMatchObject({ code: 'unauthorized' });
-    // Two-step sign-in is off by default: the new password signs straight in.
-    const again = (await api.login(`0${phone}`, 'brand new pass 2')) as unknown as Awaited<ReturnType<typeof api.loginVerify>>;
-    expect(again.user.phone).toBe(phone);
-    await tokens.set(again.accessToken, again.refreshToken);
   });
 
   it('logout revokes the session', async () => {

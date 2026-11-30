@@ -20,7 +20,7 @@ Demo OTP code on the verify screen: `123456`.
 src/app/                 routes (Expo Router)
   index.tsx              entry redirect (onboarding → sign-in → explore)
   onboarding.tsx
-  (auth)/                sign-in, sign-up, owner-sign-up, verify, forgot-password
+  (auth)/                sign-in, sign-up (email code, no passwords), verify
   (tabs)/                explore, bookings, saved, profile  (custom floating tab bar)
   venue/[id].tsx         details + ticket-style slot picker
   checkout.tsx           hold timer, server quote, bKash, slide-to-pay

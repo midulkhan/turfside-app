@@ -24,7 +24,7 @@ async function call(base: string, method: string, path: string, body?: unknown, 
 async function newUser() {
   const phone = `17${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
   const start = await call(API!, 'POST', '/v1/auth/signup/start', { name: 'Cache Test', phone, email: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`, password: 'correct horse 1' });
-  return (await call(API!, 'POST', '/v1/auth/signup/verify', { phone, code: start.json.devCode })).json as { accessToken: string };
+  return (await call(API!, 'POST', '/v1/auth/signup/verify', { ticket: start.json.ticket, code: start.json.devCode })).json as { accessToken: string };
 }
 const dayIn = (n: number) => new Date(Date.now() + 6 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
 

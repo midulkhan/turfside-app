@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ArrowLeft, MailCheck } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, TextInput, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { ApiError } from '@/features/api/types';
-import { errorMessage, pendingSignup, sentToLabel } from '@/features/session/pending-signup';
+import { codeFlow, errorMessage } from '@/features/session/pending-signup';
 import { finishAuth } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
@@ -17,25 +17,29 @@ import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
 const LEN = 6;
-const RESEND_S = 30;
-const MAX_ATTEMPTS = 5;
 
-/** One-time code (emailed). Server enforces expiry, attempt limits and rate limits; the UI mirrors them. */
+/**
+ * The emailed 6-digit code, for signing in and for creating an account. The server enforces
+ * expiry (10 min), single use, attempt limits and rate limits; this screen mirrors what it says.
+ */
 export default function Verify() {
-  // mode=login: second step of sign-in (challenge from the password step). Otherwise sign-up.
-  const params = useLocalSearchParams<{ phone?: string; devCode?: string; sentTo?: string; mode?: string; challenge?: string }>();
-  const isLogin = params.mode === 'login';
-  const [challenge, setChallenge] = useState(params.challenge || '');
-  const [sentTo, setSentTo] = useState(params.sentTo || '');
-  const { phone = '' } = params;
-  const [devCode, setDevCode] = useState(params.devCode || '');
+  // Read once when the screen opens: clearing the flow after success must not bounce us to sign-in.
+  const [flow] = useState(codeFlow.get);
   const { signIn } = useSession();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string>();
-  const [attempts, setAttempts] = useState(0);
-  const [left, setLeft] = useState(RESEND_S);
+  const [locked, setLocked] = useState(false);
+  const [left, setLeft] = useState(Math.max(flow?.resendIn ?? 30, 30));
+  const [devCode, setDevCode] = useState(flow?.devCode ?? '');
+  const [sentTo, setSentTo] = useState(flow?.sentTo ?? '');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const input = useRef<TextInputInstance>(null);
+
+  // Opened without a flow (app restarted, or a stale link): start again.
+  useEffect(() => {
+    if (!flow) router.replace('/sign-in');
+  }, [flow]);
 
   useEffect(() => {
     if (left <= 0) return;
@@ -43,21 +47,28 @@ export default function Verify() {
     return () => clearTimeout(t);
   }, [left]);
 
-  const locked = attempts >= MAX_ATTEMPTS;
+  if (!flow) return null;
+  const isSignup = flow.mode === 'signup';
 
   const submit = async (value = code) => {
-    if (value.length !== LEN || locked) return;
+    if (value.length !== LEN || locked || loading) return;
     setLoading(true);
     try {
-      const auth = isLogin ? await api.loginVerify(challenge, value) : await api.signupVerify(phone, value);
+      const auth = isSignup ? await api.signupVerify(flow.ticket, value) : await api.emailVerify(flow.ticket, value);
       haptic.success();
-      if (!isLogin) pendingSignup.clear();
+      codeFlow.clear();
       await signIn(auth);
       finishAuth(); // back to where they were, or Explore
     } catch (e) {
       haptic.error();
-      const tooMany = e instanceof ApiError && e.code === 'rate_limited';
-      setAttempts((a) => (tooMany ? MAX_ATTEMPTS : a + 1));
+      // Too many wrong codes, or the code ran out: only a new code helps now.
+      const dead = e instanceof ApiError && (e.code === 'rate_limited' || (e.code === 'invalid' && e.field !== 'code'));
+      if (dead) setLocked(true);
+      // An account was created with this email or number meanwhile: back to the form.
+      if (e instanceof ApiError && e.code === 'conflict') {
+        codeFlow.clear();
+        router.back();
+      }
       setError(errorMessage(e));
       setCode('');
       setLoading(false);
@@ -65,59 +76,64 @@ export default function Verify() {
   };
 
   const resend = async () => {
-    if (isLogin) {
-      setLeft(RESEND_S);
-      setError(undefined);
-      try {
-        const res = await api.loginResend(challenge);
-        setChallenge(res.challenge);
-        setAttempts(0);
-        setDevCode(res.devCode ?? '');
-        setSentTo(sentToLabel(res, ''));
-      } catch (e) {
-        setError(errorMessage(e));
-      }
-      return;
-    }
-    const details = pendingSignup.get();
-    if (!details || details.phone !== phone) {
-      router.back(); // app was restarted: the form has to be filled in again
-      return;
-    }
-    setLeft(RESEND_S);
+    if (left > 0 || resending) return;
+    setResending(true);
     setError(undefined);
     try {
-      const res = await api.signupStart(details);
-      setAttempts(0);
+      const res = await api.resendCode(flow.ticket);
+      codeFlow.update({ sentTo: res.email, devCode: res.devCode });
+      setSentTo(res.email);
       setDevCode(res.devCode ?? '');
-      setSentTo(sentToLabel(res, phone));
+      setLocked(false);
+      setCode('');
+      setLeft(Math.max(res.resendIn, 30));
+      input.current?.focus();
     } catch (e) {
+      // The request itself expired (30 min) or was replaced: start again from the email screen.
+      if (e instanceof ApiError && e.code === 'invalid') {
+        codeFlow.clear();
+        router.back();
+        return;
+      }
       setError(errorMessage(e));
+      setLeft(30);
+    } finally {
+      setResending(false);
     }
+  };
+
+  const changeEmail = () => {
+    codeFlow.clear();
+    if (router.canGoBack()) router.back();
+    else router.replace(isSignup ? '/sign-up' : '/sign-in');
   };
 
   return (
     <SafeAreaView style={styles.root}>
       <View style={styles.top}>
-        <IconButton icon={ArrowLeft} label="Go back" variant="dark" onPress={() => router.back()} style={styles.back} />
+        <IconButton icon={ArrowLeft} label="Go back" variant="dark" onPress={changeEmail} style={styles.back} />
       </View>
       <View style={styles.body}>
         <View style={styles.badge}>
-          <ShieldCheck size={28} color={colors.charcoal} strokeWidth={2} />
+          <MailCheck size={28} color={colors.charcoal} strokeWidth={2} />
         </View>
         <Text variant="h1" color={colors.textOnDark}>
-          Enter your code
+          Check your email
         </Text>
         <Text variant="body" color={colors.textOnDarkMuted}>
-          We sent a 6-digit code to {sentTo || 'your email'}. It can take a minute; check spam if it’s not there.
+          We sent a 6-digit code to{' '}
+          <Text variant="bodyStrong" color={colors.textOnDark}>
+            {sentTo}
+          </Text>
+          . It expires in 10 minutes. Can’t see it? Check your spam folder.
         </Text>
 
-        <Pressable onPress={() => input.current?.focus()} style={styles.cells} accessibilityLabel="Verification code">
+        <Pressable onPress={() => input.current?.focus()} style={styles.cells} accessibilityLabel="Verification code" disabled={locked}>
           {Array.from({ length: LEN }).map((_, i) => {
             const ch = code[i];
-            const active = i === code.length;
+            const active = i === code.length && !locked;
             return (
-              <View key={i} style={[styles.cell, active && styles.cellActive, !!error && styles.cellError]}>
+              <View key={i} style={[styles.cell, active && styles.cellActive, !!error && styles.cellError, locked && styles.cellLocked]}>
                 <Text variant="h2" color={colors.textOnDark}>
                   {ch ?? ''}
                 </Text>
@@ -143,7 +159,7 @@ export default function Verify() {
           editable={!locked}
         />
         {error ? (
-          <Text variant="label" color="#FF8A80">
+          <Text variant="label" color="#FF8A80" accessibilityLiveRegion="polite">
             {error}
           </Text>
         ) : devCode ? (
@@ -153,15 +169,23 @@ export default function Verify() {
           </Text>
         ) : null}
 
-        <Button label="Verify and continue" onPress={() => submit()} loading={loading} disabled={code.length !== LEN || locked} />
-        <Pressable disabled={left > 0} onPress={resend} style={styles.resend} accessibilityRole="button">
+        <Button
+          label={isSignup ? 'Create my account' : 'Sign in'}
+          onPress={() => submit()}
+          loading={loading}
+          disabled={code.length !== LEN || locked}
+        />
+        <Pressable disabled={left > 0 || resending} onPress={resend} style={styles.resend} accessibilityRole="button">
           <Text variant="bodyStrong" color={left > 0 ? colors.textOnDarkMuted : colors.lime}>
-            {left > 0 ? `Resend code in 0:${String(left).padStart(2, '0')}` : 'Resend code'}
+            {resending ? 'Sending…' : left > 0 ? `Send a new code in 0:${String(left).padStart(2, '0')}` : 'Send a new code'}
           </Text>
         </Pressable>
-        <Pressable accessibilityRole="link" onPress={() => router.replace('/sign-in')} style={styles.resend}>
+        <Pressable accessibilityRole="link" onPress={changeEmail} style={styles.resend}>
           <Text variant="label" color={colors.textOnDarkMuted} align="center">
-            No code? If this number already has an account, sign in instead.
+            Wrong email?{' '}
+            <Text variant="labelStrong" color={colors.textOnDark}>
+              Change it
+            </Text>
           </Text>
         </Pressable>
       </View>
@@ -188,6 +212,7 @@ const styles = createStyles(() => ({
   },
   cellActive: { borderColor: colors.lime },
   cellError: { borderColor: '#FF8A80' },
+  cellLocked: { opacity: 0.5 },
   hidden: { position: 'absolute', opacity: 0, height: 1, width: 1, fontFamily: font.regular },
   resend: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
 }));

@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'rate_limited'
   | 'conflict'
   | 'not_configured'
+  | 'upgrade_required'
   | 'internal';
 
 const STATUS: Record<ErrorCode, number> = {
@@ -23,6 +24,7 @@ const STATUS: Record<ErrorCode, number> = {
   rate_limited: 429,
   conflict: 409,
   not_configured: 503,
+  upgrade_required: 426,
   internal: 500,
 };
 
