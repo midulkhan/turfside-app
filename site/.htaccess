@@ -7,6 +7,11 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^([A-HJ-NP-Z2-9]{7})/?$ https://api.turfsides.com/t/$1 [R=302,L]
 
+# Until the website (Vercel) serves turfsides.com: ticket links and preview cards are on turfsides.com
+# now, so forward them to the API. Not needed once turfsides.com points to Vercel.
+RewriteRule ^(ticket/[A-Za-z0-9]{23}(/[A-Za-z0-9._-]+)?)$ https://api.turfsides.com/$1 [R=302,L]
+RewriteRule ^(t/[A-HJ-NP-Z2-9]{7}(/card\.jpg)?)$ https://api.turfsides.com/$1 [R=302,L,QSA]
+
 # App-link verification file: must be served as JSON, with no redirect.
 <Files "assetlinks.json">
   ForceType application/json
