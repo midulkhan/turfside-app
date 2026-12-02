@@ -18,6 +18,11 @@ const schema = z.object({
   APP_SCHEME: z.string().default('turfsides'),
   /** Public website: turf share links are SITE_URL/<short code> (turfsides.com/FDJV346). */
   SITE_URL: z.string().url().default('https://turfsides.com'),
+  /**
+   * Extra website origins bKash may send people back to (comma-separated, exact origins), e.g.
+   * "https://app.turfsides.com" while the website still answers there. SITE_URL and its www. twin are always allowed.
+   */
+  WEB_ORIGINS: z.string().default(''),
   /** Store pages for the share-link page. Unset = shown as "coming soon". */
   ANDROID_STORE_URL: z.string().url().optional(),
   IOS_STORE_URL: z.string().url().optional(),

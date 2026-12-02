@@ -895,7 +895,7 @@ export async function buildApp() {
       const p = await one<{ amount: number; status: string }>('select amount, status from payments where id = $1', [id]);
       if (!p) throw new ApiError('not_found', 'Payment not found.');
       // form-action must also allow the app schemes: browsers apply it to the redirect after submit.
-      reply.header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${config.APP_SCHEME}: exp: exps:`).type('text/html');
+      reply.header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${config.APP_SCHEME}: exp: exps: ${[...payments.webOrigins()].join(' ')}`).type('text/html');
       return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Simulated bKash</title>
 <body style="font-family:system-ui;background:#FFF1F7;display:grid;place-items:center;min-height:100vh;margin:0">
 <form method="post" style="background:#fff;padding:28px;border-radius:24px;text-align:center;max-width:320px">

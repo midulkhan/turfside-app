@@ -1,7 +1,8 @@
 /**
  * Tickets outside the app: the shareable ticket link, the ticket PDF and the QR the owner sees.
  *
- * Link: api.turfsides.com/ticket/<token>. The token is 23 random letters and digits (about 137 bits:
+ * Link: turfsides.com/ticket/<token> (the website shows this API's page there; the API address
+ * api.turfsides.com/ticket/<token> keeps working for older emails). The token is 23 random letters and digits (about 137 bits:
  * guessing any one of a billion live tickets would take ~10^32 tries), made the first time the link
  * is needed and kept on the booking. Anyone with the link sees that one ticket, so it's only ever
  * given to the person who booked (their email, their app, the owner's dashboard).
@@ -31,7 +32,7 @@ export function newTicketToken() {
   return out;
 }
 
-export const ticketUrl = (token: string) => `${config.PUBLIC_URL.replace(/\/+$/, '')}/ticket/${token}`;
+export const ticketUrl = (token: string) => `${config.SITE_URL.replace(/\/+$/, '')}/ticket/${token}`;
 
 type Row = {
   id: string;

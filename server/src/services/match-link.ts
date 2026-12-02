@@ -75,7 +75,7 @@ const cardInput = (m: Linked): CardInput => ({
   photo: m.venue.photo,
 });
 const cardVersion = (m: Linked) => createHash('sha1').update(JSON.stringify(cardInput(m))).digest('hex').slice(0, 10);
-export const matchCardUrl = (m: Linked) => `${config.PUBLIC_URL.replace(/\/+$/, '')}/t/${m.shortCode}/card.jpg?v=${cardVersion(m)}`;
+export const matchCardUrl = (m: Linked) => `${config.SITE_URL.replace(/\/+$/, '')}/t/${m.shortCode}/card.jpg?v=${cardVersion(m)}`;
 
 const cards = new Map<string, Buffer>();
 /** The share card JPEG for a request, rendered once per version. */

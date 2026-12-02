@@ -216,6 +216,30 @@ d('TurfSides API', () => {
     expect(other.status).toBe(409); // key belongs to another user
   });
 
+  it('bKash sends website buyers back only to turfsides.com/payment/return', async () => {
+    // The website may ask bKash to send people back to its /payment/return page; nothing else.
+    const u = await newUser('Web Payer');
+    const slot = await freeSlot('v_bashundhara', 5);
+    const back = async (returnUrl: string) => {
+      const h = await call('POST', '/v1/holds', { slotId: slot.id }, u.accessToken, { 'Idempotency-Key': randomUUID() });
+      const p = await call('POST', '/v1/payments', { holdId: h.json.holdId, returnUrl }, u.accessToken, { 'Idempotency-Key': randomUUID() });
+      const r = await fetch(`${API}/v1/payments/simulate/${p.json.paymentId}`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'action=cancel' });
+      await call('DELETE', `/v1/holds/${h.json.holdId}`, undefined, u.accessToken);
+      return r.headers.get('location') ?? '';
+    };
+    expect(await back('https://turfsides.com/payment/return?x=1')).toMatch(/^https:\/\/turfsides\.com\/payment\/return\?x=1&paymentId=/);
+    expect(await back('https://www.turfsides.com/payment/return')).toMatch(/^https:\/\/www\.turfsides\.com\/payment\/return\?paymentId=/);
+    for (const evil of [
+      'https://turfsides.com.evil.com/payment/return',
+      'https://evil.com/payment/return',
+      'https://turfsides.com/elsewhere',
+      'https://user@turfsides.com/payment/return',
+      '//turfsides.com/payment/return',
+      'javascript:alert(1)//turfsides.com/payment/return',
+    ])
+      expect(await back(evil), evil).toMatch(/^turfsides:\/\/payment-return\?/);
+  });
+
   it('full checkout: hold → payment → (simulated) bKash → confirmed booking with signed pass', async () => {
     const slot = await freeSlot('v_bashundhara', 4);
     const hold = await call('POST', '/v1/holds', { slotId: slot.id }, b.accessToken, { 'Idempotency-Key': randomUUID() });

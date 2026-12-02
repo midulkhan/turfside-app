@@ -2,8 +2,8 @@
  * Turf share links: turfsides.com/FDJV346.
  *
  * With the app installed (and the link verified for turfsides.com), tapping the link opens the turf
- * in the app directly; this page is never seen. Otherwise turfsides.com forwards here
- * (api.turfsides.com/t/FDJV346): a light page with the turf, an "Open in the app" button and the
+ * in the app directly; this page is never seen. Otherwise turfsides.com shows this page under its own
+ * address (the website rewrites to api.turfsides.com/t/FDJV346): a light page with the turf, an "Open in the app" button and the
  * store links. It also carries the Open Graph tags that WhatsApp, Messenger and others read for the
  * link preview (photo, name, area, price).
  */
@@ -60,7 +60,8 @@ const cardInput = (v: Linked) => ({
 });
 const cardVersion = (v: Linked) => createHash('sha1').update(JSON.stringify(cardInput(v))).digest('hex').slice(0, 10);
 /** The share card's URL (absolute: link-preview bots need that). */
-export const cardUrl = (v: Linked) => `${config.PUBLIC_URL.replace(/\/+$/, '')}/t/${v.short_code}/card.jpg?v=${cardVersion(v)}`;
+// On turfsides.com too: the website shows the API's /t/* there, so previews never mention api.turfsides.com.
+export const cardUrl = (v: Linked) => `${config.SITE_URL.replace(/\/+$/, '')}/t/${v.short_code}/card.jpg?v=${cardVersion(v)}`;
 
 // Recent cards in memory (a shared link is fetched by many previews at once). Small: ~100 KB each.
 const cards = new Map<string, Buffer>();

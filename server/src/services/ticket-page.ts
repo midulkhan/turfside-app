@@ -1,5 +1,5 @@
 /**
- * The ticket page behind a ticket link (api.turfsides.com/ticket/<token>): the same white QR card as
+ * The ticket page behind a ticket link (turfsides.com/ticket/<token>, served from here): the same white QR card as
  * the app, the session details, directions and a PDF download. Read-only, never indexed, and it
  * sends no referrer, so the link doesn't leak to the maps or app-store pages it links to.
  */

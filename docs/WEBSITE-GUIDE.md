@@ -220,11 +220,10 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
 - `POST /v1/payments` `{ holdId, mode: 'full'|'partial', returnUrl? }` + `Idempotency-Key` → `{ paymentId, checkoutUrl }`.
 - Redirect the browser to `checkoutUrl` (bKash). After paying, bKash calls `GET /v1/payments/bkash/callback`,
   which finalises the payment and then sends the browser to `returnUrl`.
-- **Website blocker:** `safeReturnUrl` (`server/src/services/payments.ts`) only accepts `turfsides://…` in
-  production. The website needs a server change: also accept URLs starting with `SITE_URL` (exact origin
-  `https://turfsides.com/`, e.g. `https://turfsides.com/payment/return`). Keep the check strict (no open
-  redirects: compare the parsed origin, not a prefix that `https://turfsides.com.evil.com` could match).
-  Add a test for both the allowed and a rejected lookalike URL.
+- **Return to the website (done, 3 Dec 2026):** `safeReturnUrl` accepts `turfsides://…` and exactly
+  `https://<origin>/payment/return` where the origin is `SITE_URL`, its `www.` twin, or one listed in the
+  `WEB_ORIGINS` env var (comma-separated, e.g. `https://app.turfsides.com` while the site still answers there).
+  Parsed-origin compare, no userinfo/fragment, https only in production; anything else falls back to the app.
 - Then poll `GET /v1/payments/:id` (as `payment-return.tsx` does) until `confirmed`/`failed`, and open the
   ticket (`bookingId`).
 - `BKASH_MODE`: `off` | `simulate` (tests: `POST /v1/payments/simulate/:id` with `action=pay`) | `sandbox` | `live`.
@@ -456,7 +455,13 @@ for both light and dark (`prefers-color-scheme` + a user toggle stored in a cook
 
 ## 12. turfsides.com and the share links (don't break these)
 
-Today `turfsides.com` is a cPanel folder with `site/.htaccess`:
+**Every link a person sees is on turfsides.com** (3 Dec 2026): share links `turfsides.com/<code>`, emailed
+and owner-dashboard ticket links `turfsides.com/ticket/<token>` (`ticketUrl` uses `SITE_URL`), and link-preview
+images `turfsides.com/t/<code>/card.jpg`. The website serves `/t/*` and `/ticket/*` from the API by rewrite
+(`next.config.ts`), so those routes must stay. `api.turfsides.com` remains only for machine links (the API
+itself, bKash callback, cron, brand images in emails). Old `api.turfsides.com/ticket/…` links keep working.
+
+Before the website took over, `turfsides.com` was a cPanel folder with `site/.htaccess`:
 `/^[A-HJ-NP-Z2-9]{7}/?$` → 302 to `https://api.turfsides.com/t/<code>`, and `/.well-known/assetlinks.json` served as JSON.
 
 When the website takes over turfsides.com:
@@ -533,7 +538,7 @@ Useful checks: `https://api.turfsides.com/health` (database, cache, push deliver
 
 ## 15. Server changes the website will need (plan them, test them)
 
-1. `safeReturnUrl`: allow return URLs on the `SITE_URL` origin (strict origin compare) + tests (§5.5).
+1. ~~`safeReturnUrl` for the website~~ done (§5.5).
 2. `CORS_ORIGINS`: add the website origin if the browser calls the API directly.
 3. Optional: a sitemap source (published turfs with `updatedAt`) so search engines index turf pages.
 4. Optional: raise `RATE_LIMIT_PER_MIN` on cPanel (e.g. 600) once guests browse on the web.

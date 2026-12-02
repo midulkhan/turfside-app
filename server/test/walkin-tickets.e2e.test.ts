@@ -91,9 +91,13 @@ d('walk-in tickets', () => {
     expect(mail.subject).toContain('Booking confirmed');
     expect(mail.html).toContain('booked this for you');
     expect(mail.html).toContain('/static/brand/email-wordmark.png');
-    const url = mail.html.match(/https?:\/\/[^"]+\/ticket\/([A-Za-z0-9]{23})/)![0] as string;
-    const token = url.slice(-23);
-    expect(mail.attachments[0].url).toBe(`${url}/${mail.attachments[0].filename}`);
+    // Emailed links are on turfsides.com (the website shows the API's ticket page there).
+    const shown = mail.html.match(/https?:\/\/[^"]+\/ticket\/([A-Za-z0-9]{23})/)![0] as string;
+    expect(shown).toMatch(/^https:\/\/turfsides\.com\/ticket\//);
+    expect(mail.html).not.toContain('api.turfsides.com/ticket');
+    expect(mail.attachments[0].url).toBe(`${shown}/${mail.attachments[0].filename}`);
+    const token = shown.slice(-23);
+    const url = `${API}/ticket/${token}`; // what turfsides.com/ticket/<token> serves
 
     // The ticket link: the page, then the PDF (built on request).
     const pageRes = await fetch(url);
@@ -104,7 +108,7 @@ d('walk-in tickets', () => {
     expect(page).toContain(gb.code);
     expect(page).toContain('<svg');
     expect(page).toContain('Rahim Uddin');
-    const pdf = await fetch(mail.attachments[0].url);
+    const pdf = await fetch(`${url}/${mail.attachments[0].filename}`);
     expect(pdf.status).toBe(200);
     expect(pdf.headers.get('content-type')).toBe('application/pdf');
     const bytes = Buffer.from(await pdf.arrayBuffer());
@@ -119,7 +123,7 @@ d('walk-in tickets', () => {
     // The owner sees the same QR and link; the pass scans as this walk-in.
     const t = await call('GET', `/v1/owner/bookings/${gb.id}/ticket`, undefined, o.accessToken);
     expect(t.status).toBe(200);
-    expect(t.json).toMatchObject({ code: gb.code, url, email: 'guest.one@example.com', status: 'confirmed' });
+    expect(t.json).toMatchObject({ code: gb.code, url: shown, email: 'guest.one@example.com', status: 'confirmed' });
     expect(t.json.qrSvg).toContain('<svg');
     const scan = await call('POST', '/v1/passes/verify', { token: t.json.pass }, o.accessToken);
     expect(scan.status, JSON.stringify(scan.json)).toBe(200);
@@ -160,7 +164,7 @@ d('walk-in tickets', () => {
     // Cancelled: the link says so, and the PDF is gone.
     expect((await call('POST', `/v1/owner/bookings/${gb.id}/cancel`, { reason: 'Rain' }, o.accessToken)).status).toBe(200);
     expect(await (await fetch(url)).text()).toContain('This booking was cancelled');
-    expect((await fetch(mail.attachments[0].url)).status).toBe(404);
+    expect((await fetch(`${url}/${mail.attachments[0].filename}`)).status).toBe(404);
     expect((await call('POST', `/v1/owner/bookings/${gb.id}/ticket/send`, {}, o.accessToken)).status).toBe(409);
     void token;
   });

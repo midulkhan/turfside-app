@@ -102,7 +102,9 @@ d('turf links and reference numbers', () => {
     const pub = (await call('GET', `/v1/venues/${id}`)).json;
     const html = await (await fetch(`${API}/t/${pub.shortCode}`)).text();
     const img = /<meta property="og:image" content="([^"]+)">/.exec(html)?.[1];
-    expect(img).toMatch(new RegExp(`/t/${pub.shortCode}/card\\.jpg\\?v=[0-9a-f]{10}$`));
+    // On turfsides.com, like the link itself (the website serves /t/* from the API).
+    expect(img).toMatch(new RegExp(`^https://turfsides\\.com/t/${pub.shortCode}/card\\.jpg\\?v=[0-9a-f]{10}$`));
+    expect(html).not.toContain('api.turfsides.com/t/');
     expect(html).toContain('<meta property="og:image:width" content="1200">');
     expect(html).toContain('<meta property="og:image:type" content="image/jpeg">');
     const res = await fetch(img!.replace(/^https?:\/\/[^/]+/, API!));

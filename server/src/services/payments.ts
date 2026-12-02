@@ -40,10 +40,37 @@ const P_COLS = 'id, kind, match_id, booking_id, order_id, user_id, amount, statu
  * a dropped connection returns the same payment instead of creating a second one.
  */
 /** Where the browser goes after bKash: only our own app scheme (and Expo Go links outside production). */
+/**
+ * Where bKash may send the person back to after paying: the app (`turfsides://…`), or the website's
+ * /payment/return page on an origin we own. Origins are compared exactly after parsing (never a prefix:
+ * "https://turfsides.com.evil.com" must fail), so this can't be used as an open redirect.
+ */
+export const webOrigins = () => {
+  const site = new URL(config.SITE_URL);
+  const www = new URL(site.href);
+  www.hostname = site.hostname.startsWith('www.') ? site.hostname.slice(4) : `www.${site.hostname}`;
+  const extra = config.WEB_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean).flatMap((s) => {
+    try {
+      return [new URL(s).origin];
+    } catch {
+      return [];
+    }
+  });
+  return new Set([site.origin, www.origin, ...extra]);
+};
+
 export function safeReturnUrl(url?: string) {
   if (!url || url.length > 300) return null;
-  const ok = url.startsWith(`${config.APP_SCHEME}://`) || (!isProd && /^exps?:\/\//.test(url));
-  return ok ? url : null;
+  if (url.startsWith(`${config.APP_SCHEME}://`) || (!isProd && /^exps?:\/\//.test(url))) return url;
+  try {
+    const u = new URL(url);
+    if (u.username || u.password || u.hash) return null;
+    if (u.pathname !== '/payment/return' || !webOrigins().has(u.origin)) return null;
+    if (isProd && u.protocol !== 'https:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
 }
 
 export async function startPayment(userId: string, holdId: string, idemKey: string, returnUrl?: string, note?: string, mode: 'full' | 'partial' = 'full') {
