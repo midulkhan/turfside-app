@@ -9,6 +9,7 @@ import { useLive } from '@/api/realtime';
 import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha, relDay, shortDay, taka, takaShort, timeRange, timesLabel } from '@/lib/format';
+import { lengthLabel } from '@/lib/pricing';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -474,5 +475,59 @@ export function SummaryCard({ label, value, side, chips }: { label: string; valu
         })}
       </View>
     </Card>
+  );
+}
+
+type Times = { day: string; start: number; end: number; times?: { day: string; start: number; end: number }[] };
+
+/**
+ * A ticket's times, listed one under another: the date, then each time with its length. A ticket
+ * over several days gets a date line per day. One time reads as one big line.
+ */
+export function TimesList({ b, dayLabel = shortDay }: { b: Times; dayLabel?: (day: string) => string }) {
+  const { c } = useTheme();
+  const times = b.times?.length ? b.times : [b];
+  const total = times.reduce((n, t) => n + (t.end - t.start), 0);
+  const days = [...new Set(times.map((t) => t.day))];
+  if (times.length === 1)
+    return (
+      <View style={{ gap: 2 }}>
+        <T size={18} weight="semibold">
+          {dayLabel(b.day)}, {timeRange(times[0]!.start, times[0]!.end)}
+        </T>
+        <T size={13} color={c.dim}>
+          {lengthLabel(total)}
+        </T>
+      </View>
+    );
+  return (
+    <View style={{ gap: 10 }}>
+      <T size={13} color={c.dim}>
+        {times.length} times · {lengthLabel(total)} in all
+      </T>
+      {days.map((d) => (
+        <View key={d} style={{ gap: 6 }}>
+          <T size={17} weight="semibold">
+            {dayLabel(d)}
+          </T>
+          {times
+            .filter((t) => t.day === d)
+            .map((t, i) => (
+              <View
+                key={t.start}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: i ? 6 : 0, borderTopWidth: i ? 1 : 0, borderTopColor: c.line }}
+              >
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.limeText }} />
+                <T size={16} weight="medium" tabular style={{ flex: 1 }}>
+                  {timeRange(t.start, t.end)}
+                </T>
+                <T size={13} color={c.dim} tabular>
+                  {lengthLabel(t.end - t.start)}
+                </T>
+              </View>
+            ))}
+        </View>
+      ))}
+    </View>
   );
 }

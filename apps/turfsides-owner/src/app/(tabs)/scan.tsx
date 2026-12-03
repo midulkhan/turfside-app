@@ -11,10 +11,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as api from '@/api/client';
 import { ApiError, type PassBooking } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { fromPoisha, relDay, shortDay, timeRange, timesLabel } from '@/lib/format';
+import { fromPoisha, relDay, shortDay, timeRange } from '@/lib/format';
 import { readPass, type PassTicket } from '@/lib/pass';
 import { Badge, Button, Card, Loading, T } from '@/ui/kit';
-import { AppHeader, statusLabel, statusTone } from '@/ui/parts';
+import { AppHeader, statusLabel, statusTone, TimesList } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
 type Result =
@@ -182,7 +182,14 @@ function ResultCard({ r, busy, onAdmit, onNext, venueName }: { r: Result; busy: 
         <Card style={{ gap: 10 }}>
           <Line label="Player" value={`${name}${b?.holder.phone || t?.phone ? ` · ${b?.holder.phone ?? t?.phone}` : ''}`} />
           {when ? <Line label={b?.times && b.times.length > 1 ? 'Now' : 'Time'} value={when} /> : null}
-          {b?.times && b.times.length > 1 ? <Line label="All times" value={timesLabel(b, relDay)} /> : null}
+          {b?.times && b.times.length > 1 ? (
+            <View style={{ gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.line }}>
+              <T size={13} color={c.dim}>
+                This ticket covers
+              </T>
+              <TimesList b={b} dayLabel={relDay} />
+            </View>
+          ) : null}
           {t ? <Line label="Pitch" value={`${t.pitch} · ${t.format}`} /> : b ? <Line label="Turf" value={venueName(b.venueId) ?? ''} /> : null}
           {b ? <Line label={b.payMode === 'partial' ? 'Paid in the app' : 'Paid'} value={fromPoisha(b.paid)} /> : t ? <Line label="Paid" value={`৳${t.paid}${t.via ? ` · ${t.via}` : ''}`} /> : null}
           {due ? <Line label="Collect at the turf" value={fromPoisha(due)} strong /> : null}

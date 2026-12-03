@@ -21,6 +21,7 @@ import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
 import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, Field, Header, Loading, T, goBack } from '@/ui/kit';
+import { TimesList } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
 
@@ -315,8 +316,9 @@ function Done({ bookings }: { bookings: Booking[] }) {
               <T weight="semibold">{taka(b.amount)}</T>
             </View>
             <T size={13} color={c.dim}>
-              {b.customer.name} · {timesLabel(b, relDay)}
+              {b.customer.name}
             </T>
+            <TimesList b={b} dayLabel={relDay} />
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button
                 small

@@ -8,9 +8,9 @@ import { SvgXml } from 'react-native-svg';
 
 import { useBooking, useCancelBooking, useCheckIn, useResendTicket, useTicket } from '@/api/queries';
 import type { Booking } from '@/api/types';
-import { dhakaDateTime, nowMinutesDhaka, taka, timesLabel, todayDhaka } from '@/lib/format';
+import { dhakaDateTime, nowMinutesDhaka, taka, todayDhaka } from '@/lib/format';
 import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
-import { statusLabel, statusTone } from '@/ui/parts';
+import { statusLabel, statusTone, TimesList } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
 const isUpcoming = (b: Booking) => (b.status === 'confirmed' || b.status === 'checked_in') && (b.day > todayDhaka() || (b.day === todayDhaka() && b.end > nowMinutesDhaka()));
@@ -65,13 +65,11 @@ export default function BookingDetail() {
           </T>
         </View>
 
-        <Card tone={app ? undefined : 'lime'} style={{ gap: 4 }}>
+        <Card tone={app ? undefined : 'lime'} style={{ gap: 8 }}>
           <T size={13} color={c.dim}>
             {b.venue.name}
           </T>
-          <T size={18} weight="semibold">
-            {timesLabel(b)}
-          </T>
+          <TimesList b={b} />
         </Card>
 
         {msg ? (
