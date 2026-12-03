@@ -426,7 +426,7 @@ export const walkinInput = z.object({
  */
 async function playerFor(c: PoolClient | null, phone: string | null, email: string | null) {
   const sql = `select id from users where deleted_at is null and (
-                 ($1::text is not null and phone = $1) or ($2::text is not null and lower(email) = $2))
+                 ($1::text is not null and phone = $1) or ($2::text is not null and email_canonical = ts_canonical_email($2)))
                order by (phone = $1) desc nulls last limit 1`;
   const args = [phone ? phone.replace(/^\+880/, '') : null, email ? email.toLowerCase() : null];
   const r = c ? (await c.query<{ id: string }>(sql, args)).rows[0] : await one<{ id: string }>(sql, args);

@@ -543,3 +543,20 @@ export async function cancelBooking(userId: string, id: string) {
   await onBookingCancelled(id);
   return { ok: true };
 }
+
+/**
+ * Walk-ins a turf booked with this player's email before they had an account (or before it matched)
+ * become theirs, so they show in the app. Email only: sign-up proves the email with a code; the
+ * phone isn't verified, so it never hands over someone else's ticket.
+ */
+export async function claimWalkins(userId: string) {
+  await q(
+    `with mine as (
+       update bookings b set user_id = $1
+        where b.source = 'walkin' and b.user_id is null and b.guest_email is not null
+          and ts_canonical_email(b.guest_email) = (select email_canonical from users where id = $1 and deleted_at is null)
+       returning b.order_id)
+     update orders set user_id = $1 where id in (select order_id from mine) and user_id is null`,
+    [userId],
+  );
+}

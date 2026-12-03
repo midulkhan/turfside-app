@@ -168,4 +168,50 @@ d('walk-in tickets', () => {
     expect((await call('POST', `/v1/owner/bookings/${gb.id}/ticket/send`, {}, o.accessToken)).status).toBe(409);
     void token;
   });
+
+  it('a walk-in booked before the customer signed up shows in their app once they do', async () => {
+    const o = await newUser('owner');
+    const v = (
+      await call(
+        'POST',
+        '/v1/owner/venues',
+        {
+          name: `Claim Arena ${rand()}`,
+          area: 'Banani',
+          city: 'Dhaka',
+          address: 'Road 11, Banani',
+          lat: 23.79,
+          lng: 90.4,
+          formats: ['5-a-side'],
+          schedule: { opens: '07:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 },
+          pricing: { hourly: 1500 },
+        },
+        o.accessToken,
+      )
+    ).json;
+    const day = dayIn(4);
+    // Booked for an email with no account yet (written with capitals; the account uses lower case).
+    const later = `late${rand()}`;
+    const w = await call(
+      'POST',
+      '/v1/owner/bookings',
+      { venueId: v.id, day, starts: [420, 600], guestName: 'Late Signup', guestPhone: newPhone(), guestEmail: `${later.toUpperCase()}@Test.TurfSides.dev` },
+      o.accessToken,
+    );
+    expect(w.status, JSON.stringify(w.json)).toBe(200);
+    expect(w.json.bookings[0].customer.guest).toBe(true);
+    // Someone else's account never gets it.
+    const stranger = await newUser('player');
+    expect((await call('GET', '/v1/me/bookings?filter=all&limit=10', undefined, stranger.accessToken)).json.items).toHaveLength(0);
+    // They sign up with that email: the booking is in their app, as one ticket with both times.
+    const s = await call('POST', '/v1/auth/signup/start', { name: 'Late Signup', phone: newPhone(), email: `${later}@test.turfsides.dev` });
+    const p = (await call('POST', '/v1/auth/signup/verify', { ticket: s.json.ticket, code: s.json.devCode })).json;
+    const mine = (await call('GET', '/v1/me/bookings?filter=all&limit=10', undefined, p.accessToken)).json;
+    expect(mine.items).toHaveLength(1);
+    expect(mine.items[0]).toMatchObject({ code: w.json.bookings[0].code, slotCount: 2 });
+    expect(mine.items[0].times).toHaveLength(2);
+    expect((await call('GET', `/v1/bookings/${mine.items[0].id}`, undefined, p.accessToken)).status).toBe(200);
+    // The owner now sees it's on their app.
+    expect((await call('GET', `/v1/owner/bookings/${w.json.bookings[0].id}`, undefined, o.accessToken)).json.customer.guest).toBe(false);
+  });
 });

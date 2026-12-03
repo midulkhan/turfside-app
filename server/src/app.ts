@@ -704,6 +704,8 @@ export async function buildApp() {
       }),
       req.query,
     );
+    // Walk-ins booked with their email (before they signed up) show here too.
+    await bookings.claimWalkins(req.user!.userId);
     // Without `limit`: the old full list (older app builds).
     return p.limit ? bookings.pageBookings(req.user!.userId, p.filter, p.cursor ?? 0, p.limit) : bookings.listBookings(req.user!.userId);
   });
