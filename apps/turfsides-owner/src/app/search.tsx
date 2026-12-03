@@ -24,7 +24,7 @@ const PAGES: { label: string; href: Href; words: string }[] = [
   { label: 'Payout history', href: '/payouts', words: 'payouts money earnings paid' },
   { label: 'Reviews', href: '/reviews', words: 'reviews rating stars' },
   { label: 'Notifications', href: '/notifications', words: 'notifications inbox alerts' },
-  { label: 'Profile & security', href: '/profile', words: 'profile password 2-step phone photo devices account' },
+  { label: 'Profile & security', href: '/profile', words: 'profile security phone photo devices account sign in' },
   { label: 'Settings', href: '/settings', words: 'settings dark mode appearance theme' },
 ];
 

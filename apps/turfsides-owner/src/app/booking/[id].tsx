@@ -65,7 +65,7 @@ export default function BookingDetail() {
           </T>
         </View>
 
-        <Card tone={app ? undefined : 'orange'} style={{ gap: 4 }}>
+        <Card tone={app ? undefined : 'lime'} style={{ gap: 4 }}>
           <T size={13} color={c.dim}>
             {b.venue.name}
           </T>

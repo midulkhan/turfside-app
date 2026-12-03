@@ -4,13 +4,13 @@ import { ChartColumn, CalendarX, ChevronRight, Copy, LogOut, MapPin, Plus, Setti
 import { useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
-import { useBlocks, useBookingPause, useReviews, useSettings, useTournaments } from '@/api/queries';
+import { useBlocks, useBookingPause, useReviews, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import type { Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, initials, todayDhaka } from '@/lib/format';
-import { Avatar, Button, Card, Field, Sheet, T, TabTitle } from '@/ui/kit';
-import { TurfPicker } from '@/ui/parts';
+import { Avatar, Button, Card, Field, Sheet, T } from '@/ui/kit';
+import { AppHeader } from '@/ui/parts';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
 
@@ -29,7 +29,6 @@ export default function More() {
   const blocks = useBlocks(venue?.id, today, addDays(today, 120));
   const tours = useTournaments(venue?.id);
   const reviews = useReviews(venue?.id);
-  const settings = useSettings();
 
   const live = venues.filter((v) => v.status === 'published').length;
   const running = (tours.data ?? []).find((t) => t.status === 'published' || t.status === 'closed');
@@ -37,7 +36,7 @@ export default function More() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingBottom: 32 }}>
-      <TabTitle title="More" />
+      <AppHeader eyebrow="Your account and turfs" title="More" allTurfs={false} />
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         <Pressable accessibilityRole="button" onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -55,7 +54,6 @@ export default function More() {
           </Card>
         </Pressable>
 
-        {venues.length > 1 ? <TurfPicker allowAll={false} /> : null}
         {venue ? <TurfCard v={venue} /> : null}
 
         <Card style={{ padding: 0, overflow: 'hidden' }}>
@@ -97,7 +95,7 @@ export default function More() {
           <Item
             icon={<ShieldCheck size={18} color={c.text} />}
             label="Profile & security"
-            sub={settings.data ? (settings.data.twoFactor ? '2-step on' : '2-step off') : undefined}
+            sub="Photo, mobile number, devices"
             href="/profile"
           />
           <Item icon={<Settings size={18} color={c.text} />} label="Settings" sub="Dark mode" href="/settings" last />
@@ -108,7 +106,7 @@ export default function More() {
           label="Sign out"
           icon={(fg) => <LogOut size={17} color={fg} />}
           onPress={() =>
-            Alert.alert('Sign out?', 'You’ll need your password to sign in again.', [
+            Alert.alert('Sign out?', 'You’ll need a code from your email to sign in again.', [
               { text: 'Stay signed in', style: 'cancel' },
               { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
             ])

@@ -73,11 +73,16 @@ export default function StatsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Stats & reports" subtitle="How your turfs are doing" right={venues.length > 1 ? <TurfPicker /> : undefined} />
+      <Header title="Stats & reports" subtitle="How your turfs are doing" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
       >
+        {venues.length > 1 ? (
+          <View style={{ flexDirection: 'row' }}>
+            <TurfPicker />
+          </View>
+        ) : null}
         <Segments
           items={[
             { key: 'week', label: 'This week' },
@@ -163,7 +168,9 @@ function Kpi({ label, value, delta, prev }: { label: string; value: string; delt
 }
 
 function RevenueChart({ s, period }: { s: Stats; period: Period }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
+  // App bookings in dark ink, walk-ins (paid at the turf) in lime: the brand's two colours.
+  const appInk = dark ? '#f2f4f1' : c.hero;
   const max = Math.max(1, ...s.series.map((x) => x.revenue));
   const label = (key: string) =>
     period === 'year' ? MONTHS[Number(key.slice(5, 7)) - 1]!.slice(0, 1) : period === 'week' ? WEEKDAYS[new Date(`${key}T00:00:00Z`).getUTCDay()]!.slice(0, 1) : String(Number(key.slice(8)));
@@ -176,8 +183,8 @@ function RevenueChart({ s, period }: { s: Stats; period: Period }) {
             Revenue analytics
           </T>
           <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
-            <Legend color={c.lime} label="App bookings" />
-            <Legend color={c.orangeDot} label="Walk-ins" />
+            <Legend color={appInk} label="App bookings" />
+            <Legend color={c.lime} label="Walk-ins" />
           </View>
         </View>
         <T size={20} weight="bold">
@@ -191,8 +198,8 @@ function RevenueChart({ s, period }: { s: Stats; period: Period }) {
           return (
             <View key={x.key} style={{ flex: 1, alignItems: 'center', gap: 4, height: '100%', justifyContent: 'flex-end' }}>
               <View style={{ width: '100%', borderRadius: 4, overflow: 'hidden', backgroundColor: c.chip, height: Math.max(3, Math.round((x.revenue / max) * 106)) }}>
-                <View style={{ flex: app || 1, backgroundColor: app ? c.lime : c.chip }} />
-                {walk ? <View style={{ flex: walk, backgroundColor: c.orangeDot }} /> : null}
+                <View style={{ flex: app || 1, backgroundColor: app ? appInk : c.chip }} />
+                {walk ? <View style={{ flex: walk, backgroundColor: c.lime }} /> : null}
               </View>
               <T size={10} color={c.dim}>
                 {showLabel(i) ? label(x.key) : ' '}
@@ -218,7 +225,9 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 function Sources({ s }: { s: Stats }) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
+  // App bookings in dark ink, walk-ins (paid at the turf) in lime: the brand's two colours.
+  const appInk = dark ? '#f2f4f1' : c.hero;
   const total = s.current.appRevenue + s.current.walkinRevenue;
   const appPct = total ? Math.round((s.current.appRevenue / total) * 100) : 0;
   return (
@@ -230,12 +239,12 @@ function Sources({ s }: { s: Stats }) {
         <T weight="semibold">{takaShort(total)}</T>
       </View>
       <View style={{ flexDirection: 'row', height: 12, borderRadius: 999, overflow: 'hidden', backgroundColor: c.chip }}>
-        <View style={{ width: `${appPct}%`, backgroundColor: c.lime }} />
-        <View style={{ width: `${total ? 100 - appPct : 0}%`, backgroundColor: c.orangeDot }} />
+        <View style={{ width: `${appPct}%`, backgroundColor: appInk }} />
+        <View style={{ width: `${total ? 100 - appPct : 0}%`, backgroundColor: c.lime }} />
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Legend color={c.lime} label={`TurfSides app ${appPct}%`} />
-        <Legend color={c.orangeDot} label={`Walk-in & phone ${total ? 100 - appPct : 0}%`} />
+        <Legend color={appInk} label={`TurfSides app ${appPct}%`} />
+        <Legend color={c.lime} label={`Walk-in & phone ${total ? 100 - appPct : 0}%`} />
       </View>
     </Card>
   );

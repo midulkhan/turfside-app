@@ -19,83 +19,94 @@ const TABS = [
 /** Exactly what Expo Router passes a custom tab bar (state, emitter, navigateToTab, …). */
 type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-/** The design's tab bar: four tabs and a raised lime Scan button in the middle. */
+/**
+ * The tab bar: a floating dark capsule with the four tabs (the current one shows a lime pill with
+ * its name) and Scan as its own round lime button beside it.
+ */
 function TabBar({ state, emitter, navigateToTab }: BarProps) {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const unreadBookings = (useInbox().data?.items ?? []).filter((n) => n.unread && n.kind === 'booking').length;
+  const press = (key: string, focused: boolean) => {
+    const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
+    if (!focused && !e.defaultPrevented) navigateToTab(key);
+  };
+  const scanRoute = state.routes.find((r) => r.name === 'scan');
+  const scanFocused = !!scanRoute && state.routes[state.index]?.key === scanRoute.key;
+  const shadow = { shadowColor: '#000000', shadowOpacity: dark ? 0.4 : 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 };
 
   return (
     <View
       accessibilityRole="tablist"
-      style={{
-        flexDirection: 'row',
-        justifyContent: 'space-around',
-        alignItems: 'flex-start',
-        paddingTop: 8,
-        paddingBottom: Math.max(insets.bottom, 10),
-        backgroundColor: c.card,
-        borderTopWidth: 1,
-        borderTopColor: c.line,
-      }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: Math.max(insets.bottom - 6, 12), backgroundColor: c.bg }}
     >
-      {state.routes.map((route, i) => {
-        const tab = TABS.find((t) => t.name === route.name);
-        if (!tab) return null;
-        const focused = state.index === i;
-        const onPress = () => {
-          const e = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-          if (!focused && !e.defaultPrevented) navigateToTab(route.key);
-        };
-        if (tab.name === 'scan') {
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 60, borderRadius: 30, paddingHorizontal: 6, backgroundColor: dark ? '#1f272a' : c.hero, ...shadow }}>
+        {state.routes.map((route, i) => {
+          const tab = TABS.find((t) => t.name === route.name);
+          if (!tab || tab.name === 'scan') return null;
+          const focused = state.index === i;
+          const badge = tab.name === 'bookings' && unreadBookings > 0;
           return (
-            <Pressable key={route.key} accessibilityRole="tab" accessibilityLabel="Scan ticket" accessibilityState={{ selected: focused }} onPress={onPress} style={{ width: 64, alignItems: 'center', marginTop: -24 }}>
-              <View
-                style={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: 20,
-                  backgroundColor: c.lime,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  shadowColor: '#12171a',
-                  shadowOpacity: 0.18,
-                  shadowRadius: 12,
-                  shadowOffset: { width: 0, height: 6 },
-                  elevation: 6,
-                }}
-              >
-                <tab.Icon size={26} color={c.onLime} strokeWidth={2.2} />
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={badge ? `${tab.label}, ${unreadBookings} new` : tab.label}
+              onPress={() => press(route.key, focused)}
+              style={({ pressed }) => ({
+                height: 48,
+                minWidth: 48,
+                borderRadius: 24,
+                paddingHorizontal: focused ? 14 : 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                backgroundColor: focused ? c.lime : 'transparent',
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <View>
+                <tab.Icon size={21} color={focused ? c.onLime : '#aab3b7'} strokeWidth={focused ? 2.3 : 2} />
+                {badge ? (
+                  <View style={{ position: 'absolute', top: -5, right: -9, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: c.orangeDot, borderWidth: 2, borderColor: focused ? c.lime : c.hero, alignItems: 'center', justifyContent: 'center' }}>
+                    <T size={9} weight="bold" color="#ffffff">
+                      {unreadBookings > 9 ? '9+' : String(unreadBookings)}
+                    </T>
+                  </View>
+                ) : null}
               </View>
+              {focused ? (
+                <T size={13} weight="semibold" color={c.onLime} numberOfLines={1}>
+                  {tab.label}
+                </T>
+              ) : null}
             </Pressable>
           );
-        }
-        const color = focused ? c.text : c.dim;
-        return (
-          <Pressable
-            key={route.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={tab.name === 'bookings' && unreadBookings ? `Bookings, ${unreadBookings} new` : tab.label}
-            onPress={onPress}
-            style={{ width: 64, minHeight: 48, alignItems: 'center', gap: 3 }}
-          >
-            <View>
-              <tab.Icon size={22} color={color} strokeWidth={2} />
-              {tab.name === 'bookings' && unreadBookings > 0 ? (
-                <View style={{ position: 'absolute', top: -4, right: -10, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: c.orangeDot, alignItems: 'center', justifyContent: 'center' }}>
-                  <T size={10} weight="bold" color="#ffffff">
-                    {unreadBookings > 9 ? '9+' : String(unreadBookings)}
-                  </T>
-                </View>
-              ) : null}
-            </View>
-            <T size={11} weight={focused ? 'semibold' : 'medium'} color={color}>
-              {tab.label}
-            </T>
-          </Pressable>
-        );
-      })}
+        })}
+      </View>
+      {scanRoute ? (
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityLabel="Scan ticket"
+          accessibilityState={{ selected: scanFocused }}
+          onPress={() => press(scanRoute.key, scanFocused)}
+          style={({ pressed }) => ({
+            width: 60,
+            height: 60,
+            borderRadius: 30,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: c.lime,
+            borderWidth: scanFocused ? 3 : 0,
+            borderColor: c.hero,
+            opacity: pressed ? 0.85 : 1,
+            ...shadow,
+          })}
+        >
+          <ScanLine size={25} color={c.onLime} strokeWidth={2.3} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

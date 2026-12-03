@@ -1,5 +1,5 @@
 import * as Linking from 'expo-linking';
-import { Check, Eye, EyeOff, Globe, ChevronDown } from 'lucide-react-native';
+import { Check, Globe, ChevronDown } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import {
@@ -357,56 +357,6 @@ export function AuthInput({ trailing, invalid, readOnly, style, ...props }: Text
       {trailing}
     </View>
     </View>
-  );
-}
-
-export function PasswordInput({ placeholder = 'Enter password', invalid, ...props }: TextInputProps & { invalid?: boolean }) {
-  const k = useAuthColors();
-  const [show, setShow] = useState(false);
-  return (
-    <AuthInput
-      {...props}
-      placeholder={placeholder}
-      invalid={invalid}
-      secureTextEntry={!show}
-      autoCapitalize="none"
-      autoCorrect={false}
-      trailing={
-        <Pressable accessibilityRole="button" accessibilityLabel={show ? 'Hide password' : 'Show password'} hitSlop={10} onPress={() => setShow((s) => !s)}>
-          <Animated.View key={String(show)} entering={ZoomIn.duration(150)}>
-            {show ? <EyeOff size={17} color={k.mutedFg} /> : <Eye size={17} color={k.mutedFg} />}
-          </Animated.View>
-        </Pressable>
-      }
-    />
-  );
-}
-
-/** Four bars + "Too short / Weak / Fair / Good / Strong" (the website's rules). */
-export function StrengthMeter({ value }: { value: string }) {
-  const k = useAuthColors();
-  if (!value) return null;
-  let n = 0;
-  if (value.length >= 8) n++;
-  if (value.length >= 12) n++;
-  if (/[A-Z]/.test(value) && /[a-z]/.test(value)) n++;
-  if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) n++;
-  const label = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'][n]!;
-  const color = n <= 1 ? k.destructive : n === 2 ? k.warning : k.success;
-  return (
-    <Animated.View entering={FadeIn.duration(200)} style={{ marginTop: 10 }}>
-      <View style={{ flexDirection: 'row', gap: 4 }}>
-        {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: k.muted, overflow: 'hidden' }}>
-            <View style={{ width: i < n ? '100%' : '0%', height: '100%', borderRadius: 2, backgroundColor: color }} />
-          </View>
-        ))}
-      </View>
-      <T size={12} color={k.mutedFg} style={{ marginTop: 6 }}>
-        {label}
-        {value.length < 8 ? ' · use at least 8 characters' : ''}
-      </T>
-    </Animated.View>
   );
 }
 

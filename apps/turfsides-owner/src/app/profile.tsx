@@ -8,16 +8,16 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { qk, useDevices, useSettings, useTournaments } from '@/api/queries';
+import { qk, useDevices, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import { uploadPhoto } from '@/api/uploads';
 import { useVenue } from '@/api/venue';
 import { ago, initials } from '@/lib/format';
 import { Avatar, Badge, Button, Card, Field, Header, Sheet, T } from '@/ui/kit';
-import { Switch } from '@/ui/switch';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
-/** Profile & security, like the website's profile page: photo, details, mobile number, password, 2-step, devices, turfs. */
+/** Profile & security, like the website's profile page: photo, details, mobile number, signed-in devices, turfs. No password: sign-in is by emailed code. */
 export default function Profile() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
@@ -25,7 +25,6 @@ export default function Profile() {
   const { user, setUser } = useSession();
   const { venues } = useVenue();
   const tours = useTournaments();
-  const settings = useSettings();
   const devices = useDevices();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const ok = (text: string) => setNote({ ok: true, text });
@@ -51,7 +50,14 @@ export default function Profile() {
     Alert.alert('Profile photo', undefined, [
       { text: 'Choose a photo', onPress: () => void pickPhoto() },
       ...(user?.avatarUrl
-        ? [{ text: 'Remove photo', style: 'destructive' as const, onPress: () => void api.removeAvatar().then(setUser, fail) }]
+        ? [
+            {
+              text: 'Remove photo',
+              style: 'destructive' as const,
+              onPress: () =>
+                confirmDelete({ title: 'Remove your photo?', message: 'Your initials show instead.', action: 'Remove', onConfirm: () => void api.removeAvatar().then(setUser, fail) }),
+            },
+          ]
         : []),
       { text: 'Cancel', style: 'cancel' as const },
     ]);
@@ -60,53 +66,23 @@ export default function Profile() {
   const [name, setName] = useState(user?.name ?? '');
   const saveName = useMutation({ mutationFn: () => api.updateName(name.trim()), onSuccess: (u) => (setUser(u), ok('Details saved.')), onError: fail });
 
-  // ── Mobile number (SMS code) ──
+  // ── Mobile number (confirmed with a code emailed to the account) ──
   const [phoneSheet, setPhoneSheet] = useState(false);
   const [newPhone, setNewPhone] = useState('');
-  const [pw, setPw] = useState('');
   const [code, setCode] = useState('');
-  const [codeSent, setCodeSent] = useState<{ devCode?: string } | null>(null);
-  const phoneStart = useMutation({ mutationFn: () => api.phoneStart(newPhone.trim(), pw), onSuccess: (r) => setCodeSent(r), onError: fail });
+  const [codeSent, setCodeSent] = useState<api.CodeTicket | null>(null);
+  const closePhone = () => (setPhoneSheet(false), setCodeSent(null), setCode(''));
+  const phoneStart = useMutation({ mutationFn: api.confirmStart, onSuccess: (r) => setCodeSent(r), onError: fail });
   const phoneVerify = useMutation({
-    mutationFn: () => api.phoneVerify(newPhone.trim(), code.trim()),
+    mutationFn: () => api.changePhone(newPhone.trim(), codeSent!.ticket, code.trim()),
     onSuccess: (u) => {
       setUser(u);
-      setPhoneSheet(false);
-      setCodeSent(null);
-      setCode('');
-      setPw('');
+      closePhone();
       ok('Mobile number changed.');
     },
     onError: fail,
   });
 
-  // ── Security ──
-  const [askPw, setAskPw] = useState(false);
-  const [offPw, setOffPw] = useState('');
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [again, setAgain] = useState('');
-  const twoFactor = useMutation({
-    mutationFn: (b: { twoFactor: boolean; password?: string }) => api.putSettings(b),
-    onSuccess: (s) => {
-      qc.setQueryData(qk.settings, s);
-      setAskPw(false);
-      setOffPw('');
-      ok(s.twoFactor ? '2-step sign-in is on. We’ll email you a code when you sign in.' : '2-step sign-in is off.');
-    },
-    onError: fail,
-  });
-  const changePw = useMutation({
-    mutationFn: () => api.changePassword(current, next),
-    onSuccess: (r) => {
-      setCurrent('');
-      setNext('');
-      setAgain('');
-      void qc.invalidateQueries({ queryKey: qk.devices });
-      ok(`Password changed.${r.signedOut ? ` ${r.signedOut} other device${r.signedOut === 1 ? '' : 's'} signed out.` : ''}`);
-    },
-    onError: fail,
-  });
   const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }) });
   const signOutOthers = useMutation({
     mutationFn: api.signOutOthers,
@@ -120,7 +96,6 @@ export default function Profile() {
   const rated = venues.filter((v) => v.reviewCount > 0);
   const reviewCount = rated.reduce((n, v) => n + v.reviewCount, 0);
   const rating = reviewCount ? rated.reduce((n, v) => n + v.rating * v.reviewCount, 0) / reviewCount : null;
-  const pwProblem = next && next.length < 8 ? 'At least 8 characters.' : again && again !== next ? 'The two passwords don’t match.' : null;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -185,38 +160,6 @@ export default function Profile() {
           <Button label="Save details" loading={saveName.isPending} disabled={name.trim().length < 2 || name.trim() === user?.name} onPress={() => saveName.mutate()} />
         </Card>
 
-        <Card style={{ gap: 12 }}>
-          <View>
-            <T weight="semibold">Security</T>
-            <T size={12} color={c.dim}>
-              Protect the account that runs your turfs and payouts.
-            </T>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <T weight="semibold">2-step sign-in</T>
-              <T size={12} color={c.dim}>
-                {settings.data?.hasEmail === false ? 'Add an email to turn this on.' : 'A code is emailed to you each time you sign in.'}
-              </T>
-            </View>
-            <Switch
-              accessibilityLabel="2-step sign-in"
-              value={!!settings.data?.twoFactor}
-              disabled={!settings.data || twoFactor.isPending || settings.data.hasEmail === false}
-              onValueChange={(on) => (on ? twoFactor.mutate({ twoFactor: true }) : setAskPw(true))}
-            />
-          </View>
-          <View style={{ height: 1, backgroundColor: c.line }} />
-          <T weight="semibold">Change password</T>
-          <Field label="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" textContentType="password" />
-          <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" textContentType="newPassword" hint="At least 8 characters." />
-          <Field label="Repeat new password" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password" error={pwProblem} />
-          <T size={12} color={c.dim}>
-            Changing it signs out your other devices.
-          </T>
-          <Button label="Update password" loading={changePw.isPending} disabled={!current || next.length < 8 || next !== again} onPress={() => changePw.mutate()} />
-        </Card>
-
         <Card style={{ gap: 10 }}>
           <View>
             <T weight="semibold">Signed-in devices</T>
@@ -235,7 +178,7 @@ export default function Profile() {
               {d.current ? (
                 <Badge label="This phone" tone="lime" />
               ) : (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Sign out ${d.device}`} onPress={() => signOutOne.mutate(d.id)} style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Sign out ${d.device}`} onPress={() => confirmDelete({ title: `Sign out ${d.device}?`, message: 'It will need a code from your email to sign in again.', action: 'Sign out', onConfirm: () => signOutOne.mutate(d.id) })} style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' }}>
                   <T size={13} weight="semibold" color={c.danger}>
                     Sign out
                   </T>
@@ -244,7 +187,10 @@ export default function Profile() {
             </View>
           ))}
           {(devices.data ?? []).some((d) => !d.current) ? (
-            <Button small kind="outline" label="Sign out every other device" loading={signOutOthers.isPending} onPress={() => signOutOthers.mutate()} />
+            <Button small kind="outline" label="Sign out every other device" loading={signOutOthers.isPending} onPress={() =>
+                confirmDelete({ title: 'Sign out every other device?', message: 'Only this phone stays signed in.', action: 'Sign out', onConfirm: () => signOutOthers.mutate() })
+              }
+            />
           ) : null}
         </Card>
 
@@ -275,23 +221,16 @@ export default function Profile() {
         </Card>
       </ScrollView>
 
-      <Sheet visible={askPw} onClose={() => setAskPw(false)} title="Turn off 2-step sign-in?">
-        <T color={c.dim}>Enter your password to turn it off.</T>
-        <Field label="Password" value={offPw} onChangeText={setOffPw} secureTextEntry autoFocus autoComplete="current-password" />
-        <Button kind="danger" label="Turn off" loading={twoFactor.isPending} disabled={!offPw} onPress={() => twoFactor.mutate({ twoFactor: false, password: offPw })} />
-      </Sheet>
-
-      <Sheet visible={phoneSheet} onClose={() => (setPhoneSheet(false), setCodeSent(null))} title="Change mobile number">
+      <Sheet visible={phoneSheet} onClose={closePhone} title="Change mobile number">
         {!codeSent ? (
           <>
-            <T color={c.dim}>We’ll text a 6-digit code to the new number.</T>
+            <T color={c.dim}>To confirm it’s you, we’ll email a 6-digit code to your account email.</T>
             <Field label="New mobile number" value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" placeholder="017XXXXXXXX" autoFocus />
-            <Field label="Your password" value={pw} onChangeText={setPw} secureTextEntry autoComplete="current-password" />
-            <Button label="Send code" loading={phoneStart.isPending} disabled={newPhone.replace(/\D/g, '').length < 10 || !pw} onPress={() => phoneStart.mutate()} />
+            <Button label="Send code" loading={phoneStart.isPending} disabled={newPhone.replace(/\D/g, '').length < 10} onPress={() => phoneStart.mutate()} />
           </>
         ) : (
           <>
-            <T color={c.dim}>Enter the 6-digit code we sent to {newPhone}.</T>
+            <T color={c.dim}>Enter the 6-digit code we sent to {codeSent.email}.</T>
             {codeSent.devCode ? <T color={c.dim}>Test code: {codeSent.devCode}</T> : null}
             <Field label="Code" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus />
             <Button label="Change number" loading={phoneVerify.isPending} disabled={code.length !== 6} onPress={() => phoneVerify.mutate()} />

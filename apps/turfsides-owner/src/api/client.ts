@@ -13,7 +13,6 @@ import type {
   Earnings,
   EarningsRange,
   Inbox,
-  LoginResult,
   OwnerSettings,
   Paged,
   PassVerify,
@@ -34,21 +33,17 @@ type S = AbortSignal | undefined;
 const enc = encodeURIComponent;
 
 // ── Auth (public) ─────────────────────────────────────────────────────────
-export const login = (identifier: string, password: string) =>
-  request<LoginResult>('POST', '/v1/owner/auth/login', { body: { identifier, password }, auth: false });
-export const loginVerify = (challenge: string, code: string) =>
-  request<Session>('POST', '/v1/owner/auth/login/verify', { body: { challenge, code }, auth: false });
-export const loginResend = (challenge: string) => request<LoginResult>('POST', '/v1/owner/auth/login/resend', { body: { challenge }, auth: false });
-export const resetStart = (email: string) =>
-  request<{ sent?: boolean; devCode?: string }>('POST', '/v1/owner/auth/password/reset/start', { body: { email }, auth: false });
-/** Confirms the emailed code without using it up, so the new-password step only shows after a right code. */
-export const resetCheck = (email: string, code: string) =>
-  request<{ ok: boolean }>('POST', '/v1/owner/auth/password/reset/check', { body: { email, code }, auth: false });
-export const resetVerify = (email: string, code: string, newPassword: string) =>
-  request<Session>('POST', '/v1/owner/auth/password/reset/verify', { body: { email, code, newPassword }, auth: false });
-export const signupStart = (body: { name: string; email: string; phone: string; password: string }) =>
-  request<{ devCode?: string }>('POST', '/v1/owner/auth/signup/start', { body, auth: false });
-export const signupVerify = (phone: string, code: string) => request<Session>('POST', '/v1/owner/auth/signup/verify', { body: { phone, code }, auth: false });
+/**
+ * Owners sign in and sign up with an emailed 6-digit code, no password. Same ticket flow as the
+ * player app (/v1/auth/*): start gets a ticket, verify sends {ticket, code}, resend re-sends it.
+ */
+export type CodeTicket = { ticket: string; sent: boolean; email: string; expiresIn: number; resendIn: number; devCode?: string };
+export const emailStart = (email: string) => request<CodeTicket>('POST', '/v1/owner/auth/email/start', { body: { email }, auth: false });
+export const emailVerify = (ticket: string, code: string) => request<Session>('POST', '/v1/owner/auth/email/verify', { body: { ticket, code }, auth: false });
+export const signupStart = (body: { name: string; email: string; phone: string }) =>
+  request<CodeTicket>('POST', '/v1/owner/auth/signup/start', { body, auth: false });
+export const signupVerify = (ticket: string, code: string) => request<Session>('POST', '/v1/owner/auth/signup/verify', { body: { ticket, code }, auth: false });
+export const codeResend = (ticket: string) => request<CodeTicket>('POST', '/v1/owner/auth/code/resend', { body: { ticket }, auth: false });
 export const logout = () => request<{ ok: boolean }>('POST', '/v1/owner/auth/logout', { body: {} });
 
 // ── Me ────────────────────────────────────────────────────────────────────
@@ -56,12 +51,11 @@ export const me = (signal?: S) => request<User>('GET', '/v1/owner/me', { signal 
 export const updateName = (name: string) => request<User>('PATCH', '/v1/owner/me', { body: { name } });
 export const setAvatar = (key: string) => request<User>('PUT', '/v1/owner/me/avatar', { body: { key } });
 export const removeAvatar = () => request<User>('DELETE', '/v1/owner/me/avatar');
-export const phoneStart = (phone: string, password: string) => request<{ devCode?: string }>('POST', '/v1/owner/me/phone/start', { body: { phone, password } });
-export const phoneVerify = (phone: string, code: string) => request<User>('POST', '/v1/owner/me/phone/verify', { body: { phone, code } });
+/** Emails a code to the account's own email, to confirm a change such as a new mobile number. */
+export const confirmStart = () => request<CodeTicket>('POST', '/v1/owner/me/confirm/start', { body: {} });
+export const confirmResend = (ticket: string) => request<CodeTicket>('POST', '/v1/owner/me/confirm/resend', { body: { ticket } });
+export const changePhone = (phone: string, ticket: string, code: string) => request<User>('POST', '/v1/owner/me/phone', { body: { phone, ticket, code } });
 export const getSettings = (signal?: S) => request<OwnerSettings>('GET', '/v1/owner/me/settings', { signal });
-export const putSettings = (body: { twoFactor?: boolean; password?: string }) => request<OwnerSettings>('PUT', '/v1/owner/me/settings', { body });
-export const changePassword = (current: string, next: string) =>
-  request<{ ok: boolean; signedOut: number }>('POST', '/v1/owner/me/password', { body: { current, next } });
 export const getDevices = (signal?: S) => request<DeviceSession[]>('GET', '/v1/owner/me/sessions', { signal });
 export const signOutDevice = (id: string) => request<{ ok: boolean }>('DELETE', `/v1/owner/me/sessions/${enc(id)}`);
 export const signOutOthers = () => request<{ signedOut: number }>('POST', '/v1/owner/me/sessions/revoke-others', { body: {} });
@@ -70,6 +64,8 @@ export const getConfig = (signal?: S) => request<AppConfig>('GET', '/v1/config',
 
 // ── Turfs ─────────────────────────────────────────────────────────────────
 export const venues = (signal?: S) => request<Venue[]>('GET', '/v1/owner/venues', { signal });
+/** Turfs the owner deleted: kept with every record, read-only (newer servers). */
+export const archivedVenues = (signal?: S) => request<Venue[]>('GET', '/v1/owner/venues/archived', { signal });
 export const venue = (id: string, signal?: S) => request<Venue>('GET', `/v1/owner/venues/${enc(id)}`, { signal });
 export const saveVenue = (id: string, body: VenueInput) => request<Venue>('PUT', `/v1/owner/venues/${enc(id)}`, { body });
 export const createFullVenue = (body: VenueInput) => request<Venue>('POST', '/v1/owner/venues', { body });

@@ -1,15 +1,15 @@
 import { router, type Href } from 'expo-router';
-import { Clock, Plus, Tag, Timer } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { Archive, ChevronRight, Clock, Plus, Tag, Timer } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
 import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useVenues } from '@/api/queries';
+import { useArchivedVenues, useVenues } from '@/api/queries';
 import type { Venue } from '@/api/types';
-import { taka } from '@/lib/format';
+import { dhakaDateTime, taka } from '@/lib/format';
 import { fromPrice, hoursLabel, sessionsLabel } from '@/lib/pricing';
 import { PitchIcon } from '@/ui/auth';
-import { Button, Card, Empty, ErrorNote, Header, Loading, T } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Header, Loading, Sheet, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { StatusBadge } from '@/ui/turf/top';
 
@@ -42,6 +42,7 @@ export default function Turfs() {
         ) : (
           list.map((v) => <TurfCard key={v.id} v={v} />)
         )}
+        <Archived />
       </ScrollView>
     </View>
   );
@@ -91,6 +92,87 @@ function InfoChip({ icon, label }: { icon: ReactNode; label: string }) {
       <T size={12} weight="medium" color={c.dim}>
         {label}
       </T>
+    </View>
+  );
+}
+
+/**
+ * Turfs the owner deleted. They're archived, not erased: every booking and record is kept. Owners
+ * can only look; restoring or removing one for good is done by TurfSides (admin).
+ */
+function Archived() {
+  const { c } = useTheme();
+  const q = useArchivedVenues();
+  const [shown, setShown] = useState<Venue | null>(null);
+  const list = q.data ?? [];
+  if (!list.length) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Archive size={17} color={c.dim} />
+        <T size={16} weight="semibold" style={{ flex: 1 }}>
+          Archived
+        </T>
+        <T size={13} color={c.dim}>
+          {list.length} turf{list.length === 1 ? '' : 's'}
+        </T>
+      </View>
+      <T size={12.5} color={c.dim}>
+        Deleted turfs stay here with all their bookings and history. Players can’t see them.
+      </T>
+      <Card style={{ padding: 0, borderRadius: 20, overflow: 'hidden' }}>
+        {list.map((v, i) => (
+          <Pressable
+            key={v.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${v.name}, archived`}
+            onPress={() => setShown(v)}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.line, backgroundColor: pressed ? c.muted : 'transparent' })}
+          >
+            <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+              <Archive size={18} color={c.dim} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T weight="semibold" color={c.dim} numberOfLines={1}>
+                {v.name}
+              </T>
+              <T size={12} color={c.subtle} numberOfLines={1}>
+                {[v.ref, v.archivedAt ? `Archived ${dhakaDateTime(v.archivedAt)}` : 'Archived'].filter(Boolean).join(' · ')}
+              </T>
+            </View>
+            <ChevronRight size={18} color={c.subtle} />
+          </Pressable>
+        ))}
+      </Card>
+
+      <Sheet visible={!!shown} onClose={() => setShown(null)} title={shown?.name ?? ''}>
+        {shown ? (
+          <View style={{ gap: 12 }}>
+            <Card style={{ padding: 0, borderRadius: 18, overflow: 'hidden' }}>
+              {[
+                ['Turf ID', shown.ref ?? '–'],
+                ['Area', [shown.area, shown.city].filter(Boolean).join(', ')],
+                ['Hours', hoursLabel(shown.schedule.opens, shown.schedule.closes)],
+                ['Sessions', sessionsLabel(shown)],
+                ['Price', `from ${taka(fromPrice(shown))}/slot`],
+                ['Archived', shown.archivedAt ? dhakaDateTime(shown.archivedAt) : '–'],
+              ].map(([k, val], i) => (
+                <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14, paddingVertical: 11, borderTopWidth: i ? 1 : 0, borderTopColor: c.line }}>
+                  <T size={13} color={c.dim}>
+                    {k}
+                  </T>
+                  <T size={13} weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }} align="right">
+                    {val}
+                  </T>
+                </View>
+              ))}
+            </Card>
+            <T size={12.5} color={c.dim}>
+              Kept with all its bookings, payments and history. To bring it back or remove it for good, contact TurfSides support.
+            </T>
+          </View>
+        ) : null}
+      </Sheet>
     </View>
   );
 }

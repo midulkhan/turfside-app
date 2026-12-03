@@ -84,8 +84,20 @@ d('owner turfs', () => {
     const fresh = (await call('GET', `/v1/venues/${banani.id}/slots?day=${tomorrow()}`)).json.slots;
     expect(fresh.some((x: Json) => x.price === 220_000)).toBe(true);
     expect((await call('GET', `/v1/venues/${banani.id}/slots?day=${tomorrow()}`)).json.turfVersion).toBe(after.version);
-    expect((await call('DELETE', `/v1/owner/venues/${made[3].id}`, undefined, o.accessToken)).status).toBe(200);
-    expect((await call('GET', `/v1/venues/${made[3].id}`)).status).toBe(404);
+    // A turf that has been live can't be deleted, even unpublished; a never-published draft can.
+    expect((await call('DELETE', `/v1/owner/venues/${made[3].id}`, undefined, o.accessToken)).status).toBe(409);
+    const unpublished = await call('PUT', `/v1/owner/venues/${made[3].id}`, { ...demo[3], status: 'draft' }, o.accessToken);
+    expect(unpublished.json).toMatchObject({ status: 'draft', everPublished: true });
+    expect((await call('DELETE', `/v1/owner/venues/${made[3].id}`, undefined, o.accessToken)).status).toBe(409);
+    const draft = await call('POST', '/v1/owner/venues', { ...demo[3], name: 'Never Live Draft', status: 'draft' }, o.accessToken);
+    expect(draft.json).toMatchObject({ status: 'draft', everPublished: false });
+    expect((await call('DELETE', `/v1/owner/venues/${draft.json.id}`, undefined, o.accessToken)).status).toBe(200);
+    expect((await call('GET', `/v1/venues/${draft.json.id}`)).status).toBe(404);
+    // Deleted = archived: kept, listed under the owner's archive, gone from their turfs.
+    const archived = (await call('GET', '/v1/owner/venues/archived', undefined, o.accessToken)).json;
+    expect(archived.map((x: Json) => x.id)).toContain(draft.json.id);
+    expect(archived[0].archivedAt).toBeTruthy();
+    expect((await call('GET', '/v1/owner/venues', undefined, o.accessToken)).json.map((x: Json) => x.id)).not.toContain(draft.json.id);
   });
 
   it('keeps owners in their own lane', async () => {

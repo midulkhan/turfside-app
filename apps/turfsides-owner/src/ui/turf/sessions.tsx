@@ -5,9 +5,10 @@ import { clock } from '@/lib/format';
 import { isTime, lengthLabel, priceProblem, setFromFixed, setProblems, toMin, uid, typingProblem, type LengthPreset, type SetDraft, type SlotDraft } from '@/lib/pricing';
 import { Button, Segments, T } from '@/ui/kit';
 import { Switch } from '@/ui/switch';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
-import { AddButton, DayChips, Group, Input, Problems, RemoveButton, SectionCard, TakaInput, TimeInput, type EditorProps } from './bits';
+import { AddButton, DayChips, Group, Input, Problems, RangeHeadings, RangePriceRow, SectionCard, TimeInput, type EditorProps } from './bits';
 
 const LENGTHS: { key: LengthPreset; label: string }[] = [
   { key: '60', label: '1 hour' },
@@ -113,7 +114,13 @@ export function Sessions(props: EditorProps) {
                     sets: [...x.sets, { ...s, id: uid('set'), name: `${s.name} copy`.slice(0, 40), live: false, slots: s.slots.map((y) => ({ ...y, id: uid('s') })) }],
                   }))
                 }
-                remove={() => up((x) => ({ sets: x.sets.filter((y) => y.id !== s.id) }))}
+                remove={() =>
+                  confirmDelete({
+                    title: `Delete ${s.name.trim() ? `“${s.name.trim()}”` : 'this set'}?`,
+                    message: `Its ${s.slots.length} session${s.slots.length === 1 ? '' : 's'} and prices go too. Nothing changes for players until you save.`,
+                    onConfirm: () => up((x) => ({ sets: x.sets.filter((y) => y.id !== s.id) })),
+                  })
+                }
                 canDuplicate={d.sets.length < 8}
               />
             ))}
@@ -197,27 +204,29 @@ function SetCard({
       </View>
 
       <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <T size={12} weight="medium" color={c.dim} style={{ width: 72 }}>
-            Start
-          </T>
-          <T size={12} weight="medium" color={c.dim} style={{ width: 72 }}>
-            End
-          </T>
-          <T size={12} weight="medium" color={c.dim} style={{ flex: 1 }}>
-            Price per slot
-          </T>
-        </View>
+        <RangeHeadings start="Start" end="End" price="Price per slot" />
         {s.slots.map((x) => {
           const pp = typingProblem(x.price) ?? (tried ? priceProblem(x.price, false) : null);
           return (
             <View key={x.id} style={{ gap: 4 }}>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <TimeInput label="Session start" value={x.start} onChange={(start) => setSlot(x.id, { start })} error={badTime(x.start, tried)} style={{ width: 72, minWidth: 72, paddingHorizontal: 4 }} />
-                <TimeInput label="Session end" value={x.end} onChange={(end) => setSlot(x.id, { end })} error={badTime(x.end, tried)} style={{ width: 72, minWidth: 72, paddingHorizontal: 4 }} />
-                <TakaInput label="Session price" value={x.price} onChange={(price) => setSlot(x.id, { price })} placeholder="Standard" error={!!pp} style={{ flex: 1 }} />
-                <RemoveButton label="Remove session" onPress={() => change((y) => ({ slots: y.slots.filter((z) => z.id !== x.id) }))} />
-              </View>
+              <RangePriceRow
+                start={x.start}
+                end={x.end}
+                price={x.price}
+                onChange={(p) => setSlot(x.id, p)}
+                timeError={badTime(x.start, tried) || badTime(x.end, tried)}
+                priceError={!!pp}
+                pricePlaceholder="Standard"
+                labels={{ start: 'Session start', end: 'Session end', price: 'Session price', remove: 'Remove session' }}
+                onRemove={() =>
+                  confirmDelete({
+                    title: 'Remove this session?',
+                    message: `${isTime(x.start) && isTime(x.end) ? `${clock(toMin(x.start))} – ${clock(toMin(x.end))}` : 'This session'} comes off ${s.name.trim() ? `“${s.name.trim()}”` : 'this set'}. Nothing changes for players until you save.`,
+                    action: 'Remove',
+                    onConfirm: () => change((y) => ({ slots: y.slots.filter((z) => z.id !== x.id) })),
+                  })
+                }
+              />
               {pp ? (
                 <T size={12} color={c.danger}>
                   {pp}
@@ -239,3 +248,4 @@ function SetCard({
     </View>
   );
 }
+

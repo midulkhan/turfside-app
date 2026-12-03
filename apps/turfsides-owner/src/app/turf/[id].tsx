@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useRemoveVenue, useSaveVenue, useVenueDetail } from '@/api/queries';
+import { useSaveVenue, useVenueDetail } from '@/api/queries';
 import { ApiError, type Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import {
@@ -21,7 +21,7 @@ import {
   type FieldKey,
   type Section,
 } from '@/lib/pricing';
-import { Button, Card, ErrorNote, Field, Header, Loading, Sheet, T, goBack } from '@/ui/kit';
+import { Button, Card, ErrorNote, Header, Loading, T, goBack } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { Basics } from '@/ui/turf/basics';
 import type { EditorProps } from '@/ui/turf/bits';
@@ -30,6 +30,7 @@ import { Photos } from '@/ui/turf/photos';
 import { Prices } from '@/ui/turf/prices';
 import { Sessions } from '@/ui/turf/sessions';
 import { AcceptingBookings, StatusBadge, TurfLink } from '@/ui/turf/top';
+import { TurfWizard } from '@/ui/turf/wizard';
 
 /** API messages that come without a field → the field they're about. */
 function fieldFromMessage(msg: string): FieldKey | null {
@@ -56,16 +57,17 @@ export default function TurfEditor() {
       </View>
     );
   }
-  return <Editor key={id} id={id} venue={isNew ? undefined : q.data} />;
+  // New turfs and drafts: step by step, saving as you go. Published turfs: the full editor.
+  if (isNew || q.data?.status === 'draft') return <TurfWizard key={id} venue={isNew ? undefined : q.data} />;
+  return <Editor key={id} id={id} venue={q.data} />;
 }
 
 function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
   const isNew = !venue;
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const { select, selected } = useVenue();
+  const { select } = useVenue();
   const save = useSaveVenue();
-  const removeVenue = useRemoveVenue();
 
   const [draft, setDraft] = useState<Draft>(() => (venue ? draftFromVenue(venue) : emptyDraft()));
   const [base, setBase] = useState(() => snapshot(draft));
@@ -73,8 +75,6 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
   const [apiErr, setApiErr] = useState<{ field: FieldKey; msg: string } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [confirmName, setConfirmName] = useState('');
   const [leaving, setLeaving] = useState(false);
 
   const up = useCallback((fn: (d: Draft) => Partial<Draft>) => setDraft((d) => ({ ...d, ...fn(d) })), []);
@@ -156,22 +156,8 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
     );
   };
 
-  const doRemove = () =>
-    removeVenue.mutate(id, {
-      onSuccess: () => {
-        setRemoving(false);
-        if (selected === id) select('all');
-        setLeaving(true);
-        disablePrevention();
-        if (router.canGoBack()) router.back();
-        else router.replace('/turfs' as Href);
-      },
-      onError: (e) => Alert.alert('Couldn’t remove it', e.message),
-    });
-
   const props: EditorProps = { d: draft, up, err, at, section };
   const title = draft.name.trim() || venue?.name || 'New turf';
-  const nameMatches = !!venue && confirmName.trim() === venue.name.trim();
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -185,7 +171,7 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
         <Prices {...props} />
         <Facilities {...props} />
         <Policy {...props} />
-        <Listing {...props} isNew={isNew} onRemove={() => (setConfirmName(''), setRemoving(true))} />
+        <Listing {...props} />
       </ScrollView>
 
       {/* Sticky save bar, above the safe area. */}
@@ -208,11 +194,6 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
         </View>
       </View>
 
-      <Sheet visible={removing} onClose={() => setRemoving(false)} title="Remove this turf?">
-        <T color={c.dim}>Hides it from players for good. Bookings and history are kept. Type the turf’s name to confirm.</T>
-        <Field label={`Type “${venue?.name ?? ''}”`} value={confirmName} onChangeText={setConfirmName} autoCapitalize="none" autoCorrect={false} placeholder={venue?.name} />
-        <Button kind="danger" label="Remove this turf" disabled={!nameMatches} loading={removeVenue.isPending} onPress={doRemove} />
-      </Sheet>
     </KeyboardAvoidingView>
   );
 }

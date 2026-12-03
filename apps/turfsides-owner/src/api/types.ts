@@ -72,6 +72,10 @@ export type Venue = Omit<VenueInput, 'status' | 'sessionSets' | 'slots' | 'price
   id: string;
   locationSource?: 'link' | null;
   status: 'draft' | 'pending' | 'published' | 'suspended';
+  /** Has ever been live or taken a booking (newer servers): can be unpublished, never deleted. */
+  everPublished?: boolean;
+  /** When the owner deleted it (it's archived, with every record kept). */
+  archivedAt?: string | null;
   rating: number;
   reviewCount: number;
   cancellationPolicy: string;

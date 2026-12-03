@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { AMENITIES, MAX_POLICY, MAX_RULES } from '@/lib/pricing';
 import { Button, Field, T } from '@/ui/kit';
 import { Switch } from '@/ui/switch';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
 import { AddButton, Chip, Group, Input, RemoveButton, SectionCard, type EditorProps } from './bits';
@@ -68,7 +69,15 @@ export function Facilities({ d, up, err, at, section }: EditorProps) {
               error={!!err('rules') && r.trim().length < 2}
               style={{ flex: 1 }}
             />
-            <RemoveButton label="Remove rule" onPress={() => up((x) => ({ rules: x.rules.filter((_, j) => j !== i) }))} />
+            <RemoveButton
+              label="Remove rule"
+              onPress={() => {
+                const drop = () => up((x) => ({ rules: x.rules.filter((_, j) => j !== i) }));
+                // An empty rule goes without asking; one with words in it asks first.
+                if (!r.trim()) return drop();
+                confirmDelete({ title: 'Remove this rule?', message: `“${r.trim()}”`, action: 'Remove', onConfirm: drop });
+              }}
+            />
           </View>
         ))}
         {d.rules.length < MAX_RULES ? <AddButton label="Add rule" onPress={() => up((x) => ({ rules: [...x.rules, ''] }))} /> : null}
@@ -133,8 +142,11 @@ export function Policy({ d, up, err, at, section }: EditorProps) {
   );
 }
 
-/** 7. Listing: published switch and "Remove this turf". */
-export function Listing({ d, up, section, isNew, onRemove }: EditorProps & { isNew: boolean; onRemove: () => void }) {
+/**
+ * 7. Listing: the Published switch. A published turf can be unpublished (back to a draft) or have
+ * its bookings paused, but never deleted: only drafts can be deleted (in the step-by-step form).
+ */
+export function Listing({ d, up, section }: EditorProps) {
   const { c } = useTheme();
   return (
     <SectionCard title="Listing" onLayout={section('listing')}>
@@ -142,20 +154,14 @@ export function Listing({ d, up, section, isNew, onRemove }: EditorProps & { isN
         <View style={{ flex: 1 }}>
           <T weight="semibold">Published</T>
           <T size={12} color={c.dim}>
-            {d.published ? 'Players can find and book this turf in the app.' : 'Draft: hidden from players until you publish.'}
+            {d.published ? 'Players can find and book this turf in the app.' : 'Unpublished: hidden from players. Save to apply.'}
           </T>
         </View>
         <Switch accessibilityLabel="Published" value={d.published} onValueChange={(published) => up(() => ({ published }))} />
       </View>
-      {!isNew ? (
-        <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 14 }}>
-          <T weight="semibold">Remove this turf</T>
-          <T size={12} color={c.dim}>
-            Hides it from players for good. Bookings and history are kept.
-          </T>
-          <Button kind="danger" label="Remove this turf" onPress={onRemove} style={{ alignSelf: 'flex-start' }} small />
-        </View>
-      ) : null}
+      <T size={12} color={c.dim} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: 12 }}>
+        To stop bookings for a while, turn off “Accepting bookings” at the top. Published turfs can’t be deleted; bookings and history stay with the turf.
+      </T>
     </SectionCard>
   );
 }

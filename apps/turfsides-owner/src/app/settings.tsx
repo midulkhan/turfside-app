@@ -40,7 +40,7 @@ export default function Settings() {
           <View>
             <T weight="semibold">Account & security</T>
             <T size={12} color={c.dim}>
-              Your name, photo, password, 2-step sign-in and signed-in devices.
+              Your name, photo, mobile number and signed-in devices.
             </T>
           </View>
           <Button small kind="outline" label="Open profile" onPress={() => router.push('/profile')} style={{ alignSelf: 'flex-start' }} />

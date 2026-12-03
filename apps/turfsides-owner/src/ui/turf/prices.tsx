@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { taka, timeRange } from '@/lib/format';
-import { WEEKDAYS, DAY_SHORT, bandProblems, preview, priceProblem, rulesOf, typingProblem, uid, weekdayProblems, isTime, type PriceTag } from '@/lib/pricing';
+import { WEEKDAYS, DAY_SHORT, bandProblems, preview, priceProblem, rulesOf, typingProblem, uid, weekdayProblems, isTime, toMin, type PriceTag } from '@/lib/pricing';
 import { T } from '@/ui/kit';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
-import { AddButton, Chip, DayChips, Group, Problems, RemoveButton, SectionCard, TakaInput, TimeInput, type EditorProps } from './bits';
+import { AddButton, Chip, DayChips, Group, Problems, RangeHeadings, RangePriceRow, RemoveButton, SectionCard, TakaInput, type EditorProps } from './bits';
 
 const TAG: Record<PriceTag, string> = { std: 'std', time: 'time', day: 'day', set: 'set' };
 
@@ -33,13 +34,24 @@ export function Prices({ d, up, err, at, section }: EditorProps) {
           const pp = typingProblem(b.price) ?? (tried ? priceProblem(b.price) : null);
           return (
             <View key={b.id} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 14, padding: 10, gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <TimeInput label="From" value={b.from} onChange={(from) => set({ from })} error={!isTime(b.from) && (tried || b.from.length >= 5)} style={{ width: 72, minWidth: 72, paddingHorizontal: 4 }} />
-                <T color={c.dim}>to</T>
-                <TimeInput label="To" value={b.to} onChange={(to) => set({ to })} error={!isTime(b.to) && (tried || b.to.length >= 5)} style={{ width: 72, minWidth: 72, paddingHorizontal: 4 }} />
-                <TakaInput label="Time price" value={b.price} onChange={(price) => set({ price })} error={!!pp} style={{ flex: 1 }} />
-                <RemoveButton label="Remove time price" onPress={() => up((x) => ({ bands: x.bands.filter((y) => y.id !== b.id) }))} />
-              </View>
+              <RangeHeadings start="From" end="To" price="Price per slot" />
+              <RangePriceRow
+                start={b.from}
+                end={b.to}
+                price={b.price}
+                onChange={(p) => set({ ...(p.start !== undefined ? { from: p.start } : {}), ...(p.end !== undefined ? { to: p.end } : {}), ...(p.price !== undefined ? { price: p.price } : {}) })}
+                timeError={(!isTime(b.from) && (tried || b.from.length >= 5)) || (!isTime(b.to) && (tried || b.to.length >= 5))}
+                priceError={!!pp}
+                labels={{ start: 'From', end: 'To', price: 'Time price', remove: 'Remove time price' }}
+                onRemove={() =>
+                  confirmDelete({
+                    title: 'Remove this time price?',
+                    message: `${isTime(b.from) && isTime(b.to) ? timeRange(toMin(b.from), toMin(b.to)) : 'This time'} goes back to the standard price. Nothing changes for players until you save.`,
+                    action: 'Remove',
+                    onConfirm: () => up((x) => ({ bands: x.bands.filter((y) => y.id !== b.id) })),
+                  })
+                }
+              />
               {pp ? (
                 <T size={12} color={c.danger}>
                   {pp}
@@ -71,7 +83,17 @@ export function Prices({ d, up, err, at, section }: EditorProps) {
             <View key={w.id} style={{ borderWidth: 1, borderColor: c.line, borderRadius: 14, padding: 10, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <TakaInput label="Weekday price" value={w.price} onChange={(price) => set({ price })} error={!!pp} style={{ flex: 1 }} />
-                <RemoveButton label="Remove weekday price" onPress={() => up((x) => ({ weekday: x.weekday.filter((y) => y.id !== w.id) }))} />
+                <RemoveButton
+                  label="Remove weekday price"
+                  onPress={() =>
+                    confirmDelete({
+                      title: 'Remove this weekday price?',
+                      message: `${w.days.length ? w.days.map((y) => DAY_SHORT[y]).join(', ') : 'Those days'} go back to the standard price. Nothing changes for players until you save.`,
+                      action: 'Remove',
+                      onConfirm: () => up((x) => ({ weekday: x.weekday.filter((y) => y.id !== w.id) })),
+                    })
+                  }
+                />
               </View>
               {pp ? (
                 <T size={12} color={c.danger}>

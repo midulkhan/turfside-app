@@ -439,8 +439,8 @@ d('owner dashboard', () => {
     const ghost = await call('POST', `${R}/start`, { email: 'nobody-here@test.turfsides.dev' });
     expect(ghost.status).toBe(404);
     expect(ghost.json.devCode).toBeUndefined();
-    // The owner's email is not a player account: the player reset knows nothing about it.
-    expect((await call('POST', '/v1/auth/password/reset/start', { email })).status).toBe(404);
+    // Players have no passwords any more (033): the old reset route asks older apps to update.
+    expect((await call('POST', '/v1/auth/password/reset/start', { email })).status).toBe(426);
     // By email, case-insensitive.
     const s1 = await call('POST', `${R}/start`, { email: email.toUpperCase() });
     expect(s1.status, JSON.stringify(s1.json)).toBe(200);

@@ -227,13 +227,17 @@ type OwnerRow = {
   map_url: string | null;
   location_source: string | null;
   photos: string[] | null;
+  first_published_at: string | null;
+  has_bookings: boolean;
+  archived_at: string | null;
 };
 
 const OWNER_SELECT = `
   select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about,
          v.cancellation_policy, v.status, v.rating, v.review_count,
          s.open_min, s.close_min, s.session_min, s.break_min, p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
-         s.slot_mode, s.custom_slots, p.bands, s.slot_sets, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url, v.location_source,
+         s.slot_mode, s.custom_slots, p.bands, s.slot_sets, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url, v.location_source, v.first_published_at, v.archived_at,
+         exists (select 1 from bookings b where b.venue_id = v.id) has_bookings,
          (select array_agg(url order by position) from venue_photos ph where ph.venue_id = v.id) photos
     from venues v join venue_schedule s on s.venue_id = v.id join venue_pricing p on p.venue_id = v.id`;
 
@@ -245,6 +249,10 @@ function shape(r: OwnerRow) {
     shortCode: r.short_code,
     shareUrl: shareUrl(r.short_code),
     status: r.status,
+    /** Has ever been live or taken a booking: can be unpublished but never deleted. */
+    everPublished: !!r.first_published_at || r.has_bookings,
+    /** Archived (deleted by the owner) on this date; kept with all its records. */
+    archivedAt: r.archived_at,
     name: r.name,
     area: r.area,
     city: r.city,
@@ -361,6 +369,7 @@ export async function createVenue(ownerId: string, v: VenueInput) {
       [ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl ?? null],
     );
     const vid = r.rows[0].id;
+    if (v.status === 'published') await c.query('update venues set first_published_at = now() where id = $1', [vid]);
     await c.query('insert into pitches (venue_id) values ($1)', [vid]);
     await writeDetails(c, vid, v);
     if (point) await c.query("update venues set location_source = 'link' where id = $1", [vid]);
@@ -392,6 +401,7 @@ export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
     const r = await c.query(
       `update venues set name=$3, area=$4, city=$5, address=$6, lat=$7, lng=$8, formats=$9, floodlit=$10, amenities=$11, rules=$12, about=$13,
               cancellation_policy=coalesce($14, cancellation_policy), status=$15,
+              first_published_at = coalesce(first_published_at, case when $15 = 'published' then now() end),
               map_url = case when $16::boolean then $17 else map_url end
         where id = $1 and owner_id = $2 and status <> 'suspended'`,
       [id, ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl !== undefined, v.mapUrl ?? null],
@@ -480,8 +490,22 @@ export async function setBookingPause(ownerId: string, id: string, b: z.infer<ty
 }
 
 /** Hide a turf from players. Bookings and history are kept. */
+/** The owner's archived (deleted) turfs, newest first: read-only, every record kept. */
+export async function listArchivedVenues(ownerId: string) {
+  return (await q<OwnerRow>(`${OWNER_SELECT} where v.owner_id = $1 and v.status = 'suspended' order by v.archived_at desc nulls last`, [ownerId])).map(shape);
+}
+
+/** Deletes a draft. A published turf can be unpublished or have its bookings paused, never deleted. */
 export async function removeVenue(ownerId: string, id: string) {
-  const r = await one("update venues set status = 'suspended' where id = $1 and owner_id = $2 and status <> 'suspended' returning id", [id, ownerId]);
+  const cur = await one<{ status: string }>("select status from venues where id = $1 and owner_id = $2 and status <> 'suspended'", [id, ownerId]);
+  if (!cur) throw new ApiError('not_found', 'Turf not found.');
+  if (cur.status === 'published') throw new ApiError('conflict', 'A published turf can’t be deleted. Unpublish it or pause bookings instead.');
+  const live = await one<{ yes: boolean }>(
+    'select (v.first_published_at is not null or exists (select 1 from bookings b where b.venue_id = v.id)) yes from venues v where v.id = $1',
+    [id],
+  );
+  if (live?.yes) throw new ApiError('conflict', 'This turf has been live and keeps its bookings and history, so it can’t be deleted. Keep it unpublished instead.');
+  const r = await one("update venues set status = 'suspended', archived_at = now() where id = $1 and owner_id = $2 and status = 'draft' returning id", [id, ownerId]);
   if (!r) throw new ApiError('not_found', 'Turf not found.');
   await invalidateVenue(id);
   return { ok: true };

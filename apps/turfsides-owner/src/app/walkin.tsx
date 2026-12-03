@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { Copy, Share2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -10,12 +10,13 @@ import { useCreateWalkin, useDaySheet } from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
-import { clock, relDay, shortDay, taka, timeRange, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
+import { relDay, shortDay, taka, timeRange, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, Field, Header, Loading, T, goBack } from '@/ui/kit';
+import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
 
 export default function Walkin() {
-  const { c, dark } = useTheme();
+  const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ day?: string; start?: string }>();
   const day = params.day ?? todayDhaka();
@@ -84,45 +85,14 @@ export default function Walkin() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 16 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 8 }}>
           <T size={13} weight="semibold" color={c.dim}>
-            Open sessions · pick one or more
+            {open.length ? 'Pick one or more open sessions' : 'Nothing open this day: every session is booked, closed or over'}
           </T>
           {sheet.isPending ? (
             <Loading />
-          ) : open.length === 0 ? (
-            <Empty title="Nothing open this day" body="Every session is booked, closed or already over." />
+          ) : !sheet.data?.sessions.length ? (
+            <Empty title="No sessions this day" body="This day has no sessions set." />
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {open.map((s) => {
-                const on = picked.includes(s.start);
-                return (
-                  <Pressable
-                    key={s.start}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: on }}
-                    accessibilityLabel={`${timeRange(s.start, s.end)}, ${taka(s.price)}`}
-                    onPress={() => toggle(s.start)}
-                    style={{
-                      width: '31.5%',
-                      minHeight: 58,
-                      borderRadius: 14,
-                      borderWidth: on ? 2 : 1,
-                      borderColor: on ? (dark ? c.lime : c.hero) : problems.sessions && tried ? c.danger : c.line,
-                      backgroundColor: on ? c.hero : c.card,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 2,
-                    }}
-                  >
-                    <T weight="semibold" color={on ? '#ffffff' : c.text}>
-                      {clock(s.start)}
-                    </T>
-                    <T size={12} color={on ? c.lime : c.dim}>
-                      {taka(s.price)}
-                    </T>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SessionTimeline sessions={sheet.data?.sessions ?? []} day={day} grouped={false} select={{ picked, onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }} />
           )}
           {tried && problems.sessions ? (
             <T size={12} color={c.danger}>

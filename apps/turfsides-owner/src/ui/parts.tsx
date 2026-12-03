@@ -1,19 +1,22 @@
 import { router } from 'expo-router';
-import { Bell, Check, ChevronDown, Footprints, Search } from 'lucide-react-native';
-import { useState } from 'react';
+import { Bell, Check, ChevronDown, ChevronLeft, Search, Store } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { useInbox } from '@/api/queries';
 import { useLive } from '@/api/realtime';
 import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { fromPoisha, relDay, shortDay, taka, timeRange } from '@/lib/format';
+import { fromPoisha, relDay, shortDay, taka, takaShort, timeRange } from '@/lib/format';
 
-import { Sheet, T } from './kit';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Card, goBack, Sheet, T } from './kit';
 import { useTheme } from './theme';
 
-/** "All turfs ▾" / "Mohammadpur Football Hub ▾": opens a sheet to pick a turf. */
-export function TurfPicker({ onDark, allowAll = true, label }: { onDark?: boolean; allowAll?: boolean; label?: string }) {
+/** "All turfs ▾" / "Mohammadpur Football Hub ▾": opens a sheet to switch turf (owners with more than one). */
+export function TurfPicker({ onDark, allowAll = true, label, big, pill }: { onDark?: boolean; allowAll?: boolean; label?: string; big?: boolean; pill?: boolean }) {
   const { c } = useTheme();
   const { venues, selected, select, venue } = useVenue();
   const [open, setOpen] = useState(false);
@@ -21,6 +24,61 @@ export function TurfPicker({ onDark, allowAll = true, label }: { onDark?: boolea
   const current = allowAll && selected === 'all' ? 'All turfs' : (venue?.name ?? 'Pick a turf');
   const single = venues.length === 1;
   const fg = onDark ? '#ffffff' : c.text;
+  const sheet = (
+    <Sheet visible={open} onClose={() => setOpen(false)} title={allowAll ? 'Show' : 'Switch turf'}>
+      <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 8 }}>
+        {(allowAll ? [{ id: 'all', name: 'All turfs', area: `${venues.length} turfs` }] : []).concat(venues.map((v) => ({ id: v.id, name: v.name, area: v.area }))).map((v) => {
+          const on = (allowAll ? selected : venue?.id) === v.id;
+          return (
+            <Pressable
+              key={v.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              onPress={() => {
+                select(v.id);
+                setOpen(false);
+              }}
+              style={{ minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: on ? c.limeLine : c.line, backgroundColor: on ? c.limeSoft : c.card, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            >
+              <View style={{ flex: 1 }}>
+                <T weight="semibold">{v.name}</T>
+                <T size={12} color={c.dim}>
+                  {v.area}
+                </T>
+              </View>
+              {on ? <Check size={18} color={c.limeText} /> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </Sheet>
+  );
+  // The header's turf switcher (like Revolut's account pill): initials, name, ▾ when there's a choice.
+  if (pill) {
+    const mark = current === 'All turfs' ? 'All' : current.split(/\s+/).filter((w) => /^[A-Za-z0-9]/.test(w)).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Turf: ${current}${single ? '' : '. Switch turf'}`}
+          disabled={single}
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, borderRadius: 20, paddingLeft: 4, paddingRight: single ? 14 : 10, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, flexShrink: 1, opacity: pressed ? 0.8 : 1 })}
+        >
+          <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: c.lime, alignItems: 'center', justifyContent: 'center' }}>
+            <T size={11} weight="bold" color={c.onLime}>
+              {mark}
+            </T>
+          </View>
+          <T size={14} weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {current}
+          </T>
+          {single ? null : <ChevronDown size={16} color={c.dim} strokeWidth={2.2} />}
+        </Pressable>
+        {sheet}
+      </>
+    );
+  }
   return (
     <>
       <Pressable
@@ -47,39 +105,13 @@ export function TurfPicker({ onDark, allowAll = true, label }: { onDark?: boolea
               {label}
             </T>
           ) : null}
-          <T size={onDark ? 15 : 13} weight="semibold" color={fg} numberOfLines={1}>
+          <T size={big ? 20 : onDark ? 15 : 13} weight="semibold" color={fg} numberOfLines={1}>
             {current}
           </T>
         </View>
-        {single ? null : <ChevronDown size={14} color={fg} strokeWidth={2.2} />}
+        {single ? null : <ChevronDown size={big ? 18 : 14} color={fg} strokeWidth={2.2} style={big && label ? { marginTop: 16 } : undefined} />}
       </Pressable>
-      <Sheet visible={open} onClose={() => setOpen(false)} title="Show">
-        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 8 }}>
-          {(allowAll ? [{ id: 'all', name: 'All turfs', area: `${venues.length} turfs` }] : []).concat(venues.map((v) => ({ id: v.id, name: v.name, area: v.area }))).map((v) => {
-            const on = (allowAll ? selected : venue?.id) === v.id;
-            return (
-              <Pressable
-                key={v.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                onPress={() => {
-                  select(v.id);
-                  setOpen(false);
-                }}
-                style={{ minHeight: 56, borderRadius: 14, borderWidth: 1, borderColor: on ? c.limeLine : c.line, backgroundColor: on ? c.limeSoft : c.card, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}
-              >
-                <View style={{ flex: 1 }}>
-                  <T weight="semibold">{v.name}</T>
-                  <T size={12} color={c.dim}>
-                    {v.area}
-                  </T>
-                </View>
-                {on ? <Check size={18} color={c.limeText} /> : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </Sheet>
+      {sheet}
     </>
   );
 }
@@ -94,25 +126,25 @@ export function BellButton({ onDark }: { onDark?: boolean }) {
       accessibilityRole="button"
       accessibilityLabel={unread ? `Notifications, ${unread} new` : 'Notifications'}
       onPress={() => router.push('/notifications')}
-      style={{ width: 44, height: 44, borderRadius: 12, borderWidth: onDark ? 0 : 1, borderColor: c.line, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}
+      style={{ width: 40, height: 40, borderRadius: 20, borderWidth: onDark ? 0 : 1, borderColor: c.line, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}
     >
       <Bell size={20} color={onDark ? '#ffffff' : c.text} strokeWidth={2} />
-      {unread ? <View style={{ position: 'absolute', top: 9, right: 10, width: 9, height: 9, borderRadius: 5, backgroundColor: c.orangeDot, borderWidth: 2, borderColor: bg }} /> : null}
+      {unread ? <View style={{ position: 'absolute', top: 8, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: c.orangeDot, borderWidth: 2, borderColor: bg }} /> : null}
     </Pressable>
   );
 }
 
 /** Opens search (the website's "Search bookings, turfs…"). */
-export function SearchButton() {
+export function SearchButton({ onDark }: { onDark?: boolean }) {
   const { c } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Search bookings, turfs and tournaments"
       onPress={() => router.push('/search')}
-      style={{ width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center' }}
+      style={{ width: 40, height: 40, borderRadius: 20, borderWidth: onDark ? 0 : 1, borderColor: c.line, backgroundColor: onDark ? c.heroRaised : c.card, alignItems: 'center', justifyContent: 'center' }}
     >
-      <Search size={19} color={c.text} strokeWidth={2} />
+      <Search size={19} color={onDark ? '#ffffff' : c.text} strokeWidth={2} />
     </Pressable>
   );
 }
@@ -171,8 +203,8 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        backgroundColor: walkin && !cancelled ? c.orangeSoft : c.card,
-        borderColor: walkin && !cancelled ? c.orangeLine : c.line,
+        backgroundColor: walkin && !cancelled ? c.limeSoft : c.card,
+        borderColor: walkin && !cancelled ? c.limeLine : c.line,
         borderWidth: 1,
         borderRadius: 16,
         paddingVertical: 12,
@@ -182,7 +214,7 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
     >
       <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: walkin ? c.card : c.chip, alignItems: 'center', justifyContent: 'center' }}>
         {walkin ? (
-          <Footprints size={16} color={c.orange} />
+          <Store size={16} color={c.limeText} />
         ) : (
           <T size={13} weight="semibold">
             {b.customer.name
@@ -200,7 +232,7 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
         <T size={12} color={c.dim} numberOfLines={1}>
           {sub}
         </T>
-        <T size={12} color={walkin && !cancelled ? c.orange : cancelled ? c.danger : c.dim} numberOfLines={1}>
+        <T size={12} color={walkin && !cancelled ? c.limeText : cancelled ? c.danger : c.dim} numberOfLines={1}>
           {payLine(b)}
         </T>
       </View>
@@ -242,5 +274,202 @@ export function EntryLine({ x, last }: { x: EarningEntry; last?: boolean }) {
         {fromPoisha(x.net)}
       </T>
     </Pressable>
+  );
+}
+
+/**
+ * The header on the tabs and the day sheet (light, like Revolut / Apple's large titles): the turf
+ * pill (or `lead`, e.g. a back button) with round search and bell buttons, then a small line, the
+ * big title and the page's main action. `inset={false}` when a status-bar band is drawn above it.
+ */
+export function AppHeader({
+  title,
+  eyebrow,
+  right,
+  lead,
+  allTurfs = true,
+  search = true,
+  inset = true,
+}: {
+  title: string;
+  eyebrow?: string;
+  right?: ReactNode;
+  lead?: ReactNode;
+  allTurfs?: boolean;
+  search?: boolean;
+  inset?: boolean;
+}) {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ paddingTop: (inset ? insets.top : 0) + 8, paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>{lead ?? <TurfPicker pill allowAll={allTurfs} />}</View>
+        {search ? <SearchButton /> : null}
+        <BellButton />
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {eyebrow ? (
+            <T size={13} color={c.dim} numberOfLines={1}>
+              {eyebrow}
+            </T>
+          ) : null}
+          <T size={30} weight="semibold" numberOfLines={1} style={{ letterSpacing: -0.6 }}>
+            {title}
+          </T>
+        </View>
+        {right}
+      </View>
+    </View>
+  );
+}
+
+/** A round back button for headers. */
+export function BackButton({ onPress }: { onPress?: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={6}
+      onPress={onPress ?? goBack}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
+    >
+      <ChevronLeft size={22} color={c.text} />
+    </Pressable>
+  );
+}
+
+/** A white card of 2–4 numbers side by side (the header's key figures). `accent` tints a money figure. */
+export function StatCard({ items }: { items: { label: string; value: string; accent?: boolean }[] }) {
+  const { c } = useTheme();
+  return (
+    <Card style={{ flexDirection: 'row', paddingVertical: 14, paddingHorizontal: 4, borderRadius: 20 }}>
+      {items.map((it, i) => (
+        <View key={it.label} style={{ flex: 1, alignItems: 'center', paddingHorizontal: 6, borderLeftWidth: i ? 1 : 0, borderLeftColor: c.line }}>
+          <T size={12} color={c.dim} numberOfLines={1} align="center">
+            {it.label}
+          </T>
+          <T size={20} weight="bold" color={it.accent ? c.limeText : c.text} numberOfLines={1} adjustsFontSizeToFit align="center" style={{ marginTop: 2 }}>
+            {it.value}
+          </T>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+/**
+ * "Where the money came from" (Revolut-style): a ring splitting the day's takings into app
+ * bookings and walk-ins (paid at the turf), with counts and amounts beside it, and what's open.
+ */
+export function MoneySplit({ sheet, label = 'today' }: { sheet?: import('@/api/types').DaySheet; label?: string }) {
+  const { c, dark } = useTheme();
+  const appColor = dark ? '#f2f4f1' : c.hero;
+  // Each booking once (a booking can cover more than one session).
+  const seen = new Set<string>();
+  let app = 0;
+  let walk = 0;
+  let appN = 0;
+  let walkN = 0;
+  for (const s of sheet?.sessions ?? []) {
+    const b = s.booking;
+    if (!b || seen.has(b.id) || !(s.status === 'booked' || s.status === 'checked_in')) continue;
+    seen.add(b.id);
+    if (b.source === 'walkin') {
+      walk += b.amount;
+      walkN += 1;
+    } else {
+      app += b.amount;
+      appN += 1;
+    }
+  }
+  const total = sheet?.summary.revenue ?? app + walk;
+  const sum = app + walk;
+  const R = 38;
+  const C = 2 * Math.PI * R;
+  const appLen = sum ? (app / sum) * C : 0;
+  const walkLen = sum ? (walk / sum) * C : 0;
+  const rows = [
+    { key: 'app', label: 'App', n: appN, value: taka(app), color: appColor, ring: false },
+    { key: 'walk', label: 'Walk-in', n: walkN, value: taka(walk), color: c.lime, ring: false },
+    { key: 'open', label: 'Open', n: null, value: String(sheet?.summary.available ?? 0), color: c.card, ring: true },
+    ...(sheet?.summary.blocked ? [{ key: 'closed', label: 'Closed', n: null, value: String(sheet.summary.blocked), color: c.bar, ring: false }] : []),
+  ];
+  return (
+    <Card style={{ borderRadius: 22, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <View accessibilityRole="image" accessibilityLabel={`${taka(total)} ${label}: app ${taka(app)}, walk-in ${taka(walk)}`} style={{ width: 96, height: 96, alignItems: 'center', justifyContent: 'center' }}>
+        <Svg width={96} height={96} viewBox="0 0 96 96" style={{ position: 'absolute' }}>
+          <Circle cx={48} cy={48} r={R} fill="none" stroke={c.chip} strokeWidth={12} />
+          {appLen ? <Circle cx={48} cy={48} r={R} fill="none" stroke={appColor} strokeWidth={12} strokeDasharray={`${appLen} ${C}`} transform="rotate(-90 48 48)" /> : null}
+          {walkLen ? <Circle cx={48} cy={48} r={R} fill="none" stroke={c.lime} strokeWidth={12} strokeDasharray={`${walkLen} ${C}`} strokeDashoffset={-appLen} transform="rotate(-90 48 48)" /> : null}
+        </Svg>
+        <T size={11} color={c.dim}>
+          {label}
+        </T>
+        <T size={16} weight="bold" numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: 66 }}>
+          {sheet ? takaShort(total) : '–'}
+        </T>
+      </View>
+      <View style={{ flex: 1, gap: 9 }}>
+        {rows.map((r) => (
+          <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: r.color, borderWidth: r.ring ? 1.5 : 0, borderColor: c.dash }} />
+            <T size={13} color={c.dim} style={{ flex: 1 }} numberOfLines={1}>
+              {r.label}
+              {r.n != null ? ` · ${r.n}` : ''}
+            </T>
+            <T size={14} weight="semibold">
+              {r.value}
+            </T>
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * A summary like the day card's: one lead figure (money) and a row of small coloured chips.
+ */
+export function SummaryCard({ label, value, side, chips }: { label: string; value: string; side?: { value: string; label: string }; chips: { label: string; tone?: 'dark' | 'lime' | 'grey' }[] }) {
+  const { c, dark } = useTheme();
+  return (
+    <Card style={{ borderRadius: 22, padding: 16, gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={12} color={c.dim}>
+            {label}
+          </T>
+          <T size={28} weight="bold" numberOfLines={1} adjustsFontSizeToFit style={{ letterSpacing: -0.6 }}>
+            {value}
+          </T>
+        </View>
+        {side ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <T size={22} weight="bold">
+              {side.value}
+            </T>
+            <T size={12} color={c.dim}>
+              {side.label}
+            </T>
+          </View>
+        ) : null}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {chips.map((ch) => {
+          const t = ch.tone === 'lime' ? { bg: c.limeSoft, fg: c.limeText, dot: c.limeText } : ch.tone === 'grey' ? { bg: c.muted, fg: c.dim, dot: c.subtle } : { bg: c.chip, fg: c.text, dot: dark ? '#f4f5f0' : c.hero };
+          return (
+            <View key={ch.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: t.bg, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: t.dot }} />
+              <T size={12.5} weight="semibold" color={t.fg}>
+                {ch.label}
+              </T>
+            </View>
+          );
+        })}
+      </View>
+    </Card>
   );
 }

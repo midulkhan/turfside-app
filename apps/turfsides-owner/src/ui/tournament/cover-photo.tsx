@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, Pressable, View } from 'react-native';
 
 import { uploadPhoto } from '@/api/uploads';
 import { Button, T } from '@/ui/kit';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
 /** Cover photo: pick from the library, compress and upload, then change or remove it. */
@@ -83,7 +84,7 @@ export function CoverPhoto({
       {url ? (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button small kind="outline" label="Change photo" disabled={busy} onPress={() => void pick()} style={{ flex: 1 }} />
-          <Button small kind="danger" label="Remove" disabled={busy} onPress={() => onChange(null)} style={{ flex: 1 }} />
+          <Button small kind="danger" label="Remove" disabled={busy} onPress={() => confirmDelete({ title: 'Remove the cover photo?', message: 'It comes off the tournament when you save.', action: 'Remove', onConfirm: () => onChange(null) })} style={{ flex: 1 }} />
         </View>
       ) : null}
       {error ? (

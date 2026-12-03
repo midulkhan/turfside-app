@@ -328,7 +328,7 @@ export async function updateProfile(userId: string, input: { name: string }, rea
  */
 export async function phoneChangeStart(userId: string, phone: string, password: string, ip: string, realm: Realm = 'player') {
   const u = await one<UserRow>(`select ${T(realm).cols} from ${T(realm).users} where id = $1 and deleted_at is null`, [userId]);
-  if (!u || !(await verifyPassword(password, u.password_hash))) throw new ApiError('invalid', 'Your password is incorrect.');
+  if (!u || !(await verifyPassword(password, u.password_hash ?? ''))) throw new ApiError('invalid', 'Your password is incorrect.');
   if (u.phone === phone) throw new ApiError('invalid', 'That is already your number.');
   if (await one(`select 1 from ${T(realm).users} where phone = $1`, [phone])) throw new ApiError('conflict', 'This number is already used by another account.');
   return issueOtp(phone, 'phone_change', { userId }, ip, {}, realm);

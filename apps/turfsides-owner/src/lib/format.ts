@@ -122,3 +122,31 @@ export function validBdPhone(raw: string) {
   return /^1[3-9]\d{8}$/.test(d);
 }
 export const validEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s.trim());
+
+/** "23 – 29 Nov", "28 Nov – 4 Dec", "28 Dec 2026 – 3 Jan 2027"; one day: "Sun 29 Nov". */
+export function rangeLabel(from: string, to: string) {
+  if (from === to) return shortDay(from);
+  const a = parts(from);
+  const b = parts(to);
+  if (a.year !== b.year) return `${a.date} ${MONTHS[a.month]} ${a.year} – ${b.date} ${MONTHS[b.month]} ${b.year}`;
+  if (a.month !== b.month) return `${a.date} ${MONTHS[a.month]} – ${b.date} ${MONTHS[b.month]}`;
+  return `${a.date} – ${b.date} ${MONTHS[b.month]}`;
+}
+/** Days from `from` to `to`, counting both (23–29 Nov is 7). */
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+/** "November 2026" for a 'YYYY-MM' or 'YYYY-MM-DD'. */
+export const monthTitle = (day: string) => {
+  const p = parts(day.length === 7 ? `${day}-01` : day);
+  return `${MONTHS_LONG[p.month]} ${p.year}`;
+};
+/** "Nov" for a day. */
+export const monthShort = (day: string) => MONTHS[parts(day).month];
+/** The year of a day, as a number. */
+export const yearOf = (day: string) => parts(day).year;
+/** First and last day of the month `n` months from the one holding `day`. */
+export function monthRange(day: string, n = 0) {
+  const p = parts(day);
+  const first = new Date(Date.UTC(p.year, p.month + n, 1));
+  const last = new Date(Date.UTC(p.year, p.month + n + 1, 0));
+  return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+}

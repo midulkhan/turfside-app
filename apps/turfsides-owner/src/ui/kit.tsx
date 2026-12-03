@@ -1,12 +1,15 @@
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Children, useCallback, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   Text as RNText,
   StyleSheet,
   TextInput,
@@ -18,6 +21,8 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { Easing, SlideInDown, SlideInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { font, useTheme } from './theme';
@@ -185,15 +190,15 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ paddingTop: insets.top + 6, paddingHorizontal: 12, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={8}
         onPress={onBack ?? goBack}
-        style={{ width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}
+        style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
       >
-        <ChevronLeft size={24} color={c.text} />
+        <ChevronLeft size={22} color={c.text} />
       </Pressable>
       <View style={{ flex: 1 }}>
         <T size={18} weight="semibold" numberOfLines={1}>
@@ -211,22 +216,27 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
 }
 
 /** Big page title for tab screens. */
-export function TabTitle({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
+/** A tab's big title. `right`: a button beside it. `below`: a row under it (the turf picker), so a
+ *  long turf name never squeezes the title. */
+export function TabTitle({ title, subtitle, right, below }: { title: string; subtitle?: string; right?: ReactNode; below?: ReactNode }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ paddingTop: insets.top + 12, paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
-      <View style={{ flex: 1 }}>
-        <T size={28} weight="semibold" style={{ letterSpacing: -0.5 }}>
-          {title}
-        </T>
-        {subtitle ? (
-          <T size={13} color={c.dim} style={{ marginTop: 2 }}>
-            {subtitle}
+    <View style={{ paddingTop: insets.top + 12, paddingHorizontal: 20, paddingBottom: 12, gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={28} weight="semibold" numberOfLines={1} style={{ letterSpacing: -0.5 }}>
+            {title}
           </T>
-        ) : null}
+          {subtitle ? (
+            <T size={13} color={c.dim} style={{ marginTop: 2 }}>
+              {subtitle}
+            </T>
+          ) : null}
+        </View>
+        {right}
       </View>
-      {right}
+      {below ? <View style={{ flexDirection: 'row' }}>{below}</View> : null}
     </View>
   );
 }
@@ -371,31 +381,206 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  // Swipe the sheet down to close it (like iOS and Android system sheets).
+  const swipe = usePanGesture({
+    runOnJS: true,
+    activeOffsetY: 16,
+    failOffsetX: [-20, 20],
+    onDeactivate: (e) => {
+      if (e.translationY > 70 || e.velocityY > 600) onClose();
+    },
+  });
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      {/* The sheet rides up with the keyboard so its fields and buttons stay in view. */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
-        <View
-          style={{
-            backgroundColor: c.bg,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            paddingHorizontal: 20,
-            paddingTop: 10,
-            paddingBottom: insets.bottom + 16,
-            maxHeight: '90%',
-            gap: 14,
-          }}
-        >
-          <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: c.line }} />
-          {title ? (
-            <T size={18} weight="semibold">
-              {title}
+        <GestureDetector gesture={swipe}>
+          <Animated.View
+            // One smooth slide that stops dead (a spring overshoots and looks like a jump).
+            entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
+            style={{
+              backgroundColor: c.bg,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              paddingHorizontal: 20,
+              paddingTop: 10,
+              paddingBottom: insets.bottom + 16,
+              maxHeight: '90%',
+              gap: 14,
+              shadowColor: '#000',
+              shadowOpacity: 0.18,
+              shadowRadius: 24,
+              shadowOffset: { width: 0, height: -4 },
+              elevation: 16,
+            }}
+          >
+            <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.dash }} />
+            {title ? (
+              <T size={18} weight="semibold">
+                {title}
+              </T>
+            ) : null}
+            {children}
+          </Animated.View>
+        </GestureDetector>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export type SheetAction = { label: string; sub?: string; icon: ReactNode; tone?: 'lime' | 'danger' | 'neutral'; onPress: () => void };
+
+/**
+ * A professional action sheet (instead of the phone's plain alert): a header card for what you
+ * tapped, then big rows with an icon tile, a label and one line of help, and Cancel. Looks the
+ * same on iPhone and Android.
+ */
+export function ActionSheet({
+  visible,
+  onClose,
+  title,
+  sub,
+  badge,
+  actions,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  sub?: string;
+  badge?: ReactNode;
+  actions: SheetAction[];
+}) {
+  const { c, dark } = useTheme();
+  const run = (a: SheetAction) => {
+    void Haptics.selectionAsync().catch(() => {});
+    onClose();
+    // Let the sheet start closing before the next screen or dialog opens.
+    setTimeout(a.onPress, 180);
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 2 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={22} weight="bold" numberOfLines={1} style={{ letterSpacing: -0.4 }}>
+            {title}
+          </T>
+          {sub ? (
+            <T size={13} color={c.dim} numberOfLines={1} style={{ marginTop: 2 }}>
+              {sub}
             </T>
           ) : null}
-          {children}
         </View>
+        {badge}
       </View>
+      <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.line, overflow: 'hidden' }}>
+        {actions.map((a, i) => {
+          const tile = a.tone === 'lime' ? { bg: c.lime, fg: c.onLime } : a.tone === 'danger' ? { bg: c.dangerSoft, fg: c.danger } : { bg: c.chip, fg: c.text };
+          return (
+            <Pressable
+              key={a.label}
+              accessibilityRole="button"
+              accessibilityLabel={a.sub ? `${a.label}. ${a.sub}` : a.label}
+              onPress={() => run(a)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+                paddingHorizontal: 14,
+                paddingVertical: 14,
+                minHeight: 68,
+                borderTopWidth: i ? 1 : 0,
+                borderTopColor: c.line,
+                backgroundColor: pressed ? c.muted : 'transparent',
+              })}
+            >
+              <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: tile.bg, alignItems: 'center', justifyContent: 'center' }}>{a.icon}</View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T size={16} weight="semibold" color={a.tone === 'danger' ? c.danger : c.text}>
+                  {a.label}
+                </T>
+                {a.sub ? (
+                  <T size={12.5} color={c.dim} numberOfLines={2}>
+                    {a.sub}
+                  </T>
+                ) : null}
+              </View>
+              <ChevronRight size={18} color={c.subtle} />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onClose}
+        style={({ pressed }) => ({ height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.muted : dark ? c.card : c.chip })}
+      >
+        <T size={16} weight="semibold">
+          Cancel
+        </T>
+      </Pressable>
+    </Sheet>
+  );
+}
+
+/**
+ * A panel that slides in from the right and covers 80% of the screen (filters and the like).
+ * Closes on a tap on the dimmed side, the ✕, Android back, or a swipe to the right.
+ */
+export function SideSheet({ visible, onClose, title, children, footer }: { visible: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const swipe = usePanGesture({
+    runOnJS: true,
+    activeOffsetX: 20,
+    failOffsetY: [-20, 20],
+    onDeactivate: (e) => {
+      if (e.translationX > 60 || e.velocityX > 500) onClose();
+    },
+  });
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
+      <GestureDetector gesture={swipe}>
+        <Animated.View
+          entering={SlideInRight.duration(260)}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: '80%',
+            backgroundColor: c.bg,
+            borderTopLeftRadius: 24,
+            borderBottomLeftRadius: 24,
+            shadowColor: '#000',
+            shadowOpacity: 0.18,
+            shadowRadius: 24,
+            shadowOffset: { width: -4, height: 0 },
+            elevation: 16,
+          }}
+        >
+          {/* Keyboard padding goes on this view; the safe-area gap sits on the footer so the two don't fight. */}
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingTop: insets.top + 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 10, paddingBottom: 8 }}>
+              <T size={20} weight="semibold" style={{ flex: 1 }}>
+                {title}
+              </T>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={onClose} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.muted : 'transparent' })}>
+                <X size={22} color={c.text} />
+              </Pressable>
+            </View>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 }} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+            {footer ? (
+              <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12) + 8, gap: 8, borderTopWidth: 1, borderTopColor: c.line }}>{footer}</View>
+            ) : (
+              <View style={{ height: insets.bottom }} />
+            )}
+          </KeyboardAvoidingView>
+        </Animated.View>
+      </GestureDetector>
     </Modal>
   );
 }

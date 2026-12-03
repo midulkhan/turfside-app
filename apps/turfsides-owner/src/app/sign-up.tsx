@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { Lock, ShieldCheck } from 'lucide-react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -14,18 +14,15 @@ import {
   AuthTitle,
   CodeInput,
   DoneTick,
-  EditChip,
   ErrorText,
   IconTile,
   LegalLinks,
   OrDivider,
-  PasswordInput,
   PitchIcon,
   PrimaryButton,
   Resend,
   SecondaryButton,
   StepBars,
-  StrengthMeter,
   Strong,
   useAuthColors,
   useIconColor,
@@ -33,11 +30,11 @@ import {
 } from '@/ui/auth';
 import { goBack, T } from '@/ui/kit';
 
-/** Owner sign-up, exactly like the website (manage.turfsides.com/signup): details → password → email code. */
-const STEPS = ['details', 'password', 'verify', 'done'] as const;
+/** Owner sign-up: details → emailed code → account. No password: owners sign in with an emailed code. */
+const STEPS = ['details', 'verify', 'done'] as const;
 type Step = (typeof STEPS)[number];
 /** The step that back (swipe or Android back) returns to; from the first step back leaves the screen. */
-const BACK: Record<Step, Step | null> = { details: null, password: 'details', verify: 'password', done: null };
+const BACK: Record<Step, Step | null> = { details: null, verify: 'details', done: null };
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 export default function SignUp() {
@@ -47,9 +44,9 @@ export default function SignUp() {
   const [step, setStep] = useState<Step>('details');
   const [dir, setDir] = useState(1);
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
-  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | undefined>();
+  const [ticket, setTicket] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState(0);
@@ -65,13 +62,13 @@ export default function SignUp() {
     setError(message(e));
     setErrors((n) => n + 1);
   };
-  const startSignup = () => api.signupStart({ ...form, password });
+  const startSignup = () => api.signupStart({ name: form.name.trim(), email: form.email.trim(), phone: form.phone });
 
   const verify = async (c: string) => {
     setBusy(true);
     setError(null);
     try {
-      const s = await api.signupVerify(form.phone, c);
+      const s = await api.signupVerify(ticket, c);
       go('done');
       setTimeout(() => void start(s), 1400);
     } catch (e) {
@@ -87,19 +84,14 @@ export default function SignUp() {
       if (form.name.trim().length < 2) return fail(new Error('Enter your name.'));
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return fail(new Error('Enter a valid email address.'));
       if (form.phone.replace(/\D/g, '').length < 10) return fail(new Error('Enter your mobile number.'));
-      return go('password');
-    }
-    if (step === 'password') {
-      if (password.length < 8) return fail(new Error('Use at least 8 characters.'));
       setBusy(true);
       try {
         const r = await startSignup();
+        setTicket(r.ticket);
         setDevCode(r.devCode);
         setCode('');
         go('verify');
       } catch (e) {
-        // That phone or email already has an owner account: back to the details.
-        if (e instanceof ApiError && e.code === 'conflict') go('details');
         fail(e);
       } finally {
         setBusy(false);
@@ -149,39 +141,10 @@ export default function SignUp() {
                 }
               />
               <ErrorText error={error} />
-              <PrimaryButton label="Continue" onPress={() => void submit()} />
+              <PrimaryButton label="Send code" onPress={() => void submit()} loading={busy} />
             </View>
             <OrDivider />
             <SecondaryButton label="I already have an account" onPress={goBack} />
-          </AuthStep>
-        ) : null}
-
-        {step === 'password' ? (
-          <AuthStep id="password" dir={dir}>
-            <IconTile>
-              <Lock size={22} color={icon} />
-            </IconTile>
-            <AuthTitle title="Create a password" sub="You’ll use this password to sign in to TurfSides" />
-            <View style={{ gap: 12 }}>
-              <AuthInput value={form.email} readOnly accessibilityLabel="Email" trailing={<EditChip onPress={() => go('details')} />} />
-              <View>
-                <PasswordInput
-                  value={password}
-                  onChangeText={setPassword}
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                  autoFocus
-                  returnKeyType="go"
-                  onSubmitEditing={() => void submit()}
-                  invalid={!!error}
-                />
-                <StrengthMeter value={password} />
-              </View>
-              <ErrorText error={error} />
-              <PrimaryButton label="Continue" onPress={() => void submit()} loading={busy} disabled={password.length < 8} />
-            </View>
-            <OrDivider />
-            <SecondaryButton label="Change my details" onPress={() => go('details')} />
           </AuthStep>
         ) : null}
 
@@ -207,7 +170,13 @@ export default function SignUp() {
               ) : null}
               <ErrorText error={error} />
               <PrimaryButton label="Create account" onPress={() => void submit()} loading={busy} disabled={code.length !== 6} />
-              <Resend onResend={async () => setDevCode((await startSignup()).devCode)} />
+              <Resend
+                onResend={async () => {
+                  const r = await api.codeResend(ticket);
+                  setTicket(r.ticket);
+                  setDevCode(r.devCode);
+                }}
+              />
             </View>
           </AuthStep>
         ) : null}

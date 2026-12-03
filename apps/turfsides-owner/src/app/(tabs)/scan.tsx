@@ -13,8 +13,8 @@ import { ApiError, type PassBooking } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha, relDay, shortDay, timeRange } from '@/lib/format';
 import { readPass, type PassTicket } from '@/lib/pass';
-import { Badge, Button, Card, Loading, T, TabTitle } from '@/ui/kit';
-import { statusLabel, statusTone } from '@/ui/parts';
+import { Badge, Button, Card, Loading, T } from '@/ui/kit';
+import { AppHeader, statusLabel, statusTone } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
 type Result =
@@ -102,7 +102,7 @@ export default function Scan() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <TabTitle title="Scan ticket" subtitle="Point the camera at the QR on the player’s app or emailed ticket." />
+      <AppHeader eyebrow="Point at the QR on the player’s ticket" title="Scan ticket" allTurfs={false} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}>
         {result ? (
           <ResultCard r={result} busy={busy} onAdmit={admit} onNext={next} venueName={(id) => venues.find((v) => v.id === id)?.name} />

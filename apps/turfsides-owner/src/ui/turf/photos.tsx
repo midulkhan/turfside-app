@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Image, Pressable, View } from 'react-native';
 import { uploadPhoto } from '@/api/uploads';
 import { MAX_PHOTOS, uid, type PhotoItem } from '@/lib/pricing';
 import { Badge, Button, T } from '@/ui/kit';
+import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
 import { Group, SectionCard, type EditorProps } from './bits';
@@ -46,7 +47,13 @@ export function Photos({ d, up, err, at, section }: EditorProps) {
       list.splice(to, 0, p!);
       return { photos: list };
     });
-  const remove = (id: string) => up((x) => ({ photos: x.photos.filter((y) => y.id !== id) }));
+  const remove = (id: string) =>
+    confirmDelete({
+      title: 'Remove this photo?',
+      message: 'It comes off the turf page when you save.',
+      action: 'Remove',
+      onConfirm: () => up((x) => ({ photos: x.photos.filter((y) => y.id !== id) })),
+    });
 
   return (
     <SectionCard title="Photos" help="Up to 10. The cover photo shows first in the app. Photos are compressed before upload." onLayout={section('photos')}>

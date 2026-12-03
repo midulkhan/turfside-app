@@ -21,7 +21,9 @@ setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
 
 function Navigator() {
   const { ready, user } = useSession();
-  const { c, dark } = useTheme();
+  // The status bar colour comes from expo-status-bar (in Themed), not the navigator: the navigator's
+  // own statusBarStyle needs a different iOS setting and logs an error on every screen change.
+  const { c } = useTheme();
   const [fonts, fontError] = useFonts({
     Geist_400Regular,
     Geist_500Medium,
@@ -43,7 +45,7 @@ function Navigator() {
   if (!appReady) return null;
 
   const stack = (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, statusBarStyle: dark ? 'light' : 'dark' }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         <Stack.Screen name="sign-up" />

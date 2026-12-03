@@ -278,14 +278,34 @@ export async function buildApp() {
       };
       for (const path of ['/login', '/login/verify', '/login/resend', '/password/reset/start', '/password/reset/verify']) app.post(`${A}${path}`, authLimit, upgrade);
     } else {
+      // Owners: the owner app signs in and signs up with an emailed code bound to a ticket, like
+      // players (services/passwordless.ts, realm 'owner'). The owner web dashboard still uses the
+      // password routes below, so they stay until it moves to codes too.
+      const ticket = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Start again.');
+      app.post(`${A}/email/start`, authLimit, async (req) => pwl.signinStart(parse(z.object({ email: z.string().max(512) }), req.body).email, req.ip, realm));
+      app.post(`${A}/email/verify`, authLimit, async (req) => {
+        const b = parse(z.object({ ticket, code: code6 }), req.body);
+        return pwl.signinVerify(b.ticket, b.code, meta(req), realm);
+      });
+      app.post(`${A}/code/resend`, authLimit, async (req) => pwl.resend(parse(z.object({ ticket }), req.body).ticket, req.ip, undefined, realm));
       app.post(`${A}/signup/start`, authLimit, async (req) => {
-        // Both a mobile number (sign-in, SMS codes, bKash) and an email (receipts, recovery) are required.
-        // `role` is still accepted from older apps and ignored: the endpoint decides the kind of account.
-        const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: phone10, email, password, role: z.string().optional() }), req.body);
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body.password === undefined) {
+          // Owner app: no password, an emailed code finishes sign-up.
+          const b = parse(z.object({ name: z.string().trim().min(2, 'Enter your full name.').max(80), email: z.string().max(512), phone: phone10 }), body);
+          return pwl.signupStart(b, req.ip, realm);
+        }
+        // Web dashboard: mobile number + email + password, code by email. `role` from older apps is ignored.
+        const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: phone10, email, password, role: z.string().optional() }), body);
         return auth.signupStart(b, req.ip, realm);
       });
       app.post(`${A}/signup/verify`, authLimit, async (req) => {
-        const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (body.ticket !== undefined) {
+          const b = parse(z.object({ ticket, code: code6 }), body);
+          return pwl.signupVerify(b.ticket, b.code, meta(req), realm);
+        }
+        const b = parse(z.object({ phone: phone10, code: code6 }), body);
         return auth.signupVerify(b.phone, b.code, meta(req), realm);
       });
       app.post(`${A}/login`, authLimit, async (req) => {
@@ -361,6 +381,16 @@ export async function buildApp() {
       app.post(`${M}/phone/verify`, sensitive, async (req) => {
         const b = parse(z.object({ phone: phone10, code: code6 }), req.body);
         return auth.phoneChangeVerify(req.user!.userId, b.phone, b.code, realm);
+      });
+      // Owner app: confirm with a code emailed to the account (no password), like players.
+      const reauth = z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Request a new code.'), code: code6 });
+      app.post(`${M}/confirm/start`, sensitive, async (req) => pwl.reauthStart(req.user!.userId, req.ip, realm));
+      app.post(`${M}/confirm/resend`, sensitive, async (req) =>
+        pwl.resend(parse(z.object({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Request a new code.') }), req.body).ticket, req.ip, req.user!.userId, realm),
+      );
+      app.post(`${M}/phone`, sensitive, async (req) => {
+        const b = parse(reauth.extend({ phone: phone10 }), req.body);
+        return pwl.changePhone(req.user!.userId, b.phone, b.ticket, b.code, realm);
       });
     } else {
       // Sensitive changes need a fresh emailed code (a borrowed, unlocked phone isn't enough).
@@ -587,6 +617,7 @@ export async function buildApp() {
   // ── Owner: turfs (owner app; also handy for demo data from Postman) ────────
   const venueId = (req: FastifyRequest) => parse(z.object({ id: z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/, 'Unknown turf.') }), req.params).id;
   app.get('/v1/owner/venues', { preHandler: requireOwner }, async (req) => owner.listOwnerVenues(req.user!.userId));
+  app.get('/v1/owner/venues/archived', { preHandler: requireOwner }, async (req) => owner.listArchivedVenues(req.user!.userId));
   app.get('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.getOwnerVenue(req.user!.userId, venueId(req)));
   app.post('/v1/owner/venues', { preHandler: requireOwner, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
     owner.createVenue(req.user!.userId, parse(owner.venueInput, req.body)),

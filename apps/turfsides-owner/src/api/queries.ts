@@ -32,6 +32,8 @@ export const qk = {
 
 export const useConfig = () => useQuery({ queryKey: qk.config, queryFn: ({ signal }) => api.getConfig(signal), staleTime: 5 * 60_000 });
 export const useVenues = () => useQuery({ queryKey: qk.venues, queryFn: ({ signal }) => api.venues(signal), staleTime: 60_000 });
+// Under 'venues', so deleting a draft refreshes it too. Older servers don't have it: no retries.
+export const useArchivedVenues = () => useQuery({ queryKey: [...qk.venues, 'archived'], queryFn: ({ signal }) => api.archivedVenues(signal), staleTime: 60_000, retry: false });
 
 export const useDaySheet = (venueId: string | undefined, day: string) =>
   useQuery({ queryKey: qk.day(venueId ?? '', day), queryFn: ({ signal }) => api.daySheet(venueId!, day, signal), enabled: !!venueId, staleTime: 0 });

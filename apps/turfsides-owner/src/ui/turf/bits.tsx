@@ -1,11 +1,12 @@
 import { Plus, Trash2 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 
 import type { Weekday } from '@/api/types';
 import { DAY_SHORT, WEEKDAYS, normalizeTime, type Draft, type FieldKey, type Section } from '@/lib/pricing';
 import { Card, T } from '@/ui/kit';
 import { font, useTheme } from '@/ui/theme';
+
 
 /** One editor section: a card with its title and help line. */
 export function SectionCard({ title, help, children, onLayout }: { title: string; help?: string; children: ReactNode; onLayout?: (e: LayoutChangeEvent) => void }) {
@@ -87,20 +88,23 @@ export function Chip({ label, on, onPress, small }: { label: string; on: boolean
   );
 }
 
-/** Weekday chips Sun–Sat. */
+/** Weekday chips Sun–Sat in one row that scrolls sideways (never wraps onto a second line). */
 export function DayChips({ value, onChange }: { value: Weekday[]; onChange: (d: Weekday[]) => void }) {
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6, paddingRight: 4 }}>
       {WEEKDAYS.map((d) => {
         const on = value.includes(d);
         return <Chip key={d} small label={DAY_SHORT[d]} on={on} onPress={() => onChange(on ? value.filter((x) => x !== d) : WEEKDAYS.filter((x) => x === d || value.includes(x)))} />;
       })}
-    </View>
+    </ScrollView>
   );
 }
 
-/** A compact input (times, prices, minutes) for rows. */
-export function Input({ error, style, ...rest }: TextInputProps & { error?: boolean }) {
+/**
+ * A compact input (times, prices, minutes) for rows. `bare`: no border or fill, for fields that sit
+ * inside a shared bordered strip. Android's extra font padding is off so short fields don't clip.
+ */
+export function Input({ error, bare, style, ...rest }: TextInputProps & { error?: boolean; bare?: boolean }) {
   const { c } = useTheme();
   return (
     <TextInput
@@ -109,11 +113,14 @@ export function Input({ error, style, ...rest }: TextInputProps & { error?: bool
       style={[
         {
           minHeight: 44,
-          borderRadius: 12,
-          borderWidth: 1,
+          borderRadius: bare ? 0 : 12,
+          borderWidth: bare ? 0 : 1,
           borderColor: error ? c.danger : c.line,
-          backgroundColor: c.card,
-          paddingHorizontal: 12,
+          backgroundColor: bare ? 'transparent' : c.card,
+          paddingHorizontal: bare ? 0 : 12,
+          paddingVertical: 0,
+          includeFontPadding: false,
+          textAlignVertical: 'center',
           fontFamily: font.regular,
           fontSize: 15,
           color: c.text,
@@ -125,9 +132,24 @@ export function Input({ error, style, ...rest }: TextInputProps & { error?: bool
 }
 
 /** "HH:MM" text field: tidies "6" → "06:00" and "1930" → "19:30" when you leave it. */
-export function TimeInput({ value, onChange, error, label, style }: { value: string; onChange: (v: string) => void; error?: boolean; label: string; style?: StyleProp<TextStyle> }) {
+export function TimeInput({
+  value,
+  onChange,
+  error,
+  label,
+  style,
+  bare,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  error?: boolean;
+  label: string;
+  style?: StyleProp<TextStyle>;
+  bare?: boolean;
+}) {
   return (
     <Input
+      bare={bare}
       accessibilityLabel={label}
       value={value}
       onChangeText={onChange}
@@ -139,7 +161,7 @@ export function TimeInput({ value, onChange, error, label, style }: { value: str
       keyboardType="numbers-and-punctuation"
       maxLength={5}
       error={error}
-      style={[{ textAlign: 'center', minWidth: 72 }, style]}
+      style={[{ textAlign: 'center', minWidth: bare ? 0 : 72, fontVariant: ['tabular-nums'] }, style]}
     />
   );
 }
@@ -192,12 +214,19 @@ export function IconButton({ label, onPress, children, disabled, tone }: { label
   );
 }
 
+/** Just the red trash icon (no box); callers confirm before removing. */
 export function RemoveButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <IconButton label={label} onPress={onPress} tone="danger">
-      <Trash2 size={17} color={c.danger} />
-    </IconButton>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => ({ width: 32, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.5 : 1 })}
+    >
+      <Trash2 size={19} color={c.danger} />
+    </Pressable>
   );
 }
 
@@ -267,3 +296,91 @@ export type EditorProps = {
   /** onLayout for the section card. */
   section: (s: Section) => (e: LayoutChangeEvent) => void;
 };
+
+// ── Time range + price row: [ 06:00 – 07:00 | ৳ price ] 🗑 ─────────────────────
+// The three fields share one bordered strip; the trash icon sits outside it.
+const RANGE_TIME = 60;
+const RANGE_DASH = 14;
+const RANGE_TRASH = 36;
+
+/** Column headings that line up with RangePriceRow's fields. */
+export function RangeHeadings({ start, end, price }: { start: string; end: string; price: string }) {
+  const { c } = useTheme();
+  const head = (text: string, width?: number) => (
+    <T size={12} weight="medium" color={c.dim} numberOfLines={1} style={width ? { width, textAlign: 'center' } : { flex: 1, paddingLeft: 13 }}>
+      {text}
+    </T>
+  );
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 1, paddingRight: RANGE_TRASH }}>
+      {head(start, RANGE_TIME)}
+      <View style={{ width: RANGE_DASH }} />
+      {head(end, RANGE_TIME)}
+      {head(price)}
+    </View>
+  );
+}
+
+export function RangePriceRow({
+  start,
+  end,
+  price,
+  onChange,
+  timeError,
+  priceError,
+  pricePlaceholder,
+  labels,
+  onRemove,
+}: {
+  start: string;
+  end: string;
+  price: string;
+  onChange: (p: { start?: string; end?: string; price?: string }) => void;
+  timeError?: boolean;
+  priceError?: boolean;
+  pricePlaceholder?: string;
+  labels: { start: string; end: string; price: string; remove: string };
+  onRemove: () => void;
+}) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <View
+        style={{
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          height: 46,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: timeError || priceError ? c.danger : c.line,
+          backgroundColor: c.card,
+          overflow: 'hidden',
+        }}
+      >
+        <TimeInput bare label={labels.start} value={start} onChange={(v) => onChange({ start: v })} style={{ width: RANGE_TIME, height: 44 }} />
+        <T size={14} color={c.subtle} style={{ width: RANGE_DASH, textAlign: 'center' }}>
+          –
+        </T>
+        <TimeInput bare label={labels.end} value={end} onChange={(v) => onChange({ end: v })} style={{ width: RANGE_TIME, height: 44 }} />
+        <View style={{ width: 1, alignSelf: 'stretch', marginVertical: 10, backgroundColor: c.line }} />
+        <T size={15} color={c.dim} style={{ paddingLeft: 12, paddingRight: 4 }}>
+          ৳
+        </T>
+        <Input
+          bare
+          accessibilityLabel={labels.price}
+          value={price}
+          onChangeText={(v) => onChange({ price: v })}
+          placeholder={pricePlaceholder ?? '1500'}
+          keyboardType="decimal-pad"
+          maxLength={7}
+          style={{ flex: 1, minWidth: 0, height: 44, paddingRight: 10, fontVariant: ['tabular-nums'] }}
+        />
+      </View>
+      <View style={{ width: RANGE_TRASH, alignItems: 'flex-end' }}>
+        <RemoveButton label={labels.remove} onPress={onRemove} />
+      </View>
+    </View>
+  );
+}

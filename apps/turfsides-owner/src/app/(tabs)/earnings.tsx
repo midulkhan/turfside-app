@@ -6,8 +6,8 @@ import { useEarnings, useEntries } from '@/api/queries';
 import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
-import { Card, ErrorNote, Loading, T, TabTitle } from '@/ui/kit';
-import { EntryLine, TurfPicker } from '@/ui/parts';
+import { Card, ErrorNote, Loading, T } from '@/ui/kit';
+import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
 const RANGES: { key: EarningsRange; label: string }[] = [
@@ -20,7 +20,7 @@ const RANGES: { key: EarningsRange; label: string }[] = [
 /** Money from app bookings (poisha). Walk-in money is taken at the turf and only shown as a count. */
 export default function EarningsScreen() {
   const { c } = useTheme();
-  const { filterId, venues } = useVenue();
+  const { filterId } = useVenue();
   const [range, setRange] = useState<EarningsRange>('7d');
   const q = useEarnings(range, filterId);
   const pending = useEntries('pending');
@@ -30,7 +30,7 @@ export default function EarningsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <TabTitle title="Earnings" subtitle="App bookings. Paid to you every night at 12:00 AM." right={venues.length > 1 ? <TurfPicker /> : undefined} />
+      <AppHeader eyebrow="App bookings · paid every night at 12:00 AM" title="Earnings" />
       <View style={{ marginHorizontal: 16, flexDirection: 'row', gap: 4, backgroundColor: c.chip, borderRadius: 14, padding: 4 }}>
         {RANGES.map((r) => {
           const on = r.key === range;

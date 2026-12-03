@@ -46,13 +46,13 @@ export async function updateSettings(
     } else {
       // Switching protection off is a security change: only the account holder may do it, so the
       // password is required (a borrowed unlocked phone isn't enough). Already off: nothing to check.
-      const u = await one<{ two_factor: boolean; password_hash: string }>(
+      const u = await one<{ two_factor: boolean; password_hash: string | null }>(
         `select two_factor, password_hash from ${U(realm)} where id = $1 and deleted_at is null`,
         [userId],
       );
       if (u?.two_factor) {
         if (!patch.password) throw new ApiError('invalid', 'Enter your password to turn off two-step sign-in.');
-        if (!(await verifyPassword(patch.password, u.password_hash))) throw new ApiError('invalid', 'That password is incorrect.');
+        if (!(await verifyPassword(patch.password, u.password_hash ?? ''))) throw new ApiError('invalid', 'That password is incorrect.');
       }
     }
     await q(`update ${U(realm)} set two_factor = $2, updated_at = now() where id = $1 and deleted_at is null`, [userId, patch.twoFactor]);
@@ -108,8 +108,8 @@ export async function revokeOtherSessions(userId: string, currentId: string, rea
 
 // ── Password ────────────────────────────────────────────────────────────────
 export async function changePassword(userId: string, currentId: string, current: string, next: string, realm: Realm = 'player') {
-  const u = await one<{ password_hash: string }>(`select password_hash from ${U(realm)} where id = $1 and deleted_at is null`, [userId]);
-  if (!u || !(await verifyPassword(current, u.password_hash))) throw new ApiError('invalid', 'Your current password is incorrect.');
+  const u = await one<{ password_hash: string | null }>(`select password_hash from ${U(realm)} where id = $1 and deleted_at is null`, [userId]);
+  if (!u || !(await verifyPassword(current, u.password_hash ?? ''))) throw new ApiError('invalid', 'Your current password is incorrect.');
   if (current === next) throw new ApiError('invalid', 'Choose a new password that’s different from the current one.');
   await q(`update ${U(realm)} set password_hash = $2, updated_at = now() where id = $1`, [userId, await hashPassword(next)]);
   // A changed password signs out every other device (this one stays signed in).
