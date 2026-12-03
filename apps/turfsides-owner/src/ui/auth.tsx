@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect, SvgXml } from 'react-native-svg';
 
 import { T } from './kit';
-import { TS_MARK_SVG } from './logo-svg';
+import { WORDMARK_SVG } from './logo-svg';
 import { font, useTheme } from './theme';
 
 /**
@@ -71,9 +71,13 @@ export function useAuthColors() {
   return useTheme().dark ? DARK : LIGHT;
 }
 
-/** The TS mark in one colour (the website draws it as a lime mask on a dark tile). */
-export function TsMark({ width, height, color }: { width: number; height: number; color: string }) {
-  return <SvgXml xml={TS_MARK_SVG.replace(/fill="#[0-9A-Fa-f]{6}"/g, `fill="${color}"`)} width={width} height={height} />;
+/** The brand letters' colour: ink on light pages, off-white in dark mode. The slash stays orange. */
+const useInk = () => (useTheme().dark ? '#f2f4f1' : '#161B1D');
+const ink = (svg: string, color: string) => svg.replace(/fill="#161B1D"/g, `fill="${color}"`);
+
+/** The "TurfSides" wordmark (brand artwork, never retyped). */
+export function Wordmark({ height }: { height: number }) {
+  return <SvgXml xml={ink(WORDMARK_SVG, useInk())} width={(height * 1503) / 282} height={height} />;
 }
 
 // ── Page frame: logo + "Create account" / "Sign in", centred column, footer ──────────
@@ -124,32 +128,11 @@ export function AuthShell({
           keyboardShouldPersistTaps="handled"
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 8,
-                  backgroundColor: '#161b1d',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  shadowColor: '#000',
-                  shadowOpacity: 0.1,
-                  shadowRadius: 2,
-                  shadowOffset: { width: 0, height: 1 },
-                  elevation: 1,
-                }}
-              >
-                <TsMark width={28} height={18} color={LIME} />
-              </View>
-              <View>
-                <T size={15} weight="semibold" color={k.foreground} style={{ letterSpacing: -0.375, lineHeight: 19 }}>
-                  TurfSides
-                </T>
-                <T size={11} weight="medium" color={k.mutedFg} style={{ letterSpacing: 1.76, lineHeight: 14 }}>
-                  OWNER
-                </T>
-              </View>
+            <View accessibilityRole="header" accessibilityLabel="TurfSides Owner" style={{ gap: 4 }}>
+              <Wordmark height={20} />
+              <T size={10} weight="semibold" color={k.mutedFg} style={{ letterSpacing: 1.8, lineHeight: 12 }}>
+                OWNER
+              </T>
             </View>
             <Pressable
               accessibilityRole="link"

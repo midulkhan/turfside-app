@@ -40,7 +40,7 @@ export default function More() {
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         <Pressable accessibilityRole="button" onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Avatar text={initials(user?.name ?? '')} size={48} tone="lime" />
+            <Avatar text={initials(user?.name ?? '')} uri={user?.avatarUrl} size={48} tone="lime" />
             <View style={{ flex: 1 }}>
               <T size={17} weight="semibold">
                 {user?.name}

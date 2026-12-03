@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics';
+import { Image as ExpoImage } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
-import { Children, useCallback, type ReactNode } from 'react';
+import { Children, useCallback, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -16,6 +17,7 @@ import {
   View,
   type PressableProps,
   type StyleProp,
+  type TextInputInstance,
   type TextInputProps,
   type TextProps,
   type TextStyle,
@@ -166,10 +168,20 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neut
   );
 }
 
-export function Avatar({ text, size = 36, tone = 'neutral' }: { text: string; size?: number; tone?: 'neutral' | 'lime' | 'orange' }) {
+export function Avatar({ text, uri, size = 36, tone = 'neutral' }: { text: string; uri?: string | null; size?: number; tone?: 'neutral' | 'lime' | 'orange' }) {
   const { c } = useTheme();
   const bg = tone === 'lime' ? c.lime : tone === 'orange' ? c.orangeSoft : c.chip;
   const fg = tone === 'lime' ? c.onLime : tone === 'orange' ? c.orange : c.text;
+  // The photo when there is one (initials show while it loads and if it fails).
+  if (uri)
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+        <T size={size * 0.36} weight="semibold" color={fg}>
+          {text}
+        </T>
+        <ExpoImage source={{ uri }} style={{ position: 'absolute', width: size, height: size }} contentFit="cover" transition={150} accessibilityIgnoresInvertColors />
+      </View>
+    );
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2.8, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
       <T size={size * 0.36} weight="semibold" color={fg}>
@@ -293,7 +305,7 @@ export function Segments<K extends string>({ items, value, onChange }: { items: 
 }
 
 // ── Inputs ────────────────────────────────────────────────────────────────
-export function Field({ label, hint, error, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+export function Field({ label, hint, error, inputRef, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null; inputRef?: Ref<TextInputInstance> }) {
   const { c } = useTheme();
   return (
     <View style={{ gap: 6 }}>
@@ -301,6 +313,7 @@ export function Field({ label, hint, error, ...input }: TextInputProps & { label
         {label}
       </T>
       <TextInput
+        ref={inputRef}
         placeholderTextColor={c.subtle}
         {...input}
         style={[

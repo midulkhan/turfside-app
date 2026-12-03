@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Ellipsis, House, List, ScanLine, WalletCards } from 'lucide-react-native';
+import { House, List, ScanLine, WalletCards } from 'lucide-react-native';
 import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,13 +7,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInbox } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
+import { MoreIcon } from '@/ui/more-icon';
 
 const TABS = [
   { name: 'index', label: 'Home', Icon: House },
   { name: 'bookings', label: 'Bookings', Icon: List },
   { name: 'scan', label: 'Scan ticket', Icon: ScanLine },
   { name: 'earnings', label: 'Earnings', Icon: WalletCards },
-  { name: 'more', label: 'More', Icon: Ellipsis },
+  { name: 'more', label: 'More', Icon: MoreIcon },
 ] as const;
 
 /** Exactly what Expo Router passes a custom tab bar (state, emitter, navigateToTab, …). */
@@ -67,7 +68,11 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
               })}
             >
               <View>
-                <tab.Icon size={21} color={focused ? c.onLime : '#aab3b7'} strokeWidth={focused ? 2.3 : 2} />
+                {tab.name === 'more' ? (
+                  <MoreIcon size={21} color={focused ? c.onLime : '#aab3b7'} strokeWidth={focused ? 2.3 : 2} focused={focused} />
+                ) : (
+                  <tab.Icon size={21} color={focused ? c.onLime : '#aab3b7'} strokeWidth={focused ? 2.3 : 2} />
+                )}
                 {badge ? (
                   <View style={{ position: 'absolute', top: -5, right: -9, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: c.orangeDot, borderWidth: 2, borderColor: focused ? c.lime : c.hero, alignItems: 'center', justifyContent: 'center' }}>
                     <T size={9} weight="bold" color="#ffffff">
