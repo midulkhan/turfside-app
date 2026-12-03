@@ -246,7 +246,7 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
         </T>
         {b.earning && !cancelled && b.earning.status !== 'refunded' ? (
           <T size={11} color={c.dim}>
-            you get {taka(b.earning.youGet)}
+            {taka(b.earning.youGet)} to you after fee
           </T>
         ) : null}
       </View>

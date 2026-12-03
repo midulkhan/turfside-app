@@ -168,6 +168,27 @@ d('owner dashboard', () => {
     expect(overlap.json.error.message).toMatch(/overlaps/);
   });
 
+  it('an app booking of several slots shows once, with what the owner gets for all of them, newest first', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const day = dayIn(7);
+    const slots = (await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[];
+    const p = await newUser('player');
+    await payFor(p.accessToken, [slots[0].id, slots[1].id, slots[3].id]);
+    await payFor(p.accessToken, [slots[5].id]);
+    const list = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&group=ticket&sort=created_desc`, undefined, o.accessToken)).json;
+    expect(list.items).toHaveLength(2);
+    // Newest booking first.
+    expect(list.items[0].slotIds).toHaveLength(1);
+    const three = list.items[1];
+    expect(three.slotIds).toHaveLength(3);
+    const one = list.items[0];
+    // "You get" covers all three slots: three times the one-slot booking.
+    expect(three.earning.youGet).toBeCloseTo(one.earning.youGet * 3, 2);
+    expect(three.earning.price).toBeCloseTo(three.amount, 2);
+    expect((await call('GET', `/v1/owner/bookings/${three.id}`, undefined, o.accessToken)).json.earning.youGet).toBe(three.earning.youGet);
+  });
+
   it('a walk-in with a gap is one ticket; the gate admits one time at a time', async () => {
     const o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;

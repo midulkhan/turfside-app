@@ -86,11 +86,11 @@ function stripItems(p: Period, today: string): { items: StripItem[]; width: numb
   return null;
 }
 
+// The newest booking (the one made last) is always on top, older ones below it.
 function filterFor(p: Period, range: Range): BookingFilter {
-  if (p === 'upcoming') return { status: 'upcoming', sort: 'day_asc' };
-  if (p === 'all') return { sort: 'day_desc' };
-  // Day reads top to bottom through the day; longer stretches show the newest first.
-  return { from: range.from, to: range.to, sort: p === 'today' ? 'day_asc' : 'day_desc' };
+  if (p === 'upcoming') return { status: 'upcoming', sort: 'created_desc' };
+  if (p === 'all') return { sort: 'created_desc' };
+  return { from: range.from, to: range.to, sort: 'created_desc' };
 }
 
 export default function Bookings() {

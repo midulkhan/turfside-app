@@ -179,6 +179,14 @@ async function withTickets(items: OwnerBooking[], whole = false) {
         [orders],
       )
     : [];
+  // App money per slot (after commission): a ticket's "you get" is all its slots, not the first.
+  const slotIds = sib.map((x) => x.id);
+  const sales = whole && slotIds.length
+    ? await q<{ booking_id: string; gross: string; commission: string; net: string; payout_id: string | null }>(
+        "select booking_id, gross, commission, net, payout_id from owner_earnings where booking_id = any($1::uuid[]) and kind = 'sale'",
+        [slotIds],
+      )
+    : [];
   const now = Date.now();
   return items.map((b) => {
     const mine = b.orderId ? sib.filter((x) => x.order_id === b.orderId && sameTicket(x, b)) : [];
@@ -190,9 +198,22 @@ async function withTickets(items: OwnerBooking[], whole = false) {
     const online = mine.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0);
     const ahead = mine.some((x) => x.status === 'confirmed' && instant(x.day, x.end).getTime() >= now);
     const status = b.status === 'cancelled' ? 'cancelled' : ahead ? 'confirmed' : mine.some((x) => x.status === 'checked_in') ? 'checked_in' : 'completed';
+    const own = sales.filter((x) => mine.some((m) => m.id === x.booking_id));
+    const earning =
+      b.earning && own.length
+        ? {
+            ...b.earning,
+            price: taka(own.reduce((n, x) => n + Number(x.gross), 0)),
+            commission: taka(own.reduce((n, x) => n + Number(x.commission), 0)),
+            youGet: taka(own.reduce((n, x) => n + Number(x.net), 0)),
+            // Paid out once every slot is; until then it's in the next payout.
+            status: b.earning.status === 'refunded' ? b.earning.status : own.every((x) => x.payout_id) ? ('paid' as const) : ('pending' as const),
+          }
+        : b.earning;
     return {
       ...base,
       status,
+      earning,
       amount: taka(total),
       payment: b.source === 'walkin' ? b.payment : { ...b.payment, paidOnline: taka(online), dueAtVenue: taka(total - online) },
     };
