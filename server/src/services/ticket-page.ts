@@ -10,6 +10,11 @@ import { appRange, pdfName, timesLine, type TicketView } from './tickets';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const taka = (n: number) => `৳${n.toLocaleString('en-IN')}`;
+const shortDate = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** Each time on its own line, its length beside it. */
+const timeLines = (times: { start: number; end: number }[]) =>
+  times.map((x) => `<div class="tl"><b>${esc(appRange(x.start, x.end))}</b><i>${esc(duration(x.end - x.start))}</i></div>`).join('');
 const longDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const duration = (min: number) => {
@@ -51,6 +56,9 @@ function shell(title: string, body: string) {
   .void b{display:block;color:#161B1D;font-size:17px;margin-bottom:4px}
   .card{margin-top:14px;background:#fff;border-radius:24px;padding:6px 20px}
   .row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #E6E8E2;font-size:14px;line-height:20px}
+  .tday{font-weight:600;margin:0 0 4px} .tday:not(:first-child){margin-top:10px}
+  .tl{display:flex;justify-content:flex-end;align-items:baseline;gap:10px;white-space:nowrap} .tl+.tl{margin-top:4px}
+  .tl b{font-weight:600} .tl i{font-style:normal;color:#8A9196;font-size:13px;min-width:56px;text-align:right}
   .row:last-child{border-bottom:0} .row span:first-child{color:#8A9196} .row span:last-child{text-align:right;font-weight:500}
   .pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
   .ok{background:#F3FCCB;color:#4E6B00} .no{background:#FDE8E6;color:#B42318} .done{background:#ECEEE8;color:#5C6468}
@@ -84,21 +92,28 @@ export function ticketPage(t: (TicketView & { url: string }) | null) {
     ? `<div class="code-box">${qrSvgMarkup(t.pass, 300)}</div>
 <div class="foot"><p class="code">${esc(t.code)}</p><p class="hint">Show this at reception. Turn your screen brightness up if it won’t scan.</p></div>`
     : `<div class="void">${state.note}</div><div class="foot"><p class="code">${esc(t.code)}</p></div>`;
+  const days = [...new Set(t.times.map((x) => x.day))];
+  const total = t.times.reduce((n, x) => n + (x.end - x.start), 0);
+  // Above the QR: the date and how many times; one time shows the time itself.
+  const sub =
+    t.times.length === 1
+      ? timesLine(t.times)
+      : `${days.length === 1 ? shortDate(t.day) : `${shortDate(days[0]!)} – ${shortDate(days.at(-1)!)}`} · ${t.times.length} times`;
   const rows: [string, string][] = [
     ['Status', state.pill],
     ['Turf', `${esc(v.name)}${place(v) ? `<br><span style="color:#5C6468;font-weight:400">${esc(place(v))}</span>` : ''}`],
-    // One ticket covers every time booked together; list each block when there's more than one.
-    ...(t.times.length > 1
-      ? [['Times', [...new Set(t.times.map((x) => x.day))].map((d) => `${esc(longDay(d))}<br>${t.times.filter((x) => x.day === d).map((x) => esc(appRange(x.start, x.end))).join('<br>')}`).join('<br><br>')] as [string, string]]
-      : [['Date', esc(longDay(t.day))] as [string, string], ['Time', esc(appRange(t.start, t.end))] as [string, string]]),
-    ['Duration', esc(duration(t.times.reduce((n, x) => n + (x.end - x.start), 0)))],
+    // One ticket covers every time booked together: the date, then each time on its own line.
+    ...(days.length === 1
+      ? [['Date', esc(longDay(t.day))] as [string, string], [t.times.length > 1 ? 'Times' : 'Time', timeLines(t.times)] as [string, string]]
+      : [['Dates', days.map((d) => `<div class="tday">${esc(longDay(d))}</div>${timeLines(t.times.filter((x) => x.day === d))}`).join('')] as [string, string]]),
+    ['Duration', esc(`${duration(total)}${t.times.length > 1 ? ' in all' : ''}`)],
     ['Pitch', esc([t.pitch, v.format].filter(Boolean).join(' · '))],
     ['Booked for', esc(t.name)],
     [t.source === 'walkin' ? 'Amount' : 'Paid', `${taka(t.amount)}${t.source === 'walkin' ? '' : ' <span style="color:#8A9196;font-weight:400">via bKash</span>'}`],
   ];
   const html = shell(
     `${t.code} · ${v.name} · TurfSides`,
-    `<div class="qr"><div class="head"><p class="t">${esc(v.name)}</p><p class="s">${esc(timesLine(t.times))}</p></div>${qr}</div>
+    `<div class="qr"><div class="head"><p class="t">${esc(v.name)}</p><p class="s">${esc(sub)}</p></div>${qr}</div>
 <div class="card">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
 <div class="btns">
   ${t.pass ? `<a class="btn dark" href="${esc(t.url)}/${esc(pdfName(t.code))}" download>Download ticket (PDF)</a>` : ''}
