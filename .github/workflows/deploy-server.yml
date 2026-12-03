@@ -101,12 +101,14 @@ jobs:
 
       - name: Assemble deploy folder
         run: |
-          rm -rf deploy && mkdir -p deploy/dist deploy/tmp
+          rm -rf deploy restart && mkdir -p deploy/dist deploy/tmp restart/tmp
           cp dist/index.js deploy/dist/
           cp -r public deploy/public
           # Everything is bundled into dist/index.js, so the server needs no `npm install`.
           node -e "const p=require('./package.json');require('fs').writeFileSync('deploy/package.json',JSON.stringify({name:p.name,version:p.version,private:true,main:'dist/index.js',scripts:{start:'node dist/index.js'},engines:p.engines},null,2))"
-          date -u > deploy/tmp/restart.txt   # tells cPanel/Passenger to restart the app
+          # Passenger restarts when tmp/restart.txt changes. It goes up in its own step AFTER the code:
+          # uploaded together, the app could restart before dist/index.js landed and keep the old code.
+          date -u > restart/tmp/restart.txt
 
       - name: Upload over FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
@@ -124,3 +126,16 @@ jobs:
             **/.git*/**
             **/node_modules/**
             .env*
+
+      - name: Restart the app (after the code is up)
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./server/restart/
+          server-dir: ./
+          # Its own sync record, so it never touches the code upload's.
+          state-name: .ftp-deploy-restart-state.json
