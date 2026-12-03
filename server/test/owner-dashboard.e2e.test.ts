@@ -168,6 +168,48 @@ d('owner dashboard', () => {
     expect(overlap.json.error.message).toMatch(/overlaps/);
   });
 
+  it('a walk-in with a gap is one ticket; the gate admits one time at a time', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const day = dayIn(6);
+    // 07:00–08:30 and 10:00–11:30, with 08:30–10:00 left free.
+    const walk = await call(
+      'POST',
+      '/v1/owner/bookings',
+      { venueId: v.id, day, starts: [420, 600], guestName: 'Gap Walk', guestPhone: '01711000777', guestEmail: 'gap@walkin.test' },
+      o.accessToken,
+    );
+    expect(walk.status, JSON.stringify(walk.json)).toBe(200);
+    expect(walk.json.bookings).toHaveLength(1);
+    const w = walk.json.bookings[0];
+    expect(w.times).toEqual([
+      { day, start: 420, end: 510 },
+      { day, start: 600, end: 690 },
+    ]);
+    // One link, one QR, for both times.
+    const t = (await call('GET', `/v1/owner/bookings/${w.id}/ticket`, undefined, o.accessToken)).json;
+    expect(t.pass).toBeTruthy();
+    const other = w.slotIds.find((id: string) => id !== w.id);
+    expect((await call('GET', `/v1/owner/bookings/${other}/ticket`, undefined, o.accessToken)).json.url).toBe(t.url);
+    const page = await (await fetch(t.url.replace(/^https:\/\/turfsides\.com/, API))).text();
+    expect(page).toContain('Times');
+    // Gate: shows the first time and both; check-in admits the first time only.
+    const seen = (await call('POST', '/v1/passes/verify', { token: t.pass }, o.accessToken)).json;
+    expect(seen).toMatchObject({ ok: true, booking: { start: 420, end: 510 } });
+    expect(seen.booking.times).toHaveLength(2);
+    expect((await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken)).json).toMatchObject({ ok: true, booking: { start: 420 } });
+    const again = await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken);
+    expect(again.status).toBe(409);
+    expect(again.json.error.message).toMatch(/already used/);
+    // The later time is still to come: the ticket stays upcoming.
+    const now = (await call('GET', `/v1/owner/bookings/${w.id}`, undefined, o.accessToken)).json;
+    expect(now.status).toBe('confirmed');
+    // Cancelling the booking cancels the whole ticket.
+    await call('POST', `/v1/owner/bookings/${other}/cancel`, { reason: 'Rain' }, o.accessToken);
+    const slots = (await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[];
+    expect(slots.find((x) => x.start === 600)?.status).toBe('available');
+  });
+
   it('walk-ins, closures, owner cancel and check-in, stats and inbox', async () => {
     const o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
@@ -184,8 +226,17 @@ d('owner dashboard', () => {
       o.accessToken,
     );
     expect(walk.status, JSON.stringify(walk.json)).toBe(200);
-    expect(walk.json.bookings.map((b: Json) => b.amount)).toEqual([1500, 1500]);
-    expect(walk.json.bookings[0]).toMatchObject({ source: 'walkin', status: 'confirmed', customer: { name: 'Rahim', guest: true } });
+    // Both slots are one ticket (one QR): one booking back, with both slots and the whole amount.
+    expect(walk.json.bookings).toHaveLength(1);
+    expect(walk.json.bookings[0]).toMatchObject({ source: 'walkin', status: 'confirmed', amount: 3000, start: 420, end: 600, customer: { name: 'Rahim', guest: true } });
+    expect(walk.json.bookings[0].slotIds).toHaveLength(2);
+    expect(walk.json.bookings[0].times).toEqual([{ day, start: 420, end: 600 }]);
+    // The owner app's grouped list shows it once; the per-slot list (web dashboard) still has both.
+    const grouped = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&group=ticket&source=walkin`, undefined, o.accessToken)).json;
+    expect(grouped.items).toHaveLength(1);
+    expect(grouped.items[0]).toMatchObject({ amount: 3000, times: [{ day, start: 420, end: 600 }] });
+    const perSlot = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&source=walkin`, undefined, o.accessToken)).json;
+    expect(perSlot.items.map((b: Json) => b.amount)).toEqual([1500, 1500]);
     const slots = (await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[];
     expect(slots[0].status).toBe('booked');
     const p = await newUser('player');

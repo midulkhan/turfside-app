@@ -8,7 +8,7 @@ import { SvgXml } from 'react-native-svg';
 
 import { useBooking, useCancelBooking, useCheckIn, useResendTicket, useTicket } from '@/api/queries';
 import type { Booking } from '@/api/types';
-import { dhakaDateTime, nowMinutesDhaka, shortDay, taka, timeRange, todayDhaka } from '@/lib/format';
+import { dhakaDateTime, nowMinutesDhaka, taka, timesLabel, todayDhaka } from '@/lib/format';
 import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
 import { statusLabel, statusTone } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
@@ -70,7 +70,7 @@ export default function BookingDetail() {
             {b.venue.name}
           </T>
           <T size={18} weight="semibold">
-            {shortDay(b.day)}, {timeRange(b.start, b.end)}
+            {timesLabel(b)}
           </T>
         </Card>
 

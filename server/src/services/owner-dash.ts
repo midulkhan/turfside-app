@@ -10,6 +10,7 @@ import { addDays, dhakaToday, instant, isDayKey, priceFor, sessionsFor, type Pri
 
 import { sendWalkinTicket } from './booking-emails';
 import { ticketBookingIds } from './bookings';
+import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
 import { getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
 
@@ -161,6 +162,43 @@ function bookingOut(b: BookingRow) {
 }
 export type OwnerBooking = ReturnType<typeof bookingOut>;
 
+type Sibling = { id: string; order_id: string; day: string; start: number; end: number; status: string; total: string; paid_online: string | null };
+
+/**
+ * Adds each booking's whole ticket (every slot paid together is one ticket with one QR):
+ *  times   — its time blocks (back-to-back slots merged), what the apps list
+ *  slotIds — every slot on it
+ * With `whole`, the amount, payment and status are the ticket's too (the grouped list).
+ */
+async function withTickets(items: OwnerBooking[], whole = false) {
+  const orders = [...new Set(items.map((b) => b.orderId).filter((x): x is string => !!x))];
+  const sib = orders.length
+    ? await q<Sibling>(
+        `select id, order_id, day::text, start_min as start, end_min as "end", status, total, paid_online from bookings
+          where order_id = any($1::uuid[]) and status in ('confirmed','checked_in','completed','cancelled') order by day, start_min`,
+        [orders],
+      )
+    : [];
+  const now = Date.now();
+  return items.map((b) => {
+    const mine = b.orderId ? sib.filter((x) => x.order_id === b.orderId && sameTicket(x, b)) : [];
+    if (mine.length < 2) return { ...b, times: [{ day: b.day, start: b.start, end: b.end }], slotIds: [b.id] };
+    const times = timesOf(mine);
+    const base = { ...b, day: times[0]!.day, start: times[0]!.start, end: times[0]!.end, times, slotIds: mine.map((x) => x.id) };
+    if (!whole) return base;
+    const total = mine.reduce((n, x) => n + Number(x.total), 0);
+    const online = mine.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0);
+    const ahead = mine.some((x) => x.status === 'confirmed' && instant(x.day, x.end).getTime() >= now);
+    const status = b.status === 'cancelled' ? 'cancelled' : ahead ? 'confirmed' : mine.some((x) => x.status === 'checked_in') ? 'checked_in' : 'completed';
+    return {
+      ...base,
+      status,
+      amount: taka(total),
+      payment: b.source === 'walkin' ? b.payment : { ...b.payment, paidOnline: taka(online), dueAtVenue: taka(total - online) },
+    };
+  });
+}
+
 export const bookingQuery = z.object({
   venueId: z.string().max(60).optional(),
   from: dayKey.optional(),
@@ -171,6 +209,8 @@ export const bookingQuery = z.object({
   sort: z.enum(['day_asc', 'day_desc', 'created_desc']).default('day_desc'),
   cursor: z.coerce.number().int().min(0).max(100_000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30),
+  /** ticket = one item per ticket (all slots paid together), with its times; left out = one per slot. */
+  group: z.enum(['slot', 'ticket']).default('slot'),
 });
 
 export async function listBookings(ownerId: string, f: z.infer<typeof bookingQuery>) {
@@ -201,7 +241,11 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
   }
   const order =
     f.sort === 'day_asc' ? 'b.day, b.start_min' : f.sort === 'created_desc' ? 'b.created_at desc' : 'b.day desc, b.start_min desc';
-  const w = where.join(' and ');
+  let w = where.join(' and ');
+  // Grouped: keep each ticket's first matching slot (the rest of the ticket is added below).
+  if (f.group === 'ticket')
+    w = `b.id in (select id from (select b.id, row_number() over (partition by coalesce(b.order_id, b.id), (b.status = 'cancelled') order by b.day, b.start_min) rn
+                    from bookings b left join users u on u.id = b.user_id where ${w}) t where rn = 1)`;
   const [rows, count] = await Promise.all([
     q<BookingRow>(`${BOOKING_SELECT} where ${w} order by ${order}, b.id offset ${arg(f.cursor)} limit ${arg(f.limit + 1)}`, args),
     one<{ n: number }>(
@@ -210,18 +254,19 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
     ),
   ]);
   return {
-    items: rows.slice(0, f.limit).map(bookingOut),
+    items: await withTickets(rows.slice(0, f.limit).map(bookingOut), f.group === 'ticket'),
     total: count?.n ?? 0,
     nextCursor: rows.length > f.limit ? f.cursor + f.limit : null,
   };
 }
 
-export async function getBooking(ownerId: string, id: string) {
+/** One booking. whole = as its ticket (all slots paid together); false = just this slot. */
+export async function getBooking(ownerId: string, id: string, whole = true) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError('not_found', 'Booking not found.');
   const b = await one<BookingRow>(`${BOOKING_SELECT} where b.id = $1 and v.owner_id = $2`, [id, ownerId]);
   if (!b || !['confirmed', 'checked_in', 'completed', 'cancelled'].includes(b.status))
     throw new ApiError('not_found', 'Booking not found.');
-  return bookingOut(b);
+  return (await withTickets([bookingOut(b)], whole))[0]!;
 }
 
 // ── Day sheet: the day as it really is ───────────────────────────────────────────────────
@@ -419,6 +464,14 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   const ids = await tx(async (c) => {
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
     const player = await playerFor(c, b.guestPhone, b.guestEmail);
+    // One order for everything picked: one ticket, one QR code and one link for all the times.
+    const order = (
+      await c.query<{ id: string }>(
+        `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by)
+         values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5) returning id`,
+        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, ownerId],
+      )
+    ).rows[0]!.id;
     const out: string[] = [];
     for (const [i, p] of picks.entries()) {
       await c.query(
@@ -435,8 +488,8 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
       try {
         const r = await c.query<{ id: string }>(
           `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, source, price_lines, total,
-                                 confirmed_at, guest_name, guest_phone, note, created_by, guest_email)
-           values ($1, $16, $2, $3, $4, $5, $6, tstzrange($7, $8), 'confirmed', 'walkin', $9, $10, now(), $11, $12, $13, $14, $15) returning id`,
+                                 confirmed_at, guest_name, guest_phone, note, created_by, guest_email, order_id)
+           values ($1, $16, $2, $3, $4, $5, $6, tstzrange($7, $8), 'confirmed', 'walkin', $9, $10, now(), $11, $12, $13, $14, $15, $17) returning id`,
           [
             code,
             v.id,
@@ -454,6 +507,7 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
             ownerId,
             b.guestEmail,
             player,
+            order,
           ],
         );
         out.push(r.rows[0]!.id);
@@ -468,7 +522,8 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   });
   // The customer's ticket email (with the PDF): in the background, so the owner isn't kept waiting.
   void sendWalkinTicket(ids);
-  return { bookings: await Promise.all(ids.map((id) => getBooking(ownerId, id))) };
+  // All the slots are one ticket (one QR, one link): returned once, with every time on it.
+  return { bookings: [await getBooking(ownerId, ids[0]!)] };
 }
 
 // ── Edit a walk-in ────────────────────────────────────────────────────────────────────────
@@ -491,7 +546,7 @@ export const walkinEditInput = z
   .refine((x) => (x.day === undefined) === (x.start === undefined), { message: 'Send both day and start to move a booking.' });
 
 export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeof walkinEditInput>) {
-  const b = await getBooking(ownerId, id);
+  const b = await getBooking(ownerId, id, false);
   if (b.source !== 'walkin') throw new ApiError('forbidden', 'Only bookings you added can be edited. App bookings can only be cancelled.');
   if (b.status === 'cancelled') throw new ApiError('conflict', 'This booking was cancelled.');
   const moving = e.day !== undefined && (e.day !== b.day || e.start !== b.start);
@@ -580,8 +635,8 @@ export async function cancelBooking(ownerId: string, id: string, reason: string)
   const b = await getBooking(ownerId, id);
   if (b.status !== 'confirmed')
     throw new ApiError('conflict', b.status === 'cancelled' ? 'Already cancelled.' : 'Only upcoming bookings can be cancelled.');
-  // An app ticket of back-to-back slots is cancelled as a whole, like a player cancel.
-  const ids = b.customer.guest ? [id] : await ticketBookingIds(id);
+  // A booking is one ticket: all its slots are cancelled together, like a player cancel.
+  const ids = await ticketBookingIds(id);
   const res = await tx(async (c) => {
     const done = await c.query<{ id: string; user_id: string | null; venue_id: string; day: string }>(
       `update bookings b set status = 'cancelled', cancelled_at = now()
@@ -612,7 +667,15 @@ export async function checkIn(ownerId: string, id: string) {
   const b = await getBooking(ownerId, id);
   if (b.status === 'checked_in') throw new ApiError('conflict', 'Already checked in.');
   if (b.status !== 'confirmed' && b.status !== 'completed') throw new ApiError('conflict', 'This booking is cancelled.');
-  const ids = b.customer.guest ? [id] : await ticketBookingIds(id);
+  // One time block at a time, like the gate: this slot's block if it's still to come, else the
+  // ticket's current block; a booking that's over checks in this slot's block (late entry).
+  const slots = await ticketSlots(id);
+  const mine = blocksOf(slots.filter((s) => s.status !== 'cancelled')).find((x) => x.some((s) => s.id === id)) ?? [];
+  const open = (x: TicketSlot[]) => x.filter((s) => s.status === 'confirmed').map((s) => s.id);
+  const mineLive = mine.length && instant(mine.at(-1)!.day, mine.at(-1)!.end).getTime() > Date.now();
+  const admit = blockToAdmit(slots);
+  const ids = mineLive && open(mine).length ? open(mine) : admit.state === 'ok' ? admit.ids : open(mine);
+  if (!ids.length) throw new ApiError('conflict', 'Already checked in.');
   await tx(async (c) => {
     await c.query(
       `update bookings b set status = 'checked_in', checked_in_at = now() from venues v

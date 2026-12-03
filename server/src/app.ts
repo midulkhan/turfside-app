@@ -31,6 +31,7 @@ import * as auth from './services/auth';
 import * as pwl from './services/passwordless';
 import type { Realm } from './services/auth';
 import * as bookings from './services/bookings';
+import { blockToAdmit, ticketSlots, timesOf } from './services/ticket-groups';
 import * as owner from './services/owner';
 import * as matches from './services/matches';
 import * as reviews from './services/reviews';
@@ -990,24 +991,34 @@ export async function buildApp() {
       ['bookingId' in pass ? pass.bookingId : pass.code],
     );
     if (!b || b.owner_id !== ownerId) throw new ApiError('forbidden', 'This pass is for another venue.');
+    // One pass is the whole booking (every slot paid together, gaps and all). The gate admits one
+    // time block at a time: the earliest one that isn't over yet.
+    const slots = await ticketSlots(b.id);
+    const ids = slots.map((s) => s.id);
+    const admit = blockToAdmit(slots);
+    const live = slots.filter((s) => s.status !== 'cancelled');
+    const times = timesOf(live.length ? live : slots);
+    const at = admit.block.length ? { day: admit.block[0]!.day, start_min: admit.block[0]!.start, end_min: admit.block.at(-1)!.end } : {};
+    const status = b.status === 'cancelled' ? 'cancelled' : admit.state === 'ok' ? 'confirmed' : admit.state === 'used' ? 'checked_in' : b.status === 'confirmed' ? 'expired' : b.status;
     // Partial payments: what reception still has to collect for the whole ticket.
-    const ids = await bookings.ticketBookingIds(b.id);
     const m = await one<{ total: string; paid: string; partial: boolean }>(
       `select sum(total) total, sum(case when source = 'walkin' then total else coalesce(paid_online, total) end) paid, bool_or(pay_mode = 'partial') partial
          from bookings where id = any($1::uuid[])`,
       [ids],
     );
     const money = { total: Number(m?.total ?? b.total), paid: Number(m?.paid ?? b.total), partial: !!m?.partial };
-    return { b: { ...b, ...money }, ticket: 'ticket' in pass ? pass.ticket : null };
+    return { b: { ...b, ...at, status, times, ...money }, admit, ticket: 'ticket' in pass ? pass.ticket : null };
   };
-  const passView = (b: { id: string; code: string; status: string; day: string; start_min: number; end_min: number; total: number; paid: number; partial: boolean; venue_id: string; name: string; phone: string }) => ({
+  const passView = (b: { id: string; code: string; status: string; day: string; start_min: number; end_min: number; times: { day: string; start: number; end: number }[]; total: number; paid: number; partial: boolean; venue_id: string; name: string; phone: string }) => ({
     bookingId: b.id,
     code: b.code,
     status: b.status, // confirmed = can check in; checked_in = already used; cancelled/expired = refuse
     venueId: b.venue_id,
     day: b.day,
+    // The time this scan is for (the block the gate admits now); `times` lists the whole booking.
     start: b.start_min,
     end: b.end_min,
+    times: b.times,
     paid: b.paid,
     /** Partial payments: the ticket's price and what to collect at the gate (poisha). */
     total: b.total,
@@ -1024,15 +1035,20 @@ export async function buildApp() {
   });
 
   app.post('/v1/passes/check-in', { preHandler: requireOwner }, async (req) => {
-    const { b, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.userId);
-    // One pass admits its whole ticket: every back-to-back slot it covers (not other tickets).
-    const ids = await bookings.ticketBookingIds(b.id);
-    const done = await one<{ n: number }>(
-      `with u as (update bookings set status = 'checked_in' where id = any($1::uuid[]) and status = 'confirmed' returning 1)
-       select count(*)::int n from u`,
-      [ids],
-    );
-    if (!done?.n) throw new ApiError('conflict', b.status === 'checked_in' ? 'This pass was already used.' : 'This booking is cancelled or no longer valid.');
+    const { b, admit, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.userId);
+    // Admit the current time block only: the same QR works again for the booking's later times.
+    const done = admit.ids.length && b.status !== 'cancelled'
+      ? await one<{ n: number }>(
+          `with u as (update bookings set status = 'checked_in' where id = any($1::uuid[]) and status = 'confirmed' returning 1)
+           select count(*)::int n from u`,
+          [admit.ids],
+        )
+      : null;
+    if (!done?.n)
+      throw new ApiError(
+        'conflict',
+        b.status === 'cancelled' ? 'This booking is cancelled.' : admit.state === 'used' ? 'This pass was already used.' : admit.state === 'over' ? 'This booking is over.' : 'This booking is cancelled or no longer valid.',
+      );
     return { ok: true, code: b.code, booking: passView({ ...b, status: 'checked_in' }), ticket };
   });
 

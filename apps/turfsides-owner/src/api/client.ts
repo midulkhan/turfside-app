@@ -110,7 +110,7 @@ export const payouts = (cursor?: number, signal?: S) => request<Paged<Payout>>('
 
 // ── Bookings ──────────────────────────────────────────────────────────────
 export const bookings = (f: BookingFilter, signal?: S) =>
-  request<BookingPage>('GET', '/v1/owner/bookings', { query: { ...f, status: f.status === 'all' ? undefined : f.status, source: f.source === 'all' ? undefined : f.source }, signal });
+  request<BookingPage>('GET', '/v1/owner/bookings', { query: { group: 'ticket', ...f, status: f.status === 'all' ? undefined : f.status, source: f.source === 'all' ? undefined : f.source }, signal });
 export const booking = (id: string, signal?: S) => request<Booking>('GET', `/v1/owner/bookings/${enc(id)}`, { signal });
 export const createWalkin = (
   body: { venueId: string; day: string; starts: number[]; guestName: string; guestPhone: string; guestEmail: string; amount?: number; note?: string },

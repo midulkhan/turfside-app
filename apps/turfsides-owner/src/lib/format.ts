@@ -60,6 +60,21 @@ export function timeRange(start: number, end: number) {
   const same = period(start) === period(end);
   return `${clock(start, !same)}–${clock(end)}`;
 }
+/**
+ * Every time on a booking, by day: "Today, 7:00–8:00 PM, 9:00–10:00 PM; Sun 22, 7:00–8:00 PM".
+ * One booking is one ticket; slots with a gap between them are listed one after another.
+ */
+export function timesLabel(b: { day: string; start: number; end: number; times?: { day: string; start: number; end: number }[] }, dayLabel: (day: string) => string = shortDay) {
+  const times = b.times?.length ? b.times : [b];
+  const parts: string[] = [];
+  let day = '';
+  for (const t of times) {
+    if (t.day !== day) parts.push(`${dayLabel(t.day)}, ${timeRange(t.start, t.end)}`);
+    else parts[parts.length - 1] += `, ${timeRange(t.start, t.end)}`;
+    day = t.day;
+  }
+  return parts.join('; ');
+}
 export const toHHMM = (m: number) => {
   const x = ((m % 1440) + 1440) % 1440;
   return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;

@@ -37,6 +37,7 @@ import m032 from '../db/migrations/032_partial_payment.sql';
 import m033 from '../db/migrations/033_passwordless.sql';
 import m034 from '../db/migrations/034_venue_ever_published.sql';
 import m035 from '../db/migrations/035_owner_passwordless.sql';
+import m036 from '../db/migrations/036_walkin_orders.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -74,6 +75,7 @@ const MIGRATIONS: [string, string][] = [
   ['033_passwordless', m033],
   ['034_venue_ever_published', m034],
   ['035_owner_passwordless', m035],
+  ['036_walkin_orders', m036],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

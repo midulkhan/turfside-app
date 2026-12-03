@@ -11,7 +11,9 @@ import { emailEnabled, sendEmail, type Attachment } from '../lib/email';
 import { ticketPdf } from '../lib/ticket-pdf';
 import { addDays } from '../lib/time';
 
-import { appSubtitle, pdfName, ticketById, type TicketView } from './tickets';
+import { timesOf } from './ticket-groups';
+
+import { pdfName, ticketById, timesLine, type TicketView } from './tickets';
 
 // ── Data ─────────────────────────────────────────────────────────────────────
 
@@ -37,7 +39,9 @@ type SlotRow = {
   owner_id: string | null;
 };
 
-export type Ticket = { leadId: string; code: string; day: string; start: number; end: number; pitch: string; amount: number; url?: string };
+type Times = { day: string; start: number; end: number }[];
+/** One ticket (one QR) per booking. day/start/end are its first time; `times` lists every time block. */
+export type Ticket = { leadId: string; code: string; day: string; start: number; end: number; times: Times; pitch: string; amount: number; url?: string };
 
 export type BookingMail = {
   player: { name: string; phone: string; email: string | null };
@@ -55,23 +59,19 @@ export type BookingMail = {
   bookedAt: Date;
 };
 
-/** Back-to-back slots on the same day and pitch read as one ticket (the app does the same). */
+/** All slots paid together are one ticket with one QR code; its times are listed block by block. */
 function toTickets(rows: SlotRow[]): Ticket[] {
-  const out: Ticket[] = [];
-  for (const r of rows) {
-    const last = out.at(-1);
-    const pitch = r.pitch ?? 'Main pitch';
-    if (last && last.day === r.day && last.end === r.start_min && last.pitch === pitch) {
-      last.end = r.end_min;
-      last.amount += r.total;
-    } else out.push({ leadId: r.id, code: r.code, day: r.day, start: r.start_min, end: r.end_min, pitch, amount: r.total });
-  }
+  if (!rows.length) return [];
   // A session listed under a day but starting after midnight (start ≥ 24:00) happens on the next
   // calendar date: the email shows the real date, so nobody turns up a day late.
-  return out.map((t) => {
+  const times = timesOf(rows.map((r) => ({ day: r.day, start: r.start_min, end: r.end_min }))).map((t) => {
     const shift = t.start >= 1440 ? 1440 : 0;
-    return { ...t, day: shift ? addDays(t.day, 1) : t.day, start: t.start - shift, end: t.end - shift, amount: Math.round(t.amount / 100) };
+    return { day: shift ? addDays(t.day, 1) : t.day, start: t.start - shift, end: t.end - shift };
   });
+  const r0 = rows[0]!;
+  const pitches = [...new Set(rows.map((r) => r.pitch ?? 'Main pitch'))];
+  const amount = Math.round(rows.reduce((n, r) => n + Number(r.total), 0) / 100);
+  return [{ leadId: r0.id, code: r0.code, ...times[0]!, times, pitch: pitches.join(', '), amount }];
 }
 
 /** Sends both emails for a just-confirmed payment. Never throws. */
@@ -228,10 +228,13 @@ const headline = (title: string, sub: string) => `<tr><td class="px" align="cent
 <h1 class="h1" style="margin:0;font-family:${SERIF};font-weight:500;font-size:26px;line-height:34px;color:${C.ink};letter-spacing:-0.2px">${title}</h1>
 <p style="margin:12px 0 0;font-size:16px;line-height:24px;color:${C.dim}">${sub}</p></td></tr>`;
 
-const ticketLines = (t: Ticket[]) =>
-  t.map((x) => `<div style="margin:0 0 2px">${esc(shortDay(x.day))} · ${esc(timeRange(x.start, x.end))}</div>`).join('');
+/** Every time block across the tickets, in order. */
+const allTimes = (t: Ticket[]) => t.flatMap((x) => x.times);
 
-const totalMinutes = (t: Ticket[]) => t.reduce((n, x) => n + (x.end - x.start), 0);
+const ticketLines = (t: Ticket[]) =>
+  allTimes(t).map((x) => `<div style="margin:0 0 2px">${esc(shortDay(x.day))} · ${esc(timeRange(x.start, x.end))}</div>`).join('');
+
+const totalMinutes = (t: Ticket[]) => allTimes(t).reduce((n, x) => n + (x.end - x.start), 0);
 
 // ── Player ───────────────────────────────────────────────────────────────────
 
@@ -256,7 +259,7 @@ function ticketLinks(t: Ticket[]) {
 
 export function playerEmail(m: BookingMail) {
   const t0 = m.tickets[0];
-  const many = m.tickets.length > 1;
+  const many = allTimes(m.tickets).length > 1;
   const v = m.venue;
   const walkin = m.source === 'walkin';
   const when = `${shortDay(t0.day)}, ${clock(t0.start)}`;
@@ -282,9 +285,9 @@ export function playerEmail(m: BookingMail) {
     ? `${esc(v.name)} booked this for you. Your ticket is attached${m.onApp ? ' and in your TurfSides app' : ''}. See you on the pitch.`
     : 'Your booking has been confirmed. See you on the pitch.';
   const atTurf = walkin
-    ? `show the QR code at the front desk: it’s in the attached PDF and on your ticket page${m.onApp ? ', and in the TurfSides app under Bookings' : ''}.${many ? ` Each time slot has its own ticket.` : ''}
+    ? `show the QR code at the front desk: it’s in the attached PDF and on your ticket page${m.onApp ? ', and in the TurfSides app under Bookings' : ''}.${many ? ` One QR code covers all your times.` : ''}
     Need to change or cancel? Contact ${esc(v.name)} directly.`
-    : `show your entry pass in the TurfSides app at the front desk.${many ? ` Your ${m.tickets.length} time slots each have their own pass in the app.` : ''}
+    : `show your entry pass in the TurfSides app at the front desk.${many ? ` One pass covers all your times.` : ''}
     Need to cancel? Open the booking in the app; the turf’s refund policy is shown there.`;
   const body = `${headline(`Congratulations, ${esc(first(m.player.name))}!`, sub)}
 <tr><td class="px" style="padding:24px 28px 0">
@@ -329,7 +332,7 @@ ${ticketLinks(m.tickets)}
     '',
     `${v.name}${place(v) ? ` (${place(v)})` : ''}`,
     `Booking ${t0.code}`,
-    ...m.tickets.map((x) => `${longDay(x.day)}, ${timeRange(x.start, x.end)}`),
+    ...allTimes(m.tickets).map((x) => `${longDay(x.day)}, ${timeRange(x.start, x.end)}`),
     `Duration: ${duration(totalMinutes(m.tickets))}`,
     `Pitch: ${[t0.pitch, v.format].filter(Boolean).join(' · ')}`,
     `Address: ${fullAddress(v)}`,
@@ -353,7 +356,7 @@ ${ticketLinks(m.tickets)}
 
 export function ownerEmail(m: BookingMail, ownerName: string) {
   const t0 = m.tickets[0];
-  const many = m.tickets.length > 1;
+  const many = allTimes(m.tickets).length > 1;
   const v = m.venue;
   const subject = `New booking: ${v.name}, ${shortDay(t0.day)} ${clock(t0.start)}`;
   const phone = phoneIntl(m.player.phone);
@@ -379,7 +382,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
         <td valign="top" style="padding-right:14px">
           <p style="margin:0;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:${C.faint};font-weight:600">${esc(v.name)}</p>
           <p class="h2" style="margin:8px 0 0;font-family:${SERIF};font-size:24px;line-height:30px;font-weight:600;color:${C.ink}">${esc(shortDay(t0.day))}, <span style="white-space:nowrap">${esc(clock(t0.start))}</span></p>
-          <p style="margin:4px 0 0;font-size:14px;color:${C.dim}">${many ? `${m.tickets.length} time slots` : esc(timeRange(t0.start, t0.end))} · ${esc(duration(totalMinutes(m.tickets)))}</p>
+          <p style="margin:4px 0 0;font-size:14px;color:${C.dim}">${many ? `${allTimes(m.tickets).length} times` : esc(timeRange(t0.start, t0.end))} · ${esc(duration(totalMinutes(m.tickets)))}</p>
         </td>
         <td class="paidcol" valign="top" align="right" style="width:150px">
           <p style="margin:0;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:${C.faint};font-weight:600">Paid</p>
@@ -416,7 +419,8 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     '',
     `Customer: ${m.player.name}`,
     `Phone: ${phone}`,
-    ...m.tickets.map((x) => `${longDay(x.day)}, ${timeRange(x.start, x.end)} (${x.code})`),
+    ...allTimes(m.tickets).map((x) => `${longDay(x.day)}, ${timeRange(x.start, x.end)}`),
+    `Booking code: ${m.tickets.map((x) => x.code).join(', ')}`,
     `Duration: ${duration(totalMinutes(m.tickets))}`,
     `Pitch: ${[t0.pitch, v.format].filter(Boolean).join(' · ')}`,
     `Paid: ${taka(m.paid)} via bKash${m.trxId ? ` (transaction ${m.trxId})` : ''}`,
@@ -435,7 +439,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
 /** The ticket PDF for these tickets (one page each), built now, never stored. */
 export const pdfOf = (t: TicketView[]) =>
   ticketPdf(
-    t.filter((x) => x.pass).map((x) => ({ title: x.venue.name, subtitle: appSubtitle(x), code: x.code, pass: x.pass })),
+    t.filter((x) => x.pass).map((x) => ({ title: x.venue.name, subtitle: timesLine(x.times), code: x.code, pass: x.pass })),
     `TurfSides ticket ${t.map((x) => x.code).join(', ')}`,
   );
 
@@ -464,7 +468,7 @@ export async function sendWalkinTicket(bookingIds: string[], opts: { to?: string
       source: 'walkin',
       onApp: !!t0.userId,
       venue: { name: v.name, area: v.area, city: v.city, address: v.address, lat: v.lat, lng: v.lng, mapUrl: v.mapUrl, format: v.format },
-      tickets: list.map((t) => ({ leadId: t.id, code: t.code, day: t.day, start: t.start, end: t.end, pitch: t.pitch, amount: t.amount, url: t.url })),
+      tickets: list.map((t) => ({ leadId: t.id, code: t.code, day: t.day, start: t.start, end: t.end, times: t.times, pitch: t.pitch, amount: t.amount, url: t.url })),
       paid: list.reduce((n, t) => n + t.amount, 0),
       trxId: null,
       note: null,

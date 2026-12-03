@@ -117,8 +117,10 @@ export type Booking = {
   passToken: string;
   /** Open spots posted on this booking (detail only). */
   matchId?: string | null;
-  /** Booked slots this ticket covers: back-to-back slots bought together merge into one ticket. */
+  /** Booked slots this ticket covers: every slot bought together is one ticket (one QR). */
   slotCount?: number;
+  /** The ticket's times, one per run of back-to-back slots (day/start/end are the first). Older servers omit it. */
+  times?: { day: DayKey; start: number; end: number }[];
   /** Other tickets from the same payment (slots that weren't back to back). */
   otherTickets?: OtherTicket[];
   /** The customer's note to the turf, added at checkout. */

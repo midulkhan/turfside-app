@@ -8,7 +8,7 @@
  * given to the person who booked (their email, their app, the owner's dashboard).
  *
  * The QR is the same signed entry pass the app shows (TSP2…), so reception scans and checks it in
- * the same way. Back-to-back slots bought together are one ticket, like in the app.
+ * the same way. Everything booked together is one ticket (gaps and all), like in the app.
  */
 import { randomBytes } from 'node:crypto';
 
@@ -17,6 +17,8 @@ import { one, q } from '../db';
 import { ApiError } from '../errors';
 import { instant } from '../lib/time';
 import { signPass2 } from '../lib/tokens';
+
+import { sameTicket, ticketStatus, timesOf } from './ticket-groups';
 
 export const TICKET_TOKEN = /^[A-Za-z0-9]{23}$/;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -84,22 +86,13 @@ const maskPhone = (p: string) => (p.length >= 7 ? `${p.slice(0, 3)}${'*'.repeat(
 const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 /**
- * App tickets: the back-to-back slots of the same payment that this one belongs to (same day and
- * pitch, all cancelled or none), first slot first. Others: just this slot.
+ * The slots on this booking's ticket: everything booked together (same order, all cancelled or
+ * none), first slot first. A booking without an order is a ticket on its own.
  */
 async function runOf(r: Row) {
   if (!r.order_id) return [r];
   const all = await q<Row>(`${SELECT} where b.order_id = $1 and b.status = any($2::text[]) order by b.day, b.start_min`, [r.order_id, SHOWN]);
-  let group: Row[] = [];
-  for (const x of all) {
-    const last = group.at(-1);
-    const joins = last && last.day === x.day && last.end_min === x.start_min && last.pitch_id === x.pitch_id && (last.status === 'cancelled') === (x.status === 'cancelled');
-    if (!joins) {
-      if (group.some((g) => g.id === r.id)) break;
-      group = [];
-    }
-    group.push(x);
-  }
+  const group = all.filter((x) => sameTicket(x, r));
   return group.some((g) => g.id === r.id) ? group : [r];
 }
 
@@ -108,11 +101,14 @@ export type TicketView = Awaited<ReturnType<typeof view>>;
 async function view(r: Row) {
   const run = await runOf(r);
   const lead = run[0]!;
-  const start = lead.start_min;
-  const end = run.at(-1)!.end_min;
+  // Its times: one per block of back-to-back slots. start/end are the first block.
+  const times = timesOf(run.map((x) => ({ day: x.day, start: x.start_min, end: x.end_min })));
+  const start = times[0]!.start;
+  const end = times[0]!.end;
+  const last = times.at(-1)!;
   const amount = Math.round(run.reduce((n, x) => n + Number(x.total), 0) / 100);
-  const endAt = instant(lead.day, end).getTime();
-  const status = lead.status === 'confirmed' && endAt < Date.now() ? 'completed' : lead.status;
+  const endAt = instant(last.day, last.end).getTime();
+  const status = run.length > 1 ? ticketStatus(run.map((x) => ({ status: x.status, day: x.day, end: x.end_min }))) : lead.status === 'confirmed' && endAt < Date.now() ? 'completed' : lead.status;
   const walkin = lead.source === 'walkin';
   // Walk-ins carry the name and phone the turf took; app bookings the player's own.
   const name = (walkin ? lead.guest_name : null) ?? lead.user_name ?? lead.guest_name ?? 'Guest';
@@ -130,6 +126,7 @@ async function view(r: Row) {
           date: lead.day,
           from: hhmm(start),
           to: hhmm(end),
+          ...(times.length > 1 ? { slots: times.map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
           name,
           phone: maskPhone(phone),
           paid: amount,
@@ -146,6 +143,8 @@ async function view(r: Row) {
     day: lead.day,
     start,
     end,
+    /** Every time on the ticket, in order (one entry per block of back-to-back slots). */
+    times,
     amount,
     name,
     phone: phone ? `+880${phone}` : null,
@@ -229,6 +228,21 @@ export const appRange = (start: number, end: number) => {
 export const appSubtitle = (t: { day: string; start: number; end: number }) => {
   const d = new Date(`${t.day}T00:00:00Z`);
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} · ${appRange(t.start, t.end)}`;
+};
+/**
+ * Every time on a ticket in one line: "Sat 21 · 8:00–9:00 AM, 11:00 AM–12:00 PM"; another day
+ * starts with its own date ("…; Sun 22 · 6:00–7:00 PM").
+ */
+export const timesLine = (times: { day: string; start: number; end: number }[]) => {
+  const parts: string[] = [];
+  let day = '';
+  for (const t of times) {
+    if (t.day !== day) {
+      parts.push(appSubtitle(t));
+      day = t.day;
+    } else parts[parts.length - 1] += `, ${appRange(t.start, t.end)}`;
+  }
+  return parts.join('; ');
 };
 /** The ticket PDF's file name. */
 export const pdfName = (code: string) => `TurfSides-ticket-${code.replace(/[^A-Za-z0-9-]/g, '')}.pdf`;

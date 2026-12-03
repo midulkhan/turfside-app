@@ -19,7 +19,7 @@ import { useCreateWalkin, useDaySheet } from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
-import { relDay, shortDay, taka, timeRange, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
+import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, Field, Header, Loading, T, goBack } from '@/ui/kit';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
@@ -296,7 +296,7 @@ function Done({ bookings }: { bookings: Booking[] }) {
   const share = async (b: Booking) => {
     const url = await linkOf(b);
     await Share.share({
-      message: `Your TurfSides ticket ${b.code}: ${b.venue.name}, ${shortDay(b.day)} ${timeRange(b.start, b.end)}\n${url}`,
+      message: `Your TurfSides ticket ${b.code}: ${b.venue.name}, ${timesLabel(b)}\n${url}`,
     });
   };
   const copy = async (b: Booking) => {
@@ -315,7 +315,7 @@ function Done({ bookings }: { bookings: Booking[] }) {
               <T weight="semibold">{taka(b.amount)}</T>
             </View>
             <T size={13} color={c.dim}>
-              {b.customer.name} · {relDay(b.day)}, {timeRange(b.start, b.end)}
+              {b.customer.name} · {timesLabel(b, relDay)}
             </T>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button

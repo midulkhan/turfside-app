@@ -8,7 +8,7 @@ import { useInbox } from '@/api/queries';
 import { useLive } from '@/api/realtime';
 import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { fromPoisha, relDay, shortDay, taka, takaShort, timeRange } from '@/lib/format';
+import { fromPoisha, relDay, shortDay, taka, takaShort, timeRange, timesLabel } from '@/lib/format';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -194,7 +194,10 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
   const { c } = useTheme();
   const walkin = b.source === 'walkin';
   const cancelled = b.status === 'cancelled';
-  const sub = [showDay ? relDay(b.day) : null, timeRange(b.start, b.end), showVenue ? b.venue.name : null].filter(Boolean).join(' · ');
+  // Every time on the ticket; the day is left out when the list is already grouped by day.
+  const times = b.times?.length ? b.times : [b];
+  const when = !showDay && times.every((t) => t.day === b.day) ? times.map((t) => timeRange(t.start, t.end)).join(', ') : timesLabel(b, relDay);
+  const sub = [when, showVenue ? b.venue.name : null].filter(Boolean).join(' · ');
   return (
     <Pressable
       accessibilityRole="button"
@@ -229,7 +232,7 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
         <T weight="semibold" numberOfLines={1}>
           {b.customer.name}
         </T>
-        <T size={12} color={c.dim} numberOfLines={1}>
+        <T size={12} color={c.dim} numberOfLines={2}>
           {sub}
         </T>
         <T size={12} color={walkin && !cancelled ? c.limeText : cancelled ? c.danger : c.dim} numberOfLines={1}>

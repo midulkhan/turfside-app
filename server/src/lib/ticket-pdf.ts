@@ -16,7 +16,7 @@ import { brandFonts } from './og-card';
 export type PdfTicket = {
   /** The turf's name (card title). */
   title: string;
-  /** "Sat 21 · 8:00–9:00 PM" */
+  /** "Sat 21 · 8:00–9:00 PM"; a ticket with several days reads "Sat 21 · …; Sun 22 · …" (one line per day). */
   subtitle: string;
   /** The booking code under the QR: "TS-261121-5130". */
   code: string;
@@ -85,16 +85,22 @@ function qrSvg(value: string, size: number): El {
   };
 }
 
+/** The subtitle's lines: one per day of the ticket. */
+const subLines = (t: PdfTicket) => t.subtitle.split('; ');
+/** Page height: taller by a line for each extra day on the ticket. */
+const pageH = (t: PdfTicket) => PAGE_H + (subLines(t).length - 1) * 18;
+
 function card(t: PdfTicket): El {
   const line = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
-  return h('div', { width: PAGE_W, height: PAGE_H, backgroundColor: PAGE_BG, alignItems: 'center', justifyContent: 'center', fontFamily: 'Geist' }, [
+  const extra = pageH(t) - PAGE_H;
+  return h('div', { width: PAGE_W, height: PAGE_H + extra, backgroundColor: PAGE_BG, alignItems: 'center', justifyContent: 'center', fontFamily: 'Geist' }, [
     h(
       'div',
-      { width: CARD_W, height: CARD_H, backgroundColor: '#FFFFFF', borderRadius: 32, padding: PAD, flexDirection: 'column', alignItems: 'center' },
+      { width: CARD_W, height: CARD_H + extra, backgroundColor: '#FFFFFF', borderRadius: 32, padding: PAD, flexDirection: 'column', alignItems: 'center' },
       [
-        h('div', { flexDirection: 'column', alignSelf: 'stretch', height: 40 }, [
+        h('div', { flexDirection: 'column', alignSelf: 'stretch', height: 40 + extra }, [
           h('div', { ...line, fontSize: 17, lineHeight: '22px', fontWeight: 700, color: INK }, t.title),
-          h('div', { ...line, fontSize: 14, lineHeight: '18px', fontWeight: 500, color: DIM }, t.subtitle),
+          ...subLines(t).map((s) => h('div', { ...line, fontSize: 14, lineHeight: '18px', fontWeight: 500, color: DIM }, s)),
         ]),
         h('div', { marginTop: 16, padding: 6, backgroundColor: '#FFFFFF', borderRadius: 12 }, [qrSvg(t.pass, QR_BOX - 12)]),
         h('div', { marginTop: 16, fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: 1, color: INK }, t.code),
@@ -111,7 +117,7 @@ function card(t: PdfTicket): El {
 /** One page's pixels (RGB). */
 async function renderPage(t: PdfTicket) {
   const fonts = await brandFonts();
-  const svg = await satori(card(t) as never, { width: PAGE_W, height: PAGE_H, fonts });
+  const svg = await satori(card(t) as never, { width: PAGE_W, height: pageH(t), fonts });
   const r = new Resvg(svg, { fitTo: { mode: 'width', value: PAGE_W * SCALE }, background: PAGE_BG }).render();
   const { width, height } = r;
   const rgba = r.pixels;
@@ -122,7 +128,7 @@ async function renderPage(t: PdfTicket) {
     rgb[j + 1] = rgba[i + 1]!;
     rgb[j + 2] = rgba[i + 2]!;
   }
-  return { width, height, data: deflateSync(rgb, { level: 9 }) };
+  return { width, height, h: pageH(t), data: deflateSync(rgb, { level: 9 }) };
 }
 
 /** PDF strings: only plain ASCII, with the delimiters escaped. */
@@ -145,11 +151,11 @@ export async function ticketPdf(tickets: PdfTicket[], title = 'TurfSides ticket'
       p.data,
       '\nendstream',
     ]);
-    const draw = `q ${PAGE_W} 0 0 ${PAGE_H} 0 0 cm /Im0 Do Q`;
+    const draw = `q ${PAGE_W} 0 0 ${p.h} 0 0 cm /Im0 Do Q`;
     const content = add([`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`]);
     kids.push(
       add([
-        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`,
+        `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${PAGE_W} ${p.h}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`,
       ]),
     );
   }

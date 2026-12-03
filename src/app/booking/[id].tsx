@@ -21,11 +21,24 @@ import { ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
 import { useBooking } from '@/features/api/queries';
 import type { OtherTicket } from '@/features/api/types';
+import type { DayKey } from '@/lib/time';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
 import { formatDuration, formatRange, weekday, dayOfMonth } from '@/lib/time';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
+
+/** "Sat 21 · 8:00–9:00 AM, 11:00 AM–12:00 PM; Sun 22 · …": every time on one ticket. */
+function timesText(times: { day: DayKey; start: number; end: number }[]) {
+  const parts: string[] = [];
+  let day = '';
+  for (const t of times) {
+    if (t.day !== day) parts.push(`${weekday(t.day)} ${dayOfMonth(t.day)} · ${formatRange(t.start, t.end)}`);
+    else parts[parts.length - 1] += `, ${formatRange(t.start, t.end)}`;
+    day = t.day;
+  }
+  return parts.join('; ');
+}
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -67,6 +80,8 @@ export default function BookingTicket() {
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
   const { data: b, isError, error, refetch } = useBooking(id);
+  // Every time on this ticket (one QR covers them all); older servers send only the one.
+  const times = b?.times?.length ? b.times : b ? [{ day: b.day, start: b.start, end: b.end }] : [];
   const justBooked = fresh === '1';
   const [finding, setFinding] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -155,14 +170,23 @@ export default function BookingTicket() {
                     <Clock3 size={22} color={colors.ink} strokeWidth={1.7} />
                     <View style={styles.whenText}>
                       <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
-                        {b ? formatRange(b.start, b.end) : ' '}
+                        {b ? (times.length > 1 ? `${times.length} times` : formatRange(b.start, b.end)) : ' '}
                       </Text>
                       <Text variant="label" color={colors.textMuted}>
-                        {b ? formatDuration(b.end - b.start) : ''}
+                        {b ? formatDuration(times.reduce((n, t) => n + (t.end - t.start), 0)) : ''}
                       </Text>
                     </View>
                   </View>
                 </View>
+                {times.length > 1 ? (
+                  <View style={styles.times}>
+                    {times.map((t) => (
+                      <Text key={`${t.day}-${t.start}`} variant="label" color={colors.textMuted}>
+                        {weekday(t.day)} {dayOfMonth(t.day)} · {formatRange(t.start, t.end)}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
               </View>
               <TicketDivider />
               <View style={styles.pass}>
@@ -276,7 +300,7 @@ export default function BookingTicket() {
           value={b.passToken}
           code={b.code}
           title={b.venue.name}
-          subtitle={`${weekday(b.day)} ${dayOfMonth(b.day)} · ${formatRange(b.start, b.end)}`}
+          subtitle={timesText(times)}
           onClose={() => setQrOpen(false)}
         />
       ) : null}
@@ -347,6 +371,7 @@ const styles = createStyles(() => ({
   venueName: { fontSize: 20, lineHeight: 26 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   when: { flexDirection: 'row', alignItems: 'center', marginTop: space[3], marginBottom: space[4] },
+  times: { gap: 2, marginTop: -space[2], marginBottom: space[4] },
   whenCol: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   whenText: { flex: 1 },
   caps: { fontFamily: 'Geist_700Bold', fontSize: 15 },

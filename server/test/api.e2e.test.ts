@@ -290,7 +290,7 @@ d('TurfSides API', () => {
     expect((await call('GET', '/v1/me/notifications', undefined, b.accessToken)).json[0].title).toBe('Payment received');
   });
 
-  it('back-to-back slots make one ticket; a separate slot in the same payment gets its own', async () => {
+  it('every slot in one payment is one ticket with one QR, gaps and all', async () => {
     const u = await newUser('Two Tickets');
     const day = new Date(Date.now() + 6 * 3600_000 + 11 * 86400_000).toISOString().slice(0, 10);
     const free = ((await call('GET', `/v1/venues/v_badda_pitch/slots?day=${day}`)).json.slots as Json[]).filter((x) => x.status === 'available');
@@ -305,27 +305,27 @@ d('TurfSides API', () => {
     const st = await call('GET', `/v1/payments/${pay.json.paymentId}`, undefined, u.accessToken);
     expect(st.json.status).toBe('confirmed');
 
-    // My bookings: two tickets, one payment.
+    // My bookings: one ticket for the whole payment, listing its two times.
     const all = (await call('GET', '/v1/me/bookings?filter=all&limit=10', undefined, u.accessToken)).json;
-    expect(all.items).toHaveLength(2);
-    const joined = all.items.find((x: Json) => x.slotCount === 2);
-    const single = all.items.find((x: Json) => x.slotCount === 1);
-    // The joined ticket runs first start → last end, costs both slots, and one QR says so.
-    expect(joined).toMatchObject({ start: s1.start, end: s2.end, amountPaid: s1.price + s2.price });
-    expect(single).toMatchObject({ start: s3.start, end: s3.end, amountPaid: s3.price });
-    expect(joined.code).not.toBe(single.code);
+    expect(all.items).toHaveLength(1);
+    const joined = all.items[0];
+    expect(joined).toMatchObject({ slotCount: 3, start: s1.start, end: s2.end, amountPaid: s1.price + s2.price + s3.price });
+    expect(joined.times).toEqual([
+      { day, start: s1.start, end: s2.end },
+      { day, start: s3.start, end: s3.end },
+    ]);
+    expect(joined.otherTickets ?? []).toEqual([]);
+    // One QR, and it lists both times.
     const pass = JSON.parse(joined.passToken.slice(joined.passToken.indexOf('{')));
-    expect(pass).toMatchObject({ code: joined.code, paid: (s1.price + s2.price) / 100 });
-    expect(pass.slots).toBeUndefined();
-    // Each ticket points at the other one from the same payment.
-    expect(joined.otherTickets.map((t: Json) => t.id)).toEqual([single.id]);
-    expect(single.otherTickets.map((t: Json) => t.id)).toEqual([joined.id]);
-    // Opening the second slot of the joined ticket opens that ticket.
-    const s2Booking = (await call('GET', `/v1/bookings/${joined.id}`, undefined, u.accessToken)).json;
-    expect(s2Booking).toMatchObject({ id: joined.id, start: s1.start, end: s2.end, slotCount: 2 });
-    // The next game on top is the joined ticket, whole.
+    expect(pass).toMatchObject({ code: joined.code, paid: (s1.price + s2.price + s3.price) / 100 });
+    expect(pass.slots).toHaveLength(2);
+    // Opening any slot of it opens the same ticket.
+    const again = (await call('GET', `/v1/bookings/${joined.id}`, undefined, u.accessToken)).json;
+    expect(again).toMatchObject({ id: joined.id, start: s1.start, end: s2.end, slotCount: 3 });
+    expect(again.times).toHaveLength(2);
+    // The next game on top is the ticket, whole.
     const open = (await call('GET', '/v1/me/bookings?filter=open&limit=10', undefined, u.accessToken)).json;
-    expect(open.next).toMatchObject({ id: joined.id, end: s2.end });
+    expect(open.next).toMatchObject({ id: joined.id });
     // Others can't see it.
     expect((await call('GET', `/v1/bookings/${joined.id}`, undefined, a.accessToken)).status).toBe(404);
   });

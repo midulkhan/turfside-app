@@ -107,6 +107,10 @@ export type Booking = {
   customer: Customer;
   note: string | null;
   orderId: string | null;
+  /** Every time on this booking's ticket (back-to-back slots merged); day/start/end are the first. */
+  times?: { day: string; start: number; end: number }[];
+  /** Every slot on the ticket. */
+  slotIds?: string[];
   createdAt: string;
   confirmedAt: string | null;
   cancelledAt: string | null;
@@ -307,6 +311,8 @@ export type PassBooking = {
   day: string;
   start: number;
   end: number;
+  /** Every time on the booking (one QR covers them all); day/start/end = the time this scan admits. */
+  times?: { day: string; start: number; end: number }[];
   paid: number;
   total: number;
   dueAtVenue: number;

@@ -6,7 +6,7 @@
 import { config } from '../config';
 import { qrSvgMarkup } from '../lib/ticket-pdf';
 
-import { appRange, appSubtitle, pdfName, type TicketView } from './tickets';
+import { appRange, pdfName, timesLine, type TicketView } from './tickets';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const taka = (n: number) => `৳${n.toLocaleString('en-IN')}`;
@@ -87,16 +87,18 @@ export function ticketPage(t: (TicketView & { url: string }) | null) {
   const rows: [string, string][] = [
     ['Status', state.pill],
     ['Turf', `${esc(v.name)}${place(v) ? `<br><span style="color:#5C6468;font-weight:400">${esc(place(v))}</span>` : ''}`],
-    ['Date', esc(longDay(t.day))],
-    ['Time', esc(appRange(t.start, t.end))],
-    ['Duration', esc(duration(t.end - t.start))],
+    // One ticket covers every time booked together; list each block when there's more than one.
+    ...(t.times.length > 1
+      ? [['Times', [...new Set(t.times.map((x) => x.day))].map((d) => `${esc(longDay(d))}<br>${t.times.filter((x) => x.day === d).map((x) => esc(appRange(x.start, x.end))).join('<br>')}`).join('<br><br>')] as [string, string]]
+      : [['Date', esc(longDay(t.day))] as [string, string], ['Time', esc(appRange(t.start, t.end))] as [string, string]]),
+    ['Duration', esc(duration(t.times.reduce((n, x) => n + (x.end - x.start), 0)))],
     ['Pitch', esc([t.pitch, v.format].filter(Boolean).join(' · '))],
     ['Booked for', esc(t.name)],
     [t.source === 'walkin' ? 'Amount' : 'Paid', `${taka(t.amount)}${t.source === 'walkin' ? '' : ' <span style="color:#8A9196;font-weight:400">via bKash</span>'}`],
   ];
   const html = shell(
     `${t.code} · ${v.name} · TurfSides`,
-    `<div class="qr"><div class="head"><p class="t">${esc(v.name)}</p><p class="s">${esc(appSubtitle(t))}</p></div>${qr}</div>
+    `<div class="qr"><div class="head"><p class="t">${esc(v.name)}</p><p class="s">${esc(timesLine(t.times))}</p></div>${qr}</div>
 <div class="card">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span>${b}</span></div>`).join('')}</div>
 <div class="btns">
   ${t.pass ? `<a class="btn dark" href="${esc(t.url)}/${esc(pdfName(t.code))}" download>Download ticket (PDF)</a>` : ''}

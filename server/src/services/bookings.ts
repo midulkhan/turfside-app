@@ -10,6 +10,7 @@ import { addDays, dhakaToday, instant, isDayKey, minutesNowInDhaka, priceFor, se
 import { signPass, signPass2 } from '../lib/tokens';
 
 import { onBookingCancelled } from './matches';
+import { sameTicket, ticketSlots, ticketStatus, timesOf } from './ticket-groups';
 import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules } from './venues';
 
 const BOOKING_COLS = `id, code, user_id, venue_id, day::text, start_min, end_min, status, hold_expires_at, price_lines, total, order_id, note, source,
@@ -22,9 +23,9 @@ type Slot = { id: string; code: string; day: string; start: number; end: number;
 const VISIBLE = "status in ('confirmed','checked_in','completed','cancelled')";
 
 /**
- * Tickets from slots: back-to-back slots on the same day (one payment) make one ticket
- * ("1:30–4:00"); a gap starts another. Returns, for every booking id in these orders, the run
- * (ticket) it belongs to, and for each order all of its runs.
+ * Tickets from slots: everything booked in one payment is one ticket (one QR), gaps and all;
+ * cancelled slots of it make a ticket of their own (services/ticket-groups.ts). Returns, for every
+ * booking id in these orders, the ticket's slots, and for each order all of its tickets.
  */
 async function runsFor(userId: string, rows: { id: string; order_id?: string | null }[]) {
   const orders = [...new Set(rows.map((r) => r.order_id).filter((x): x is string => !!x))];
@@ -48,10 +49,8 @@ async function runsFor(userId: string, rows: { id: string; order_id?: string | n
       total: Number(x.total),
     };
     const runs = byOrder.get(x.order_id) ?? [];
-    const last = runs.at(-1)?.at(-1);
-    // Same ticket only if it starts exactly when the previous slot ends, same day, same state.
-    const joins = last && last.day === slot.day && last.end === slot.start && (last.status === 'cancelled') === (slot.status === 'cancelled');
-    if (joins) runs.at(-1)!.push(slot);
+    const run = runs.find((t) => sameTicket(t[0]!, slot));
+    if (run) run.push(slot);
     else runs.push([slot]);
     byOrder.set(x.order_id, runs);
   }
@@ -60,11 +59,10 @@ async function runsFor(userId: string, rows: { id: string; order_id?: string | n
 }
 
 /** The bookings one ticket covers (for check-in): its back-to-back slots, or just itself. */
+/** Every booking on the same ticket as this one (any account, walk-ins included). */
 export async function ticketBookingIds(bookingId: string) {
-  const b = await one<{ id: string; order_id: string | null; user_id: string }>('select id, order_id, user_id from bookings where id = $1', [bookingId]);
-  if (!b?.order_id) return [bookingId];
-  const run = (await runsFor(b.user_id, [b])).byId.get(b.id);
-  return run ? run.map((x) => x.id) : [bookingId];
+  const all = await ticketSlots(bookingId);
+  return all.length ? all.map((x) => x.id) : [bookingId];
 }
 
 /** A ticket's neighbours: the other tickets bought in the same payment. */
@@ -73,17 +71,11 @@ const otherTickets = (runs: Slot[][] | undefined, run: Slot[]) =>
     .filter((r) => r[0].id !== run[0].id)
     .map((r) => ({ id: r[0].id, code: r[0].code, day: r[0].day, start: r[0].start, end: r.at(-1)!.end, status: r[0].status }));
 
-/** SQL: one row per ticket (first slot of each run of back-to-back slots), for the lists. */
+/** SQL: one row per ticket (its first slot: one per payment, cancelled slots apart), for the lists. */
 const TICKET_ROWS = (where: string) => `select * from (
-    select x.*, row_number() over (partition by coalesce(order_id, id), run order by day, start_min) rn from (
-      select y.*, sum(brk) over (partition by coalesce(order_id, id) order by day, start_min rows unbounded preceding) run from (
-        select ${BOOKING_COLS},
-          case when lag(end_min) over w = start_min and lag(day) over w = day
-                    and (lag(status) over w = 'cancelled') = (status = 'cancelled') then 0 else 1 end brk
-          from bookings where ${where}
-          window w as (partition by coalesce(order_id, id) order by day, start_min)
-      ) y
-    ) x
+    select ${BOOKING_COLS},
+      row_number() over (partition by coalesce(order_id, id), (status = 'cancelled') order by day, start_min) rn
+      from bookings where ${where}
   ) b where rn = 1`;
 
 /** Who booked: printed on the entry pass. */
@@ -396,25 +388,30 @@ export async function getHold(userId: string, holdId: string) {
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] = [], others: ReturnType<typeof otherTickets> = []) {
-  // A ticket of back-to-back slots shows as one: first start to last end, all of it paid.
+  // A ticket of several slots shows as one. Its times are blocks of back-to-back slots; start/end
+  // are the first block (older apps show those), `times` has them all.
   const merged = run.length > 1;
-  const start = merged ? run[0].start : b.start_min;
-  const end = merged ? run.at(-1)!.end : b.end_min;
+  const times = merged ? timesOf(run) : [{ day: b.day, start: b.start_min, end: b.end_min }];
+  const start = times[0]!.start;
+  const end = times[0]!.end;
+  const lastTime = times.at(-1)!;
   const total = merged ? run.reduce((t, x) => t + x.total, 0) : Number(b.total);
   // Walk-ins never go through the app: what the turf charged is what's shown.
   const paid = b.source === 'walkin' ? total : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total);
   const v = await getVenueRow(b.venue_id).catch(() => null);
-  const endAt = instant(b.day, end).getTime();
-  const status = b.status === 'confirmed' && endAt < Date.now() ? 'completed' : b.status;
+  const endAt = instant(lastTime.day, lastTime.end).getTime();
+  const status = merged ? ticketStatus(run) : b.status === 'confirmed' && endAt < Date.now() ? 'completed' : b.status;
   return {
     id: b.id,
     code: b.code,
     venue: v
       ? { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats, latitude: v.lat, longitude: v.lng }
       : { id: b.venue_id, name: 'Turf', area: '', city: '', photo: null, formats: [], latitude: 0, longitude: 0 },
-    day: b.day,
+    day: times[0]!.day,
     start,
     end,
+    /** Every time on this ticket, in order (one entry per block of back-to-back slots). */
+    times,
     amountPaid: paid,
     /** The ticket's full price; `dueAtVenue` is what's left to pay at the turf (partial payment). */
     total,
@@ -423,9 +420,9 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     // Walk-ins were booked (and paid, if at all) at the turf: the app shows "via the turf".
     method: (b.source === 'walkin' ? 'the turf' : 'bKash') as 'bKash',
     status,
-    /** How many booked slots this ticket covers (back-to-back slots merge into one ticket). */
+    /** How many booked slots this ticket covers (all slots booked together are one ticket). */
     slotCount: merged ? run.length : 1,
-    /** Other tickets bought in the same payment (slots that weren't back to back). */
+    /** Other tickets from the same payment (only its cancelled slots, now: everything else is on this one). */
     otherTickets: others,
     /** The customer's note to the turf, added at checkout. */
     note: b.note ?? null,
@@ -440,9 +437,10 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
               area: v?.area ?? '',
               pitch: b.pitch_name ?? 'Main pitch',
               format: v?.formats?.[0] ?? '',
-              date: b.day,
+              date: times[0]!.day,
               from: hhmm(start),
               to: hhmm(end),
+              ...(times.length > 1 ? { slots: times.map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
               name: holder.name,
               phone: maskPhone(holder.phone),
               paid: Math.round(paid / 100),

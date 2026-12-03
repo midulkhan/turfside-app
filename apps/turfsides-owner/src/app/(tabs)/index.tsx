@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBookings } from '@/api/queries';
 import { useVenue } from '@/api/venue';
-import { ago, initials, relDay, taka, timeRange } from '@/lib/format';
+import { ago, initials, relDay, taka, timesLabel } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Loading, T } from '@/ui/kit';
 import { DaySchedule } from '@/ui/day-schedule';
 import { useTheme } from '@/ui/theme';
@@ -72,7 +72,7 @@ export default function Home() {
                 <Pressable
                   key={b.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${b.customer.name}, ${kind}, ${relDay(b.day)} ${timeRange(b.start, b.end)}, ${taka(b.amount)}`}
+                  accessibilityLabel={`${b.customer.name}, ${kind}, ${timesLabel(b, relDay)}, ${taka(b.amount)}`}
                   onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
                   style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.line, backgroundColor: pressed ? c.muted : 'transparent' })}
                 >
@@ -91,8 +91,8 @@ export default function Home() {
                     <T weight="semibold" numberOfLines={1}>
                       {b.customer.name}
                     </T>
-                    <T size={12} color={c.dim} numberOfLines={1}>
-                      {kind} · {relDay(b.day)}, {timeRange(b.start, b.end)}
+                    <T size={12} color={c.dim} numberOfLines={2}>
+                      {kind} · {timesLabel(b, relDay)}
                     </T>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
