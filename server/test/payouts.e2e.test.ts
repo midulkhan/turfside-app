@@ -79,9 +79,9 @@ d('owner earnings and payouts', () => {
     expect((await call('GET', '/v1/admin/payouts/preview')).status).toBe(401);
     expect((await call('GET', '/v1/admin/payouts/preview', undefined, undefined, { 'X-Admin-Key': 'wrong' })).status).toBe(401);
 
-    // 1) Three slots paid in one order (not back to back: three tickets): three sales of ৳2,500 → ৳2,446.25 each.
+    // 1) Three bookings, paid one at a time (each its own ticket): three sales of ৳2,500 → ৳2,446.25 each.
     const p1 = await newUser('player', 'Rafi');
-    await pay(p1.accessToken, [slots[0].id, slots[2].id, slots[4].id]);
+    for (const i of [0, 2, 4]) await pay(p1.accessToken, [slots[i].id]);
     let e = await earnings();
     expect(e.unit).toBe('poisha');
     expect(e.commissionPercent).toBe(2.15);
