@@ -165,9 +165,10 @@ export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQ
   );
   // Walk-ins: money the turf takes itself (never through TurfSides, so no commission).
   const [w] = await q<{ made: string; made_amount: string; cancelled: string; cancelled_amount: string }>(
-    `select count(*) filter (where status <> 'cancelled' and created_at >= $2 and created_at < $3) made,
+    // Counted per booking (all slots booked together are one), like the bookings list.
+    `select count(distinct coalesce(order_id, id)) filter (where status <> 'cancelled' and created_at >= $2 and created_at < $3) made,
             coalesce(sum(total) filter (where status <> 'cancelled' and created_at >= $2 and created_at < $3), 0) made_amount,
-            count(*) filter (where status = 'cancelled' and cancelled_at >= $2 and cancelled_at < $3) cancelled,
+            count(distinct coalesce(order_id, id)) filter (where status = 'cancelled' and cancelled_at >= $2 and cancelled_at < $3) cancelled,
             coalesce(sum(total) filter (where status = 'cancelled' and cancelled_at >= $2 and cancelled_at < $3), 0) cancelled_amount
        from bookings where venue_id = any($1::text[]) and source = 'walkin'`,
     [venueIds, from, to],

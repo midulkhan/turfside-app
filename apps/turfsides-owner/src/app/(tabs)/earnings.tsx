@@ -10,14 +10,17 @@ import { Card, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
-const RANGES: { key: EarningsRange; label: string }[] = [
-  { key: '24h', label: '24 hours' },
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
-  { key: '1y', label: '1 year' },
+const RANGES: { key: EarningsRange; label: string; span: string }[] = [
+  { key: '24h', label: '24 hours', span: 'last 24 hours' },
+  { key: '7d', label: '7 days', span: 'last 7 days' },
+  { key: '30d', label: '30 days', span: 'last 30 days' },
+  { key: '1y', label: '1 year', span: 'last year' },
 ];
 
-/** Money from app bookings (poisha). Walk-in money is taken at the turf and only shown as a count. */
+/**
+ * Everything the turf made in the period (poisha): app bookings after commission plus walk-ins
+ * taken at the turf, then the nightly payout of the app money.
+ */
 export default function EarningsScreen() {
   const { c } = useTheme();
   const { filterId } = useVenue();
@@ -30,7 +33,7 @@ export default function EarningsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <AppHeader eyebrow="App bookings · paid every night at 12:00 AM" title="Earnings" />
+      <AppHeader eyebrow="App bookings and walk-ins" title="Earnings" />
       <View style={{ marginHorizontal: 16, flexDirection: 'row', gap: 4, backgroundColor: c.chip, borderRadius: 14, padding: 4 }}>
         {RANGES.map((r) => {
           const on = r.key === range;
@@ -62,41 +65,55 @@ export default function EarningsScreen() {
           />
         }
       >
-        <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 12 }}>
+        {/* Everything made in the period: app money (after commission) plus walk-ins. */}
+        <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <T size={13} color={c.heroDim}>
-              Next payout · tonight at 12:00 AM
+              Total · {RANGES.find((r) => r.key === range)!.span}
             </T>
             <View style={{ backgroundColor: c.lime, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 }}>
               <T size={11} weight="semibold" color={c.onLime}>
-                All turfs
+                {filterId ? 'This turf' : 'All turfs'}
               </T>
             </View>
           </View>
           <T size={36} weight="bold" color="#ffffff" style={{ letterSpacing: -0.7 }}>
-            {q.data ? fromPoisha(q.data.balance.nextPayout) : '—'}
+            {e ? fromPoisha(e.earnings + e.walkins.amount) : '—'}
           </T>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <T size={13} color={c.heroDim} style={{ flex: 1 }}>
+          <T size={13} color={c.heroDim}>
+            {e ? `App ${fromPoisha(e.earnings)} · Walk-ins ${fromPoisha(e.walkins.amount)}` : ' '}
+          </T>
+        </View>
+
+        {/* App money comes to you every night; walk-in money you already have. */}
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T size={12.5} color={c.dim}>
+              Next payout · tonight at 12:00 AM
+            </T>
+            <T size={22} weight="bold">
+              {q.data ? fromPoisha(q.data.balance.nextPayout) : '—'}
+            </T>
+            <T size={12.5} color={c.dim}>
               {!q.data
                 ? ' '
                 : q.data.balance.pending < 0
                   ? `${fromPoisha(-q.data.balance.pending)} of refunds come off it`
                   : q.data.balance.pendingEntries
-                    ? `${nb(q.data.balance.pendingEntries, 'booking')} not paid out yet`
-                    : 'Nothing pending yet'}
+                    ? `${nb(q.data.balance.pendingEntries, 'app booking')} not paid out yet`
+                    : 'No app bookings waiting'}
             </T>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/payouts')}
-              style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.heroLine, justifyContent: 'center' }}
-            >
-              <T size={13} weight="semibold" color="#ffffff">
-                Payout history
-              </T>
-            </Pressable>
           </View>
-        </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/payouts')}
+            style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.line, justifyContent: 'center' }}
+          >
+            <T size={13} weight="semibold">
+              Payout history
+            </T>
+          </Pressable>
+        </Card>
 
         {q.error && !q.data ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null}
 
