@@ -114,7 +114,7 @@ export default function Profile() {
           </Pressable>
           <View style={{ alignItems: 'center' }}>
             <T size={11} weight="semibold" color={c.dim} style={{ letterSpacing: 1.6 }}>
-              TURFSIDES OWNER
+              TURFSIDES PARTNER
             </T>
             <T size={20} weight="semibold">
               {user?.name}

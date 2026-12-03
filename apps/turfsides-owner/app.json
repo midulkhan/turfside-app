@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TurfSides Owner",
+    "name": "TurfSides Partner",
     "slug": "turfsides-owner",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -35,15 +35,15 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "TurfSides Owner uses your photos for your turf, tournament and profile pictures.",
-          "cameraPermission": "TurfSides Owner uses the camera to scan players' ticket QR codes and to take turf photos.",
+          "photosPermission": "TurfSides Partner uses your photos for your turf, tournament and profile pictures.",
+          "cameraPermission": "TurfSides Partner uses the camera to scan players' ticket QR codes and to take turf photos.",
           "microphonePermission": false
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "TurfSides Owner uses the camera to scan players' ticket QR codes at the gate.",
+          "cameraPermission": "TurfSides Partner uses the camera to scan players' ticket QR codes at the gate.",
           "recordAudioAndroid": false
         }
       ],

@@ -128,10 +128,10 @@ export function AuthShell({
           keyboardShouldPersistTaps="handled"
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-            <View accessibilityRole="header" accessibilityLabel="TurfSides Owner" style={{ gap: 4 }}>
+            <View accessibilityRole="header" accessibilityLabel="TurfSides Partner" style={{ gap: 4 }}>
               <Wordmark height={20} />
               <T size={10} weight="semibold" color={k.mutedFg} style={{ letterSpacing: 1.8, lineHeight: 12 }}>
-                OWNER
+                PARTNER
               </T>
             </View>
             <Pressable

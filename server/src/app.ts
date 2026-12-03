@@ -96,7 +96,7 @@ async function requireOwner(req: FastifyRequest) {
   const h = req.headers.authorization;
   if (!h?.startsWith('Bearer ')) throw new ApiError('unauthorized', 'Please sign in.');
   req.user = await verifyAccess(h.slice(7), 'owner').catch(() => {
-    throw new ApiError('unauthorized', 'Please sign in with your turf owner account.');
+    throw new ApiError('unauthorized', 'Please sign in with your TurfSides Partner account.');
   });
 }
 /** Either kind of account (photo uploads). */

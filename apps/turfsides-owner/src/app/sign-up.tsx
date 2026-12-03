@@ -112,7 +112,7 @@ export default function SignUp() {
             <IconTile>
               <PitchIcon color={icon} />
             </IconTile>
-            <AuthTitle title="List your turf" sub="Create your owner account. Players book and pay in the TurfSides app." />
+            <AuthTitle title="List your turf" sub="Create your TurfSides Partner account. Players book and pay in the TurfSides app." />
             <View style={{ gap: 12 }}>
               <AuthInput value={form.name} onChangeText={set('name')} placeholder="Your full name" autoComplete="name" textContentType="name" autoCapitalize="words" autoFocus />
               <AuthInput

@@ -57,7 +57,7 @@ d('owner passwordless', () => {
     // Unknown owner email is told so plainly.
     const none = await call('POST', `${O}/email/start`, { email: freshEmail('nobody') });
     expect(none.status).toBe(404);
-    expect(none.json.error.message).toMatch(/turf owner account/);
+    expect(none.json.error.message).toMatch(/TurfSides Partner account/);
   });
 
   it('refuses duplicates, counts wrong codes, and resends on the same ticket', async () => {

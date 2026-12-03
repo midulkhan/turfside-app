@@ -33,7 +33,7 @@ import { T } from '@/ui/kit';
  */
 const STEPS = ['email', 'code'] as const;
 type Step = (typeof STEPS)[number];
-const NOT_OWNER = 'This account isn’t a turf owner account. Sign in with the account you use for the owner dashboard.';
+const NOT_OWNER = 'This account isn’t a TurfSides Partner account. Sign in with the account you use for the Partner dashboard.';
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 const message = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong. Try again.');
 

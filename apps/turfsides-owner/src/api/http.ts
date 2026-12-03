@@ -1,8 +1,8 @@
 import { tokens } from './tokens';
 import { ApiError, type ApiErrorCode, type Session } from './types';
 
-/** "TurfSides Owner · iPhone 16 · iOS 27.0", shown under the owner's Signed-in devices. */
-let DEVICE = encodeURIComponent('TurfSides Owner · Phone');
+/** "TurfSides Partner · iPhone 16 · iOS 27.0", shown under the owner's Signed-in devices. */
+let DEVICE = encodeURIComponent('TurfSides Partner · Phone');
 export function setDeviceLabel(label: string) {
   DEVICE = encodeURIComponent(label.slice(0, 60));
 }

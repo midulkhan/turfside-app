@@ -165,7 +165,7 @@ export default function BookingDetail() {
                 />
               ) : (
                 <T size={12} color={c.dim} align="center">
-                  Add the customer’s email on the owner dashboard to send them the ticket.
+                  Add the customer’s email on the Partner dashboard to send them the ticket.
                 </T>
               )
             ) : null}

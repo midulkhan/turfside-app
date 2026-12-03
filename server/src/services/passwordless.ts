@@ -166,7 +166,7 @@ export async function signinStart(rawEmail: unknown, ip: string, realm: Realm = 
     throw new ApiError(
       'not_found',
       realm === 'owner'
-        ? 'We couldn’t find a turf owner account with this email. Check the spelling, or create an account.'
+        ? 'We couldn’t find a TurfSides Partner account with this email. Check the spelling, or create an account.'
         : 'We couldn’t find a TurfSides account with this email. Check the spelling, or create a new account.',
       'email',
     );

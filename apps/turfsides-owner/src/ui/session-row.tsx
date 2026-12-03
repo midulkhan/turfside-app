@@ -26,7 +26,7 @@ export function useSessionActions(day: string) {
   const remove = useRemoveBlock();
   const reopen = (s: DaySession) => {
     if (!s.block) return;
-    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the owner dashboard to remove it.');
+    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
     Alert.alert('Open this time again?', `${timeRange(s.start, s.end)} becomes bookable in the app at once.`, [
       { text: 'Keep closed', style: 'cancel' },
       { text: 'Open again', onPress: () => remove.mutate(s.block!.id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },
@@ -36,7 +36,7 @@ export function useSessionActions(day: string) {
   /** Open a closed time again without asking (the action sheet already asked). */
   const reopenNow = (s: DaySession) => {
     if (!s.block) return;
-    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the owner dashboard to remove it.');
+    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
     remove.mutate(s.block.id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) });
   };
   return { reopen, closeOne, reopenNow };

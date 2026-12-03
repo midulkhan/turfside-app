@@ -398,7 +398,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
 </td></tr>
 <tr><td class="px" style="padding:16px 28px 0">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.soft};border-radius:16px"><tr><td style="padding:16px 18px;font-size:13.5px;line-height:21px;color:${C.dim}">
-    <strong style="color:${C.ink}">When they arrive:</strong> ${esc(first(m.player.name))} will show an entry-pass QR. Scan it with the TurfSides owner app to check them in, or check them in from Schedule on your dashboard.
+    <strong style="color:${C.ink}">When they arrive:</strong> ${esc(first(m.player.name))} will show an entry-pass QR. Scan it with the TurfSides Partner app to check them in, or check them in from Schedule on your dashboard.
   </td></tr></table>
 </td></tr>
 <tr><td class="px" align="center" style="padding:30px 40px 36px">

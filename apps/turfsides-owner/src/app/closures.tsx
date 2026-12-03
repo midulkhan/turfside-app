@@ -22,7 +22,7 @@ export default function Closures() {
   const remove = useRemoveBlock();
 
   const ask = (id: string, label: string, tournament: boolean) => {
-    if (tournament) return Alert.alert('Tournament closure', 'Change the tournament on the owner dashboard to remove it.');
+    if (tournament) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
     Alert.alert('Open this time again?', `${label} becomes bookable in the app at once.`, [
       { text: 'Keep closed', style: 'cancel' },
       { text: 'Open again', onPress: () => remove.mutate(id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },

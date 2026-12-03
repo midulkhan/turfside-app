@@ -115,7 +115,7 @@ export default function Scan() {
               Allow the camera to scan tickets
             </T>
             <T size={13} color={c.dim} align="center">
-              TurfSides Owner only uses the camera here, to read ticket QR codes.
+              TurfSides Partner only uses the camera here, to read ticket QR codes.
             </T>
             <Button label={perm.canAskAgain ? 'Allow camera' : 'Open Settings to allow it'} onPress={() => void (perm.canAskAgain ? requestPerm() : Linking.openSettings())} />
           </Card>

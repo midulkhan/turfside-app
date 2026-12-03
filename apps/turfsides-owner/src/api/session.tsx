@@ -17,7 +17,7 @@ type Ctx = {
 };
 const SessionCtx = createContext<Ctx | null>(null);
 
-const NOT_OWNER = 'This account isn’t a turf owner account. Sign in with the account you use for the owner dashboard.';
+const NOT_OWNER = 'This account isn’t a TurfSides Partner account. Sign in with the account you use for the Partner dashboard.';
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
