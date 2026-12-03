@@ -21,24 +21,12 @@ import { ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
 import { useBooking } from '@/features/api/queries';
 import type { OtherTicket } from '@/features/api/types';
-import type { DayKey } from '@/lib/time';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
+import { ticketTimes, timesText } from '@/lib/ticket-times';
 import { formatDuration, formatRange, weekday, dayOfMonth } from '@/lib/time';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
-
-/** "Sat 21 · 8:00–9:00 AM, 11:00 AM–12:00 PM; Sun 22 · …": every time on one ticket. */
-function timesText(times: { day: DayKey; start: number; end: number }[]) {
-  const parts: string[] = [];
-  let day = '';
-  for (const t of times) {
-    if (t.day !== day) parts.push(`${weekday(t.day)} ${dayOfMonth(t.day)} · ${formatRange(t.start, t.end)}`);
-    else parts[parts.length - 1] += `, ${formatRange(t.start, t.end)}`;
-    day = t.day;
-  }
-  return parts.join('; ');
-}
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -81,7 +69,7 @@ export default function BookingTicket() {
   const scrolled = useScrolled();
   const { data: b, isError, error, refetch } = useBooking(id);
   // Every time on this ticket (one QR covers them all); older servers send only the one.
-  const times = b?.times?.length ? b.times : b ? [{ day: b.day, start: b.start, end: b.end }] : [];
+  const times = b ? ticketTimes(b) : [];
   const justBooked = fresh === '1';
   const [finding, setFinding] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
