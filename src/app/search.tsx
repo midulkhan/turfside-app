@@ -91,7 +91,7 @@ export default function Search() {
           <Input
             containerStyle={styles.flex}
             icon={SearchIcon}
-            placeholder="Search turfs, areas or turf ID"
+            placeholder="Search turfs, areas, or turf IDs"
             value={text}
             onChangeText={setText}
             autoFocus

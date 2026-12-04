@@ -110,7 +110,7 @@ export default function CloseTime() {
           </T>
           <Segments items={KINDS} value={kind} onChange={setKind} />
         </View>
-        <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Floodlight repair" maxLength={200} />
+        <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Lighting repair" maxLength={200} />
         {error ? (
           <Card tone="orange">
             <T size={13} color={c.orange}>

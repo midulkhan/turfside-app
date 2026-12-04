@@ -388,7 +388,7 @@ function ChallengeSheet({ match, visible, onClose }: { match: Match; visible: bo
             {match.venue.name} · {whenLabel(match)} · {versusLabel(match.format)}
           </Text>
         </View>
-        <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="E.g. Uttara Kings" maxLength={40} autoCapitalize="words" />
+        <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="e.g., Uttara Kings" maxLength={40} autoCapitalize="words" />
         <Text variant="labelStrong">Your team’s level</Text>
         <View style={styles.choices}>
           {LEVELS.map((l) => (
@@ -689,7 +689,7 @@ export function CreateMatchSheet({
             </Text>
           </View>
           {opponent ? (
-            <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="E.g. Badda FC" maxLength={40} autoCapitalize="words" />
+            <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="e.g., Badda FC" maxLength={40} autoCapitalize="words" />
           ) : (
             <Input label="Match name" value={title} onChangeText={setTitle} placeholder={`${part} ${booking.format}`} maxLength={60} />
           )}

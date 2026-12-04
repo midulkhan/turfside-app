@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowRight, Banknote, CalendarDays, Check, ChevronRight, Clock3, Maximize2, MapPin, Ticket, X } from 'lucide-react-native';
+import { ArrowRight, Banknote, CalendarDays, Check, ChevronRight, Clock3, Maximize2, MapPin, Ticket, UsersRound, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
@@ -10,7 +10,6 @@ import { CreateMatchSheet } from '@/components/match/match-ui';
 import { TicketDivider, TicketSurface } from '@/components/ticket/notch';
 import { SessionList } from '@/components/ticket/session-list';
 import { QRCode, QRPopup } from '@/components/ticket/qr-code';
-import { AvatarStack } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { Overline, ScreenHeader } from '@/components/ui/headers';
 import { IconButton } from '@/components/ui/icon-button';
@@ -245,7 +244,9 @@ export default function BookingTicket() {
               accessibilityRole="button"
               onPress={() => (b.matchId ? router.push({ pathname: '/match/[id]', params: { id: b.matchId } }) : setFinding(true))}>
               <Card tone="lime" style={styles.tip}>
-                <AvatarStack names={['Rafi Ahmed', 'Sami Khan', 'Tanvir Islam']} size={38} />
+                <View style={styles.teamIcon}>
+                  <UsersRound size={19} color={colors.lime} strokeWidth={2.4} />
+                </View>
                 <View style={styles.flex}>
                   <Text variant="bodyStrong" color={colors.charcoal}>
                     {b.matchId ? 'Manage your post' : 'Need players or an opponent?'}
@@ -413,6 +414,7 @@ const styles = createStyles(() => ({
   },
   actions: { flexDirection: 'row', gap: space[3] },
   tip: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingVertical: space[4] },
+  teamIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
   darkArrow: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
   back: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
   noPass: {

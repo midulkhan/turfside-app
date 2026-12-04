@@ -58,12 +58,12 @@ export default function Staff() {
           <T size={16} weight="semibold">
             Add staff
           </T>
-          <Field label="Name" value={name} onChangeText={setName} placeholder="Rafi Ahmed" maxLength={80} autoCapitalize="words" />
+          <Field label="Name" value={name} onChangeText={setName} placeholder="Full name" maxLength={80} autoCapitalize="words" />
           <Field
             label="Email"
             value={email}
             onChangeText={setEmail}
-            placeholder="rafi@example.com"
+            placeholder="name@example.com"
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}

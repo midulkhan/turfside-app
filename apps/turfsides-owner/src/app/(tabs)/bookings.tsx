@@ -227,7 +227,7 @@ export default function Bookings() {
             <TextInput
               value={text}
               onChangeText={setText}
-              placeholder="Name, phone or code"
+              placeholder="Name, phone, or code"
               placeholderTextColor={c.subtle}
               autoCapitalize="none"
               autoCorrect={false}

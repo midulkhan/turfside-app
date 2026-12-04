@@ -266,7 +266,7 @@ export default function PickLocation() {
               </View>
               {preset === 'Other' ? (
                 <Input
-                  placeholder="Name this place, e.g. Friend’s house"
+                  placeholder="Name this place, e.g., Friend’s house"
                   value={custom}
                   onChangeText={setCustom}
                   maxLength={30}

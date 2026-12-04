@@ -226,7 +226,7 @@ export default function Walkin() {
               value={paidNow}
               onChangeText={setPaidNow}
               keyboardType="number-pad"
-              placeholder="All of it"
+              placeholder="Full amount"
               error={problems.paid}
             />
           </View>
@@ -236,7 +236,7 @@ export default function Walkin() {
             {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' this week; later weeks are paid each week' : ''}. You can mark it paid on the booking.
           </T>
         ) : null}
-        <Field label="Note" value={note} onChangeText={setNote} placeholder="Only you see it" maxLength={300} />
+        <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <T size={12} color={c.dim}>

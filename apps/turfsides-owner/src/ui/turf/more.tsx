@@ -40,7 +40,7 @@ export function Facilities({ d, up, err, at, section }: EditorProps) {
               accessibilityLabel="New facility"
               value={custom}
               onChangeText={setCustom}
-              placeholder="e.g. Rooftop"
+              placeholder="e.g., Rooftop"
               maxLength={40}
               onSubmitEditing={addCustom}
               returnKeyType="done"
@@ -64,7 +64,7 @@ export function Facilities({ d, up, err, at, section }: EditorProps) {
               accessibilityLabel={`Rule ${i + 1}`}
               value={r}
               onChangeText={(t) => up((x) => ({ rules: x.rules.map((y, j) => (j === i ? t : y)) }))}
-              placeholder="Only turf boots or trainers on the pitch."
+              placeholder="Turf shoes or sneakers only on the field."
               maxLength={120}
               error={!!err('rules') && r.trim().length < 2}
               style={{ flex: 1 }}
@@ -111,7 +111,7 @@ export function Policy({ d, up, err, at, section }: EditorProps) {
           onChangeText={(policy) => up(() => ({ policy }))}
           multiline
           maxLength={MAX_POLICY}
-          placeholder="Free cancellation up to 24 hours before kick-off."
+          placeholder="Free cancellation up to 24 hours before start time."
           error={err('policy')}
         />
         <T size={12} color={c.dim} align="right" tabular>

@@ -180,7 +180,7 @@ function SetCard({
           accessibilityLabel="Set name"
           value={s.name}
           onChangeText={(name) => change(() => ({ name }))}
-          placeholder="Set name, e.g. Ramadan"
+          placeholder="Set name, e.g., Ramadan"
           maxLength={40}
           error={tried && !s.name.trim()}
           style={{ flex: 1, fontSize: 15 }}

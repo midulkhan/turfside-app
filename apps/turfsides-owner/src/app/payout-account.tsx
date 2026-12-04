@@ -34,17 +34,32 @@ export default function PayoutAccountScreen() {
   return <Form key={q.data.account?.updatedAt ?? 'new'} saved={q.data.account} />;
 }
 
+type Draft = { name: string; number: string; bank: string; branch: string; routing: string };
+const EMPTY: Draft = { name: '', number: '', bank: '', branch: '', routing: '' };
+
 function Form({ saved }: { saved: PayoutAccount | null }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const set = useSetPayoutAccount();
   const remove = useRemovePayoutAccount();
   const [method, setMethod] = useState<PayoutMethod>(saved?.method ?? 'bkash');
-  const [name, setName] = useState(saved?.accountName ?? '');
-  const [number, setNumber] = useState(saved?.accountNumber ?? '');
-  const [bank, setBank] = useState(saved?.bankName ?? '');
-  const [branch, setBranch] = useState(saved?.branch ?? '');
-  const [routing, setRouting] = useState(saved?.routing ?? '');
+  // Each method keeps its own fields: only the saved one starts filled in, so a bKash number never
+  // shows under Bank (or Nagad, Rocket) unless the owner types it there.
+  const [drafts, setDrafts] = useState<Partial<Record<PayoutMethod, Draft>>>(() =>
+    saved
+      ? {
+          [saved.method]: {
+            name: saved.accountName ?? '',
+            number: saved.accountNumber ?? '',
+            bank: saved.bankName ?? '',
+            branch: saved.branch ?? '',
+            routing: saved.routing ?? '',
+          },
+        }
+      : {},
+  );
+  const { name, number, bank, branch, routing } = drafts[method] ?? EMPTY;
+  const edit = (k: keyof Draft) => (v: string) => setDrafts((d) => ({ ...d, [method]: { ...(d[method] ?? EMPTY), [k]: v } }));
   const isBank = method === 'bank';
 
   const save = () => {
@@ -79,11 +94,11 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
         <Segments items={PAYOUT_METHODS.map((m) => ({ key: m.key, label: m.label }))} value={method} onChange={setMethod} />
 
         <Card style={{ gap: 12 }}>
-          <Field label="Name on the account" value={name} onChangeText={setName} placeholder="Karim Uddin" autoCapitalize="words" maxLength={120} />
+          <Field label="Name on the account" value={name} onChangeText={edit('name')} placeholder="Full name as on the account" autoCapitalize="words" maxLength={120} />
           <Field
             label={isBank ? 'Account number' : `${PAYOUT_METHODS.find((m) => m.key === method)!.label} number`}
             value={number}
-            onChangeText={setNumber}
+            onChangeText={edit('number')}
             placeholder={isBank ? '1234567890123' : '01711000000'}
             keyboardType="number-pad"
             maxLength={isBank ? 24 : 16}
@@ -91,9 +106,9 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
           />
           {isBank ? (
             <>
-              <Field label="Bank" value={bank} onChangeText={setBank} placeholder="BRAC Bank" autoCapitalize="words" maxLength={120} />
-              <Field label="Branch" value={branch} onChangeText={setBranch} placeholder="Savar" autoCapitalize="words" maxLength={120} />
-              <Field label="Routing number (optional)" value={routing} onChangeText={setRouting} placeholder="9 digits" keyboardType="number-pad" maxLength={9} />
+              <Field label="Bank" value={bank} onChangeText={edit('bank')} placeholder="BRAC Bank" autoCapitalize="words" maxLength={120} />
+              <Field label="Branch" value={branch} onChangeText={edit('branch')} placeholder="Savar" autoCapitalize="words" maxLength={120} />
+              <Field label="Routing number (optional)" value={routing} onChangeText={edit('routing')} placeholder="9 digits" keyboardType="number-pad" maxLength={9} />
             </>
           ) : null}
           {set.error ? (

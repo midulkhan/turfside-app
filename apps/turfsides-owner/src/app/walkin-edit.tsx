@@ -97,7 +97,7 @@ function Form({ b }: { b: Booking }) {
         <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
         <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Their ticket (QR code) is emailed here." />
         <Field label="Amount charged" value={amount} onChangeText={setAmount} keyboardType="number-pad" hint="This is what counts in your revenue." />
-        <Field label="Note" value={note} onChangeText={setNote} placeholder="Only you see it" maxLength={300} />
+        <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
 
         <View style={{ gap: 8 }}>
           <T size={13} weight="medium" color={c.dim}>

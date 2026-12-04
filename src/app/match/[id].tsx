@@ -368,7 +368,7 @@ function TitleSheet({ visible, initial, saving, onClose, onSave }: { visible: bo
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.sheet}>
         <Text variant="h2">Match name</Text>
-        <Input value={value} onChangeText={setValue} maxLength={60} placeholder="e.g. Friday football crew" autoFocus returnKeyType="done" onSubmitEditing={() => ok && onSave(value.trim())} />
+        <Input value={value} onChangeText={setValue} maxLength={60} placeholder="e.g., Friday night crew" autoFocus returnKeyType="done" onSubmitEditing={() => ok && onSave(value.trim())} />
         <Button label="Save" onPress={() => onSave(value.trim())} disabled={!ok} loading={saving} />
       </View>
     </Sheet>

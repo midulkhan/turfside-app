@@ -287,7 +287,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
           value={limit}
           onChangeText={setLimit}
           keyboardType="number-pad"
-          placeholder="e.g. 50 for the first 50 bookings"
+          placeholder="e.g., 50 for the first 50 bookings"
           maxLength={6}
         />
         <Field
@@ -295,7 +295,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
           value={minSpend}
           onChangeText={setMinSpend}
           keyboardType="number-pad"
-          placeholder="e.g. 2000"
+          placeholder="e.g., 2000"
           maxLength={7}
         />
 

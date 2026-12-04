@@ -209,7 +209,7 @@ function ReviewSheet({ venueId, visible, onClose }: { venueId: string; visible: 
           label="Tell other players (optional)"
           value={text}
           onChangeText={setText}
-          placeholder="The surface, lights, staff, parking…"
+          placeholder="The surface, lighting, staff, parking…"
           multiline
           maxLength={1000}
         />

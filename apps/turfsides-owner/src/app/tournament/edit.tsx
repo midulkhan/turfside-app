@@ -230,7 +230,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
               value={f.format}
               onChangeText={(v) => set('format', v)}
               maxLength={40}
-              placeholder="5-a-side knockout"
+              placeholder="5v5 single elimination"
               error={err('format')}
             />
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -368,7 +368,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
               onChangeText={(v) => set('prizes', v)}
               multiline
               maxLength={1000}
-              placeholder="Champion ৳20,000 + trophy · Runner-up ৳10,000 · Best player award"
+              placeholder="Champion: ৳20,000 + trophy · Runner-up: ৳10,000 · MVP award"
               error={err('prizes')}
             />
             <CoverPhoto url={f.coverUrl} onChange={(u) => set('coverUrl', u)} onBusy={setUploading} />
@@ -381,7 +381,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
               onChangeText={(v) => set('description', v)}
               multiline
               maxLength={3000}
-              placeholder="Format, groups, match length, what to bring…"
+              placeholder="Format, groups, match length, and what to bring…"
               style={{ minHeight: 120 }}
               hint={`${f.description.length}/3000`}
               error={err('description')}

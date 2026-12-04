@@ -101,7 +101,7 @@ export function Basics({ d, up, err, at, section }: EditorProps) {
           onChangeText={(about) => up(() => ({ about }))}
           multiline
           maxLength={MAX_ABOUT}
-          placeholder="Pitch surface, parking, what makes your turf good to play on."
+          placeholder="Field surface, parking, and what makes your turf great to play on."
           style={{ minHeight: 110 }}
           error={err('about')}
         />

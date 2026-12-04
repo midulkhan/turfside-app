@@ -168,7 +168,7 @@ export default function CustomerDetail() {
             label="Note (only you see it)"
             value={note}
             onChangeText={(t) => edit({ note: t })}
-            placeholder="Pays cash, plays Friday nights"
+            placeholder="Prefers cash, plays Friday nights"
             maxLength={500}
             multiline
           />

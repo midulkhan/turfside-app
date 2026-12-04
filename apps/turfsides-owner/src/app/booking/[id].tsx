@@ -275,7 +275,7 @@ export default function BookingDetail() {
         <T color={c.dim}>
           {app ? `${b.customer.name} gets a full refund of ${taka(partial ? b.payment!.paidOnline : b.amount)} and a message in the app.` : 'The session opens for booking again.'}
         </T>
-        <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Pitch flooded after rain" maxLength={200} />
+        <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Field flooded after rain" maxLength={200} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button kind="outline" label="Keep it" style={{ flex: 1 }} onPress={() => setConfirm(false)} />
           <Button
