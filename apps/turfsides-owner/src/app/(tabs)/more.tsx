@@ -83,7 +83,6 @@ export default function More() {
 
         {staff ? (
           <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <Item icon={<ReceiptText size={18} color={c.text} />} label="Add an expense" href="/money" />
             <Item icon={<Star size={18} color={c.text} />} label="Reviews" href="/reviews" last />
           </Card>
         ) : (
@@ -120,7 +119,7 @@ export default function More() {
               href="/reviews"
             />
             <Item icon={<ChartColumn size={18} color={c.text} />} label="Stats & reports" href="/stats" />
-            <Item icon={<ReceiptText size={18} color={c.text} />} label="Daily summary" sub="Money in and out" href="/money" />
+            <Item icon={<ReceiptText size={18} color={c.text} />} label="Daily summary" sub="Bookings and money in" href="/money" />
             <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />
             <Item icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" href="/promos" />
             <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" />

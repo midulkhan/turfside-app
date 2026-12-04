@@ -37,10 +37,8 @@ import type {
   PayoutAccountInput,
   Promo,
   Addon,
-  Expense,
   Offer,
   OfferInput,
-  ExpenseCategory,
   MoneySummary,
   PromoInput,
   StaffMember,
@@ -210,16 +208,6 @@ export const updateOffer = (id: string, body: { active?: boolean; endsOn?: strin
 export const deleteOffer = (id: string) => request<{ ok: boolean; switchedOff: boolean }>('DELETE', `/v1/owner/offers/${enc(id)}`);
 type Range = { venueId?: string; from: string; to?: string };
 export const summary = (q: Range, signal?: S) => request<MoneySummary>('GET', '/v1/owner/summary', { query: q, signal });
-export const expenses = (q: Range, signal?: S) =>
-  request<{ items: Expense[]; total: number }>('GET', '/v1/owner/expenses', { query: q, signal });
-export const addExpense = (body: {
-  venueId?: string | null;
-  day: string;
-  category: ExpenseCategory;
-  amount: number;
-  note?: string | null;
-}) => request<Expense>('POST', '/v1/owner/expenses', { body });
-export const deleteExpense = (id: string) => request<{ ok: boolean }>('DELETE', `/v1/owner/expenses/${enc(id)}`);
 export const promos = (signal?: S) => request<{ items: Promo[] }>('GET', '/v1/owner/promos', { signal });
 export const createPromo = (body: PromoInput) => request<Promo>('POST', '/v1/owner/promos', { body });
 export const updatePromo = (id: string, body: { active?: boolean; endsOn?: string | null; maxUses?: number | null }) =>

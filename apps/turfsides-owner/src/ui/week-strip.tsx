@@ -8,15 +8,23 @@ import { RangeCalendar } from '@/ui/calendar';
 import { Sheet, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
-const CHIP = 66;
+const CHIP = 66; // about this wide; stretched so whole boxes fill the row
 const GAP = 8;
 const EDGE = 16;
 const BACK = 60; // days before today in the strip
 const AHEAD = 120; // days after today
 
+/** Whole boxes across a row this wide, none cut off at either edge. */
+function chipWidth(rowW: number) {
+  if (!rowW) return CHIP;
+  const fit = Math.max(4, Math.round((rowW - 2 * EDGE + GAP) / (CHIP + GAP)));
+  return (rowW - 2 * EDGE - GAP * (fit - 1)) / fit;
+}
+
 /**
  * "Select date" like the player app: the month button (opens a month calendar) and a row of date
- * boxes you swipe through. The chosen day is lime; it scrolls to the middle when picked.
+ * boxes you swipe through. The chosen day is lime and opens first in the row (earlier days are a
+ * swipe to the right); the row fits whole boxes only and snaps to them.
  */
 export function WeekStrip({ day, today, onChange }: { day: string; today: string; onChange: (d: string) => void }) {
   const { c } = useTheme();
@@ -28,14 +36,21 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
   }, [today, day]);
   const ref = useRef<ScrollViewInstance>(null);
   const viewW = useRef(0);
-  const centre = (animated: boolean) => {
+  const [rowW, setRowW] = useState(0);
+  const chip = chipWidth(rowW);
+  const scrollX = useRef(0);
+  // Bring the chosen day to the front of the row, unless it's already fully in view (a tap).
+  const centre = (animated: boolean, always = false) => {
     const i = days.indexOf(day);
     if (i < 0 || !viewW.current) return;
-    ref.current?.scrollTo({ x: Math.max(0, EDGE + i * (CHIP + GAP) - (viewW.current - CHIP) / 2), animated });
+    const step = chipWidth(viewW.current) + GAP;
+    const left = EDGE + i * step - scrollX.current;
+    if (!always && left >= 0 && left + step - GAP <= viewW.current) return;
+    ref.current?.scrollTo({ x: i * step, animated });
   };
   const first = useRef(true);
   useEffect(() => {
-    centre(!first.current);
+    centre(!first.current, first.current);
     first.current = false;
     // Only when the chosen day changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -65,10 +80,16 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
         horizontal
         showsHorizontalScrollIndicator={false}
         onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
           const firstLayout = !viewW.current;
-          viewW.current = e.nativeEvent.layout.width;
-          if (firstLayout) centre(false);
+          viewW.current = w;
+          setRowW(w);
+          if (firstLayout) requestAnimationFrame(() => centre(false, true));
         }}
+        onScroll={(e) => (scrollX.current = e.nativeEvent.contentOffset.x)}
+        scrollEventThrottle={32}
+        snapToInterval={chip + GAP}
+        decelerationRate="fast"
         contentContainerStyle={{ gap: GAP, paddingHorizontal: EDGE }}
       >
         {days.map((d) => {
@@ -82,7 +103,7 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
               accessibilityLabel={`${longDay(d)}${isToday ? ', today' : ''}`}
               onPress={() => pick(d)}
               style={({ pressed }) => ({
-                width: CHIP,
+                width: chip,
                 height: 72,
                 borderRadius: 12,
                 alignItems: 'center',

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router, useSegments } from 'expo-router';
-import { BadgePercent, Lock, Plus, Receipt, ScanLine, UserPlus, type LucideIcon } from 'lucide-react-native';
+import { BadgePercent, Lock, Plus, ScanLine, UserPlus, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { BackHandler, Pressable, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -24,7 +24,6 @@ type Action = { key: string; label: string; Icon: LucideIcon; go: (day: string |
 /** Top to bottom; the most used sits nearest the thumb (the + is below the last one). */
 const ACTIONS: Action[] = [
   { key: 'offer', label: 'New offer', Icon: BadgePercent, go: () => router.push({ pathname: '/promos', params: { new: 'offer' } }) },
-  { key: 'expense', label: 'Add expense', Icon: Receipt, go: () => router.push({ pathname: '/money', params: { add: '1' } }) },
   { key: 'close', label: 'Close time', Icon: Lock, go: (day) => router.push({ pathname: '/close-time', params: day ? { day } : {} }) },
   { key: 'walkin', label: 'Walk-in booking', Icon: UserPlus, go: (day) => router.push({ pathname: '/walkin', params: day ? { day } : {} }) },
   { key: 'scan', label: 'Scan ticket', Icon: ScanLine, go: () => router.navigate('/scan') },
@@ -34,7 +33,7 @@ const ACTIONS: Action[] = [
  * The owner's + in the tab bar, where staff have Scan ((tabs)/_layout keeps the slot empty and
  * this draws the button there, on top of everything). Tapping it dims the screen and opens the
  * everyday actions above it, Scan ticket nearest the thumb. Staff don't get it: their one-tap
- * Scan stays, with Walk-in and Add expense on Home.
+ * Scan stays, with Walk-in on Home.
  */
 export function QuickActions() {
   const { c, dark } = useTheme();
@@ -113,7 +112,7 @@ export function QuickActions() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={open ? 'Close quick actions' : 'Quick actions'}
-          accessibilityHint={open ? undefined : 'Scan ticket, walk-in booking, close time, add expense and new offer'}
+          accessibilityHint={open ? undefined : 'Scan ticket, walk-in booking, close time and new offer'}
           accessibilityState={{ expanded: open }}
           onPress={toggle}
           style={({ pressed }) => ({

@@ -132,7 +132,7 @@ export default function TabsLayout() {
           <Tabs.Screen key={t.name} name={t.name} options={{ title: t.label }} />
         ))}
       </Tabs>
-      {/* The owner's + in the bar's lime circle: Scan ticket, Walk-in, Close time, Add expense, New offer. */}
+      {/* The owner's + in the bar's lime circle: Scan ticket, Walk-in, Close time, New offer. */}
       <QuickActions />
     </View>
   );

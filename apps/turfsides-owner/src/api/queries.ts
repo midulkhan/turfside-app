@@ -47,7 +47,6 @@ export const qk = {
   promos: ['live', 'promos'] as const,
   offers: ['live', 'offers'] as const,
   summary: (venueId: string | undefined, from: string, to: string) => ['live', 'summary', venueId ?? 'all', from, to] as const,
-  expenses: (venueId: string | undefined, from: string, to: string) => ['live', 'expenses', venueId ?? 'all', from, to] as const,
   walkinSettings: ['me', 'walkin-settings'] as const,
   addons: (venueId: string) => ['live', 'addons', venueId] as const,
   customers: (f: object) => ['live', 'customers', f] as const,
@@ -154,16 +153,6 @@ export const useSummary = (venueId: string | undefined, from: string, to: string
     enabled,
     placeholderData: keepPreviousData,
   });
-export const useExpenses = (venueId: string | undefined, from: string, to: string, enabled = true) =>
-  useQuery({
-    queryKey: qk.expenses(venueId, from, to),
-    queryFn: ({ signal }) => api.expenses({ venueId, from, to }, signal),
-    staleTime: 30_000,
-    enabled,
-    placeholderData: keepPreviousData,
-  });
-export const useAddExpense = () => useLiveMutation(api.addExpense);
-export const useDeleteExpense = () => useLiveMutation((id: string) => api.deleteExpense(id));
 export const useCustomers = (f: CustomerFilter) =>
   useQuery({
     queryKey: qk.customers(f),

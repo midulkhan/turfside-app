@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
 import { T } from '@/ui/kit';
@@ -11,20 +11,28 @@ export type StripItem = { key: string; top: string; main: string; from: string; 
 
 /**
  * A row of period chips you swipe left and right (days, weeks, 30-day stretches or months), like
- * the day strip on the day sheet. Opens centred on the chosen one (or on now, when none is
- * chosen); tap a chip to show that period. `lead` stays fixed on the left (e.g. "Upcoming").
+ * the day strip on the day sheet. Opens with the chosen one (or now, when none is chosen) first
+ * in the row; tap a chip to show that period. `lead` stays fixed on the left (e.g. "Upcoming").
+ * Chips stretch a little so only whole ones show, and swiping snaps to them.
  */
 export function PeriodStrip({ items, value, onSelect, width, lead }: { items: StripItem[]; value: string; onSelect: (it: StripItem) => void; width: number; lead?: ReactNode }) {
   const { c } = useTheme();
   const ref = useRef<ScrollViewInstance>(null);
   const viewW = useRef(0);
+  const [rowW, setRowW] = useState(0);
   const padL = lead ? GAP : EDGE;
+  // `width` is the rough size; stretch it so whole chips fill the row, none cut off.
+  const chipFor = (w: number) => {
+    if (!w) return width;
+    const fit = Math.max(1, Math.round((w - padL - EDGE + GAP) / (width + GAP)));
+    return (w - padL - EDGE - GAP * (fit - 1)) / fit;
+  };
+  const chip = chipFor(rowW);
   // Centre the chosen chip the first time the strip is laid out for this list.
   const centredFor = useRef('');
   const listKey = `${items[0]?.key}:${items.length}`;
-  // Scroll so chip `i` sits in the middle, with its neighbours showing on both sides.
-  const scrollToChip = (i: number, animated: boolean) =>
-    ref.current?.scrollTo({ x: Math.max(0, padL + i * (width + GAP) - (viewW.current - width) / 2), animated });
+  // Scroll so chip `i` is the first in the row (the end of the list stops it sooner).
+  const scrollToChip = (i: number, animated: boolean) => ref.current?.scrollTo({ x: i * (chipFor(viewW.current) + GAP), animated });
   const centre = () => {
     if (centredFor.current === listKey || !viewW.current) return;
     let i = items.findIndex((x) => x.key === value);
@@ -44,13 +52,16 @@ export function PeriodStrip({ items, value, onSelect, width, lead }: { items: St
         showsHorizontalScrollIndicator={false}
         onLayout={(e) => {
           viewW.current = e.nativeEvent.layout.width;
-          centre();
+          setRowW(e.nativeEvent.layout.width);
+          requestAnimationFrame(centre);
         }}
-        onContentSizeChange={centre}
+        onContentSizeChange={() => requestAnimationFrame(centre)}
+        snapToInterval={chip + GAP}
+        decelerationRate="fast"
         style={{ flex: 1 }}
         contentContainerStyle={{ gap: GAP, paddingLeft: padL, paddingRight: EDGE }}
       >
-        {items.map((it, i) => {
+        {items.map((it) => {
           const on = it.key === value;
           return (
             <Pressable
@@ -58,12 +69,9 @@ export function PeriodStrip({ items, value, onSelect, width, lead }: { items: St
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
               accessibilityLabel={`${it.top} ${it.main}`}
-              onPress={() => {
-                scrollToChip(i, true);
-                onSelect(it);
-              }}
+              onPress={() => onSelect(it)}
               style={({ pressed }) => ({
-                width,
+                width: chip,
                 height: 72,
                 borderRadius: 12,
                 alignItems: 'center',

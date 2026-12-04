@@ -458,20 +458,6 @@ export type PromoInput = {
 /** An extra a turf sells with a booking (taka). */
 export type Addon = { id: string; venueId: string; name: string; price: number; active: boolean; sort: number };
 
-/** What a turf spends (taka). venueId null = for every turf. */
-export const EXPENSE_CATEGORIES = ['electricity', 'staff', 'maintenance', 'rent', 'equipment', 'refreshments', 'other'] as const;
-export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
-export type Expense = {
-  id: string;
-  venueId: string | null;
-  venueName: string | null;
-  day: string;
-  category: ExpenseCategory;
-  amount: number;
-  note: string | null;
-  addedBy: string | null;
-  createdAt: string;
-};
 /** A day (or range) on one card (taka). Income = app "you get" + walk-in money taken. */
 export type MoneySummary = {
   from: string;
@@ -480,10 +466,7 @@ export type MoneySummary = {
   app: { price: number; fee: number; youGet: number; dueAtTurf: number };
   walkin: { price: number; taken: number; due: number };
   income: number;
-  expenses: number;
-  net: number;
-  byCategory: { category: ExpenseCategory; amount: number }[];
-  days: { day: string; income: number; expenses: number; net: number }[];
+  days: { day: string; income: number }[];
 };
 
 /** An automatic discount (no code): percent off on chosen turfs, weekdays (0 = Sun), times and dates. */

@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
-import { Lock, Plus, Receipt } from 'lucide-react-native';
+import { Lock, Plus } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, useWindowDimensions, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,8 +19,7 @@ import { useTheme } from '@/ui/theme';
  * and Close time, a sticky day strip, then every session. `lead` replaces the turf pill in the
  * header (the Schedule page's back button + turf); `footer` goes under the sessions.
  * `quickActions`: Home, where the owner's + in the tab bar has Walk-in and Close time instead of
- * the buttons (it opens them on the day shown here). Staff have no +, so they get Walk-in and
- * Add expense here.
+ * the buttons (it opens them on the day shown here). Staff have no +, so they get Walk-in here.
  */
 export function DaySchedule({
   lead,
@@ -127,7 +126,6 @@ export function DaySchedule({
         {!buttons ? null : quickActions ? (
         <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
           <Button small label="Walk-in" icon={(fg) => <Plus size={15} color={fg} />} style={{ flex: 1, minHeight: 36 }} disabled={!openCount} onPress={() => router.push({ pathname: '/walkin', params: { day } })} />
-          <Button small kind="outline" label="Add expense" icon={<Receipt size={14} color={c.text} />} style={{ flex: 1, minHeight: 36 }} onPress={() => router.push({ pathname: '/money', params: { add: '1' } })} />
         </View>
         ) : (
         <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
