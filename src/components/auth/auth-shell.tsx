@@ -1,7 +1,7 @@
 import { ArrowUpRight, X } from 'lucide-react-native';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
@@ -35,7 +35,7 @@ export function AuthShell({ title, subtitle, corner, badge, children, wave = 'a'
       : `M0 30 C ${w * 0.3} 95, ${w * 0.6} 20, ${w} 10 L ${w} 120 L 0 120 Z`;
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <ScrollView
         style={styles.flex}
         contentContainerStyle={styles.grow}

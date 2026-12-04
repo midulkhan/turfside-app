@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAddons, useCreateAddon, useDeleteAddon, useUpdateAddon } from '@/api/queries';
@@ -37,7 +37,7 @@ export default function Addons() {
     );
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header title="Extras" subtitle="Sold with a booking at checkout" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }} keyboardShouldPersistTaps="handled">
         {venues.length > 1 ? <TurfPicker allowAll={false} /> : null}

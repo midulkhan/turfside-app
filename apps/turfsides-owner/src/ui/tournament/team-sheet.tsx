@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 
 import { useDeleteTeam, useSaveTeam } from '@/api/queries';
 import type { Team, TeamInput } from '@/api/types';
@@ -89,38 +89,36 @@ function TeamForm({
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flexShrink: 1 }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 4 }}>
-        <Field label="Team name" value={name} onChangeText={setName} maxLength={60} placeholder="Dhanmondi Strikers" error={show('name')} />
-        <Field label="Captain" value={captain} onChangeText={setCaptain} maxLength={80} autoComplete="name" error={show('captain')} />
-        <Field
-          label="Captain’s phone"
-          value={phone}
-          onChangeText={setPhone}
-          maxLength={20}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          placeholder="017XXXXXXXX"
-          error={show('phone')}
-        />
-        <Field label="Players" value={players} onChangeText={setPlayers} maxLength={2} keyboardType="number-pad" error={show('players')} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
-          <T weight="medium" style={{ flex: 1 }}>
-            Entry fee paid
-          </T>
-          <Switch value={paid} onValueChange={setPaid} accessibilityLabel="Entry fee paid" />
-        </View>
-        <Field label="Note" value={note} onChangeText={setNote} maxLength={300} multiline placeholder="Optional" error={show('note')} />
-        {error ? (
-          <T size={13} color={c.danger}>
-            {error}
-          </T>
-        ) : null}
-        <Button label={team ? 'Save team' : 'Add team'} loading={save.isPending} disabled={remove.isPending} onPress={submit} />
-        {team ? (
-          <Button kind="danger" label="Remove team" loading={remove.isPending} disabled={save.isPending} onPress={confirmRemove} />
-        ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingBottom: 4 }}>
+      <Field label="Team name" value={name} onChangeText={setName} maxLength={60} placeholder="Dhanmondi Strikers" error={show('name')} />
+      <Field label="Captain" value={captain} onChangeText={setCaptain} maxLength={80} autoComplete="name" error={show('captain')} />
+      <Field
+        label="Captain’s phone"
+        value={phone}
+        onChangeText={setPhone}
+        maxLength={20}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+        placeholder="017XXXXXXXX"
+        error={show('phone')}
+      />
+      <Field label="Players" value={players} onChangeText={setPlayers} maxLength={2} keyboardType="number-pad" error={show('players')} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+        <T weight="medium" style={{ flex: 1 }}>
+          Entry fee paid
+        </T>
+        <Switch value={paid} onValueChange={setPaid} accessibilityLabel="Entry fee paid" />
+      </View>
+      <Field label="Note" value={note} onChangeText={setNote} maxLength={300} multiline placeholder="Optional" error={show('note')} />
+      {error ? (
+        <T size={13} color={c.danger}>
+          {error}
+        </T>
+      ) : null}
+      <Button label={team ? 'Save team' : 'Add team'} loading={save.isPending} disabled={remove.isPending} onPress={submit} />
+      {team ? (
+        <Button kind="danger" label="Remove team" loading={remove.isPending} disabled={save.isPending} onPress={confirmRemove} />
+      ) : null}
+    </ScrollView>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsStaff, useReplyToReview, useReviews } from '@/api/queries';
@@ -21,9 +21,11 @@ export default function Reviews() {
   const max = Math.max(1, ...dist.map((d) => d.count));
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header title="Reviews" subtitle="Only players who booked and played can review." />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}>
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
+        keyboardShouldPersistTaps="handled">
         {venues.length > 1 ? <TurfPicker /> : null}
         {q.isPending ? (
           <Loading />
@@ -79,7 +81,7 @@ export default function Reviews() {
           </>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -103,7 +105,11 @@ function Reply({ r }: { r: Review }) {
           label="Your reply (players see it under the review)"
           value={text}
           onChangeText={setText}
-          placeholder={r.rating >= 4 ? 'Thanks for playing with us! See you again soon.' : 'Sorry about that. We’ve fixed it, and we’d love to have you back.'}
+          placeholder={
+            r.rating >= 4
+              ? 'Thanks for playing with us! See you again soon.'
+              : 'Sorry about that. We’ve fixed it, and we’d love to have you back.'
+          }
           multiline
           maxLength={1000}
           autoFocus
@@ -111,8 +117,24 @@ function Reply({ r }: { r: Review }) {
         />
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button small kind="outline" label="Cancel" style={{ flex: 1 }} onPress={() => setEditing(false)} />
-          {r.reply ? <Button small kind="ghost" label="Remove" style={{ flex: 1 }} loading={save.isPending && !text.trim()} onPress={() => send('')} /> : null}
-          <Button small label="Post reply" style={{ flex: 1 }} disabled={!text.trim()} loading={save.isPending && !!text.trim()} onPress={() => send(text.trim())} />
+          {r.reply ? (
+            <Button
+              small
+              kind="ghost"
+              label="Remove"
+              style={{ flex: 1 }}
+              loading={save.isPending && !text.trim()}
+              onPress={() => send('')}
+            />
+          ) : null}
+          <Button
+            small
+            label="Post reply"
+            style={{ flex: 1 }}
+            disabled={!text.trim()}
+            loading={save.isPending && !!text.trim()}
+            onPress={() => send(text.trim())}
+          />
         </View>
       </View>
     );
@@ -124,8 +146,7 @@ function Reply({ r }: { r: Review }) {
         accessibilityLabel="Edit your reply"
         disabled={staff}
         onPress={start}
-        style={{ marginTop: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: c.limeLine, gap: 2 }}
-      >
+        style={{ marginTop: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: c.limeLine, gap: 2 }}>
         <T size={12} color={c.dim}>
           Your reply{staff ? '' : ' · tap to edit'}
         </T>

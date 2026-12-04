@@ -237,7 +237,7 @@ export default function PickLocation() {
         {editing ? <IconButton icon={Trash2} label={`Delete ${existing.label}`} onPress={askDelete} /> : null}
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior="padding" style={styles.sheetWrap} pointerEvents="box-none">
         <View style={[styles.sheet, { paddingBottom: insets.bottom + space[4] }]}>
           <View style={styles.locateWrap}>
             <IconButton icon={LocateFixed} label="Use my current location" onPress={locateMe} />

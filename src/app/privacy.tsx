@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { ChevronDown, LogOut, MailCheck, Monitor, Smartphone, Trash2, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -250,7 +250,7 @@ export default function Privacy() {
       <StickyHeader progress={scrolled.progress}>
         <ScreenHeader title="Privacy & security" onBack={() => router.back()} />
       </StickyHeader>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
           onScroll={scrolled.onScroll}
           scrollEventThrottle={16}

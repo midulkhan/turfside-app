@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSaveTournament, useTournament } from '@/api/queries';
@@ -193,7 +193,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title={existing ? 'Edit tournament' : 'New tournament'} subtitle={existing?.title} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 14 }}>

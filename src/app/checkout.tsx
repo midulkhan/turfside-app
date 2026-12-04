@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alert } from '@/components/ui/dialog';
@@ -266,7 +266,9 @@ export default function Checkout() {
           payKey.current = newIdempotencyKey();
           Alert.alert(
             'The turf changed part payment',
-            fresh?.available ? `You now pay ${formatTaka(fresh.now)} to book. Check the amount and pay again.` : 'This turf now takes full payment only. Check the amount and pay again.',
+            fresh?.available
+              ? `You now pay ${formatTaka(fresh.now)} to book. Check the amount and pay again.`
+              : 'This turf now takes full payment only. Check the amount and pay again.',
           );
           return;
         }
@@ -363,260 +365,263 @@ export default function Checkout() {
       {loadError ? (
         <ErrorState message={loadError.message} onRetry={() => router.back()} />
       ) : (
-        <ScrollView
-          onScroll={scrolled.onScroll}
-          scrollEventThrottle={16}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets
-          contentContainerStyle={[styles.content, { paddingBottom: 170 + insets.bottom }]}
-          showsVerticalScrollIndicator={false}>
-          {/* Hold timer */}
-          {h ? (
-            <View style={[styles.timer, expired && styles.timerExpired]}>
-              <Timer size={16} color={expired ? colors.danger : colors.limeText} strokeWidth={2} />
-              <Text variant="label" color={expired ? colors.danger : colors.limeText}>
-                {expired
-                  ? isShare
-                    ? 'Your reserved spot has expired'
-                    : 'Your hold expired — go back and pick again'
-                  : isShare
-                    ? `Spot reserved for you · ${label}`
-                    : `${h.slots.length > 1 ? `${h.slots.length} slots held` : 'Slot held'} for you · ${label}`}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Booking summary ticket */}
-          <TicketSurface fill={colors.surface} stroke={colors.border} radius={radius.lg} notch={12} style={styles.ticket}>
-            {h ? <Photo source={h.photo} style={styles.photo} /> : <Skeleton height={150} r={radius.md} />}
+        // iOS moves the content itself (automaticallyAdjustKeyboardInsets); Android needs the padding.
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'android' ? 'padding' : undefined}>
+          <ScrollView
+            onScroll={scrolled.onScroll}
+            scrollEventThrottle={16}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            automaticallyAdjustKeyboardInsets
+            contentContainerStyle={[styles.content, { paddingBottom: 170 + insets.bottom }]}
+            showsVerticalScrollIndicator={false}>
+            {/* Hold timer */}
             {h ? (
-              <View style={styles.formatBadge}>
-                <UsersRound size={14} color={colors.textOnDark} />
-                <Text variant="caption" color={colors.textOnDark}>
-                  {h.format}
+              <View style={[styles.timer, expired && styles.timerExpired]}>
+                <Timer size={16} color={expired ? colors.danger : colors.limeText} strokeWidth={2} />
+                <Text variant="label" color={expired ? colors.danger : colors.limeText}>
+                  {expired
+                    ? isShare
+                      ? 'Your reserved spot has expired'
+                      : 'Your hold expired — go back and pick again'
+                    : isShare
+                      ? `Spot reserved for you · ${label}`
+                      : `${h.slots.length > 1 ? `${h.slots.length} slots held` : 'Slot held'} for you · ${label}`}
                 </Text>
               </View>
             ) : null}
-            <View style={styles.ticketBody}>
-              <Text variant="title" style={styles.venueName}>
-                {h?.name ?? ' '}
-              </Text>
-              <View style={styles.row}>
-                <MapPin size={14} color={colors.textMuted} strokeWidth={1.7} />
-                <Text variant="body" color={colors.textMuted} style={styles.small}>
-                  {h ? h.place : ' '}
-                </Text>
-              </View>
-            </View>
-            <TicketDivider />
-            {h ? (
-              <View style={styles.slotList}>
-                {h.slots.map((sl, i) => (
-                  <View key={sl.id || i} style={[styles.slotRow, i > 0 && styles.slotRowDivider]}>
-                    <CalendarDays size={16} color={colors.textMuted} strokeWidth={1.6} />
-                    <Text variant="labelStrong" style={[styles.whenMain, styles.flex]} numberOfLines={1}>
-                      {formatDay(sl.day, { year: false })}
-                    </Text>
-                    <Clock3 size={16} color={colors.textMuted} strokeWidth={1.6} />
-                    <Text variant="labelStrong" style={styles.whenMain} numberOfLines={1}>
-                      {formatRange(sl.start, sl.end)}
-                    </Text>
-                    {sl.id ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${formatDay(sl.day, { year: false })}, ${formatRange(sl.start, sl.end)}`}
-                        disabled={!!removing || paying || expired}
-                        onPress={() => removeSlot(sl.id)}
-                        hitSlop={10}
-                        style={({ pressed }) => [styles.remove, pressed && styles.removePressed]}>
-                        {removing === sl.id ? (
-                          <ActivityIndicator size="small" color={colors.textMuted} />
-                        ) : (
-                          <X size={14} color={colors.ink} strokeWidth={2.2} />
-                        )}
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.slotList}>
-                <Skeleton height={20} />
-              </View>
-            )}
-          </TicketSurface>
 
-          {/* Your details */}
-          <Text variant="title" style={[styles.section, styles.sectionTitle]}>
-            Your details
-          </Text>
-          <Card style={styles.details}>
-            <Avatar name={user?.name ?? 'Player'} uri={user?.avatarUrl} size={44} />
-            <View style={styles.flex}>
-              <Text variant="labelStrong" style={styles.whenMain}>
-                {user?.name}
-              </Text>
-              <Text variant="body" color={colors.textMuted} style={styles.small}>
-                {phoneMasked}
-              </Text>
-            </View>
-            <View style={styles.vrTall} />
-            <Pressable accessibilityRole="button" onPress={() => router.push('/edit-profile')} style={styles.edit} hitSlop={8}>
-              <Pencil size={15} color={colors.ink} strokeWidth={1.7} />
-              <Text variant="label">Edit</Text>
-            </Pressable>
-          </Card>
-
-          {/* How to pay: everything now, or the turf's amount per slot now and the rest at the turf */}
-          {part && h ? (
-            <>
-              <Text variant="title" style={[styles.section, styles.sectionTitle]}>
-                How do you want to pay?
-              </Text>
-              <View style={styles.modes} accessibilityRole="radiogroup">
-                <PayOption
-                  title="Full payment"
-                  amount={formatTaka(h.total)}
-                  caption="Pay everything now. Nothing to pay at the turf."
-                  selected={mode === 'full'}
-                  onPress={() => pickMode('full')}
-                />
-                <PayOption
-                  title={h.slots.length > 1 ? `Partial payment · ${formatTaka(part.perSlot)} per slot` : 'Partial payment'}
-                  amount={formatTaka(part.now)}
-                  caption={`Pay ${formatTaka(part.now)} now to book. Pay the remaining ${formatTaka(part.atTurf)} at the turf.`}
-                  selected={mode === 'partial'}
-                  onPress={() => pickMode('partial')}
-                />
-              </View>
-            </>
-          ) : null}
-
-          {/* Price details — all amounts come from the server quote */}
-          <Text variant="title" style={[styles.section, styles.sectionTitle]}>
-            Price details
-          </Text>
-          <Card padded={false}>
-            <View style={styles.lines}>
-              {h
-                ? h.lines
-                    .filter((l) => !(l.label === 'Service fee' && l.amount === 0))
-                    .map((l, i) => (
-                      <View key={`${i}:${l.label}`} style={styles.line}>
-                        {/* Label wraps in its own column; the amount keeps its width on the right. */}
-                        <View style={styles.lineLabel}>
-                          <Text variant="body" color={colors.textMuted} style={styles.lineText}>
-                            {l.label === 'Turf booking' && l.detail ? l.detail : l.label}
-                          </Text>
-                          {l.label === 'Your share' && l.detail ? (
-                            <Text variant="label" color={colors.textSubtle}>
-                              {l.detail}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
-                          {formatTaka(l.amount)}
-                        </Text>
-                      </View>
-                    ))
-                : [0, 1].map((i) => <Skeleton key={i} height={18} />)}
-              {/* Partial payment: the whole price, and what's left for the turf. */}
-              {partial && h ? (
-                <View style={styles.split}>
-                  <View style={styles.line}>
-                    <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
-                      Booking total
-                    </Text>
-                    <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
-                      {formatTaka(h.total)}
-                    </Text>
-                  </View>
-                  <View style={styles.line}>
-                    <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
-                      Pay at the turf
-                    </Text>
-                    <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
-                      {formatTaka(part!.atTurf)}
-                    </Text>
-                  </View>
+            {/* Booking summary ticket */}
+            <TicketSurface fill={colors.surface} stroke={colors.border} radius={radius.lg} notch={12} style={styles.ticket}>
+              {h ? <Photo source={h.photo} style={styles.photo} /> : <Skeleton height={150} r={radius.md} />}
+              {h ? (
+                <View style={styles.formatBadge}>
+                  <UsersRound size={14} color={colors.textOnDark} />
+                  <Text variant="caption" color={colors.textOnDark}>
+                    {h.format}
+                  </Text>
                 </View>
               ) : null}
-            </View>
-            <Divider />
-            {isShare || !hold.data?.addons?.available.length ? null : (
-              <ExtrasBox
-                holdId={hold.data.holdId}
-                addons={hold.data.addons}
-                disabled={paying || expired}
-                onChange={(next) => {
-                  qc.setQueryData(qk.hold(next.holdId), next);
-                  payKey.current = newIdempotencyKey(); // a different amount is a different payment
-                }}
-              />
-            )}
-            {isShare || !hold.data ? null : (
-              <PromoBox
-                holdId={hold.data.holdId}
-                promo={hold.data.promo ?? null}
-                disabled={paying || expired}
-                onChange={(next) => {
-                  qc.setQueryData(qk.hold(next.holdId), next);
-                  payKey.current = newIdempotencyKey(); // a different amount is a different payment
-                }}
-              />
-            )}
-            <View style={styles.total}>
-              <Text variant="labelStrong" style={styles.whenMain}>
-                {partial ? 'Pay now' : 'Total payable'}
-              </Text>
-              <Text variant="h2" style={styles.totalAmount}>
-                {h ? formatTaka(payNow) : '—'}
-              </Text>
-            </View>
-          </Card>
+              <View style={styles.ticketBody}>
+                <Text variant="title" style={styles.venueName}>
+                  {h?.name ?? ' '}
+                </Text>
+                <View style={styles.row}>
+                  <MapPin size={14} color={colors.textMuted} strokeWidth={1.7} />
+                  <Text variant="body" color={colors.textMuted} style={styles.small}>
+                    {h ? h.place : ' '}
+                  </Text>
+                </View>
+              </View>
+              <TicketDivider />
+              {h ? (
+                <View style={styles.slotList}>
+                  {h.slots.map((sl, i) => (
+                    <View key={sl.id || i} style={[styles.slotRow, i > 0 && styles.slotRowDivider]}>
+                      <CalendarDays size={16} color={colors.textMuted} strokeWidth={1.6} />
+                      <Text variant="labelStrong" style={[styles.whenMain, styles.flex]} numberOfLines={1}>
+                        {formatDay(sl.day, { year: false })}
+                      </Text>
+                      <Clock3 size={16} color={colors.textMuted} strokeWidth={1.6} />
+                      <Text variant="labelStrong" style={styles.whenMain} numberOfLines={1}>
+                        {formatRange(sl.start, sl.end)}
+                      </Text>
+                      {sl.id ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${formatDay(sl.day, { year: false })}, ${formatRange(sl.start, sl.end)}`}
+                          disabled={!!removing || paying || expired}
+                          onPress={() => removeSlot(sl.id)}
+                          hitSlop={10}
+                          style={({ pressed }) => [styles.remove, pressed && styles.removePressed]}>
+                          {removing === sl.id ? (
+                            <ActivityIndicator size="small" color={colors.textMuted} />
+                          ) : (
+                            <X size={14} color={colors.ink} strokeWidth={2.2} />
+                          )}
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.slotList}>
+                  <Skeleton height={20} />
+                </View>
+              )}
+            </TicketSurface>
 
-          {/* Payment method */}
-          <View style={styles.methodHead}>
-            <Text variant="title" style={styles.section}>
-              Payment method
+            {/* Your details */}
+            <Text variant="title" style={[styles.section, styles.sectionTitle]}>
+              Your details
             </Text>
-            <Text variant="label" color={colors.textMuted}>
-              1 method
-            </Text>
-          </View>
-          <View style={styles.method} accessibilityRole="radio" accessibilityState={{ selected: true }}>
-            <Image
-              source={require('@/assets/brand/bkash.png')}
-              // bKash's dark-pink wordmark needs a light plate on the dark theme.
-              style={[styles.bkashLogo, getScheme() === 'dark' && styles.logoPlate]}
-              contentFit="contain"
-              accessibilityLabel="bKash"
-              cachePolicy="memory-disk"
-            />
-            <View style={styles.vrPink} />
-            <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
-              Mobile wallet
-            </Text>
-            <View style={styles.radioOn}>
-              <Check size={16} color={colors.textOnDark} strokeWidth={3} />
-            </View>
-          </View>
-          <View style={styles.row}>
-            <Lock size={13} color={colors.textMuted} />
-            <Text variant="caption" color={colors.textMuted}>
-              You’ll continue to bKash to pay. We never see your PIN.
-            </Text>
-          </View>
+            <Card style={styles.details}>
+              <Avatar name={user?.name ?? 'Player'} uri={user?.avatarUrl} size={44} />
+              <View style={styles.flex}>
+                <Text variant="labelStrong" style={styles.whenMain}>
+                  {user?.name}
+                </Text>
+                <Text variant="body" color={colors.textMuted} style={styles.small}>
+                  {phoneMasked}
+                </Text>
+              </View>
+              <View style={styles.vrTall} />
+              <Pressable accessibilityRole="button" onPress={() => router.push('/edit-profile')} style={styles.edit} hitSlop={8}>
+                <Pencil size={15} color={colors.ink} strokeWidth={1.7} />
+                <Text variant="label">Edit</Text>
+              </Pressable>
+            </Card>
 
-          <Pressable accessibilityRole="button" onPress={() => h && Alert.alert('Cancellation policy', h.policy)} style={styles.policy}>
-            <FileText size={18} color={colors.ink} strokeWidth={1.6} />
-            <Text variant="label" style={styles.flex}>
-              Cancellation policy
+            {/* How to pay: everything now, or the turf's amount per slot now and the rest at the turf */}
+            {part && h ? (
+              <>
+                <Text variant="title" style={[styles.section, styles.sectionTitle]}>
+                  How do you want to pay?
+                </Text>
+                <View style={styles.modes} accessibilityRole="radiogroup">
+                  <PayOption
+                    title="Full payment"
+                    amount={formatTaka(h.total)}
+                    caption="Pay everything now. Nothing to pay at the turf."
+                    selected={mode === 'full'}
+                    onPress={() => pickMode('full')}
+                  />
+                  <PayOption
+                    title={h.slots.length > 1 ? `Partial payment · ${formatTaka(part.perSlot)} per slot` : 'Partial payment'}
+                    amount={formatTaka(part.now)}
+                    caption={`Pay ${formatTaka(part.now)} now to book. Pay the remaining ${formatTaka(part.atTurf)} at the turf.`}
+                    selected={mode === 'partial'}
+                    onPress={() => pickMode('partial')}
+                  />
+                </View>
+              </>
+            ) : null}
+
+            {/* Price details — all amounts come from the server quote */}
+            <Text variant="title" style={[styles.section, styles.sectionTitle]}>
+              Price details
             </Text>
-            <ChevronRight size={18} color={colors.textMuted} />
-          </Pressable>
-        </ScrollView>
+            <Card padded={false}>
+              <View style={styles.lines}>
+                {h
+                  ? h.lines
+                      .filter((l) => !(l.label === 'Service fee' && l.amount === 0))
+                      .map((l, i) => (
+                        <View key={`${i}:${l.label}`} style={styles.line}>
+                          {/* Label wraps in its own column; the amount keeps its width on the right. */}
+                          <View style={styles.lineLabel}>
+                            <Text variant="body" color={colors.textMuted} style={styles.lineText}>
+                              {l.label === 'Turf booking' && l.detail ? l.detail : l.label}
+                            </Text>
+                            {l.label === 'Your share' && l.detail ? (
+                              <Text variant="label" color={colors.textSubtle}>
+                                {l.detail}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
+                            {formatTaka(l.amount)}
+                          </Text>
+                        </View>
+                      ))
+                  : [0, 1].map((i) => <Skeleton key={i} height={18} />)}
+                {/* Partial payment: the whole price, and what's left for the turf. */}
+                {partial && h ? (
+                  <View style={styles.split}>
+                    <View style={styles.line}>
+                      <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
+                        Booking total
+                      </Text>
+                      <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
+                        {formatTaka(h.total)}
+                      </Text>
+                    </View>
+                    <View style={styles.line}>
+                      <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
+                        Pay at the turf
+                      </Text>
+                      <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
+                        {formatTaka(part!.atTurf)}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+              <Divider />
+              {isShare || !hold.data?.addons?.available.length ? null : (
+                <ExtrasBox
+                  holdId={hold.data.holdId}
+                  addons={hold.data.addons}
+                  disabled={paying || expired}
+                  onChange={(next) => {
+                    qc.setQueryData(qk.hold(next.holdId), next);
+                    payKey.current = newIdempotencyKey(); // a different amount is a different payment
+                  }}
+                />
+              )}
+              {isShare || !hold.data ? null : (
+                <PromoBox
+                  holdId={hold.data.holdId}
+                  promo={hold.data.promo ?? null}
+                  disabled={paying || expired}
+                  onChange={(next) => {
+                    qc.setQueryData(qk.hold(next.holdId), next);
+                    payKey.current = newIdempotencyKey(); // a different amount is a different payment
+                  }}
+                />
+              )}
+              <View style={styles.total}>
+                <Text variant="labelStrong" style={styles.whenMain}>
+                  {partial ? 'Pay now' : 'Total payable'}
+                </Text>
+                <Text variant="h2" style={styles.totalAmount}>
+                  {h ? formatTaka(payNow) : '—'}
+                </Text>
+              </View>
+            </Card>
+
+            {/* Payment method */}
+            <View style={styles.methodHead}>
+              <Text variant="title" style={styles.section}>
+                Payment method
+              </Text>
+              <Text variant="label" color={colors.textMuted}>
+                1 method
+              </Text>
+            </View>
+            <View style={styles.method} accessibilityRole="radio" accessibilityState={{ selected: true }}>
+              <Image
+                source={require('@/assets/brand/bkash.png')}
+                // bKash's dark-pink wordmark needs a light plate on the dark theme.
+                style={[styles.bkashLogo, getScheme() === 'dark' && styles.logoPlate]}
+                contentFit="contain"
+                accessibilityLabel="bKash"
+                cachePolicy="memory-disk"
+              />
+              <View style={styles.vrPink} />
+              <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.lineText]}>
+                Mobile wallet
+              </Text>
+              <View style={styles.radioOn}>
+                <Check size={16} color={colors.textOnDark} strokeWidth={3} />
+              </View>
+            </View>
+            <View style={styles.row}>
+              <Lock size={13} color={colors.textMuted} />
+              <Text variant="caption" color={colors.textMuted}>
+                You’ll continue to bKash to pay. We never see your PIN.
+              </Text>
+            </View>
+
+            <Pressable accessibilityRole="button" onPress={() => h && Alert.alert('Cancellation policy', h.policy)} style={styles.policy}>
+              <FileText size={18} color={colors.ink} strokeWidth={1.6} />
+              <Text variant="label" style={styles.flex}>
+                Cancellation policy
+              </Text>
+              <ChevronRight size={18} color={colors.textMuted} />
+            </Pressable>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* Pay bar */}

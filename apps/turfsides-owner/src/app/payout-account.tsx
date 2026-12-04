@@ -1,11 +1,18 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
 import { usePayoutAccount, usePayoutHistory, useRemovePayoutAccount, useSetPayoutAccount } from '@/api/queries';
-import { ApiError, type PayoutAccount, type PayoutAccountInput, type PayoutChange, type PayoutMethod, type PayoutSnapshot } from '@/api/types';
+import {
+  ApiError,
+  type PayoutAccount,
+  type PayoutAccountInput,
+  type PayoutChange,
+  type PayoutMethod,
+  type PayoutSnapshot,
+} from '@/api/types';
 import { dhakaDateTime } from '@/lib/format';
 import { PAYOUT_METHODS, payoutAccountShort } from '@/lib/payout';
 import { Button, Card, ErrorNote, Field, Header, Loading, Segments, Sheet, T, goBack } from '@/ui/kit';
@@ -70,7 +77,14 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
   const isBank = method === 'bank';
 
   const body: PayoutAccountInput = isBank
-    ? { method, accountName: name.trim(), accountNumber: number.trim(), bankName: bank.trim(), branch: branch.trim(), routing: routing.trim() }
+    ? {
+        method,
+        accountName: name.trim(),
+        accountNumber: number.trim(),
+        bankName: bank.trim(),
+        branch: branch.trim(),
+        routing: routing.trim(),
+      }
     : { method, accountName: name.trim(), accountNumber: number.trim() };
   // A new place for the money needs the emailed code (the server checks the same).
   const moves =
@@ -88,13 +102,18 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
   const start = useMutation({ mutationFn: api.confirmStart, onSuccess: (r) => setSent({ ...r, until: Date.now() + r.expiresIn * 1000 }) });
   const resend = useMutation({
     mutationFn: () => api.confirmResend(sent!.ticket),
-    onSuccess: (r) => (setSent((s) => ({ ...s!, ...r, ticket: s!.ticket, until: Date.now() + (r.expiresIn ?? s!.expiresIn) * 1000 })), setCode('')),
+    onSuccess: (r) => (
+      setSent((s) => ({ ...s!, ...r, ticket: s!.ticket, until: Date.now() + (r.expiresIn ?? s!.expiresIn) * 1000 })),
+      setCode('')
+    ),
   });
   const openConfirm = () => {
     if (sent && Date.now() > sent.until) {
       setSent(null);
       setCode('');
     }
+    // Close the keyboard from the field above, so the sheet isn't hidden behind it.
+    Keyboard.dismiss();
     setConfirming(true);
   };
 
@@ -102,7 +121,10 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
     setConfirming(false);
     setSent(null);
     setCode('');
-    Alert.alert('Saved', confirmed ? 'Payouts go to this account from tonight. We emailed you a note of the change.' : 'The name on the account is updated.');
+    Alert.alert(
+      'Saved',
+      confirmed ? 'Payouts go to this account from tonight. We emailed you a note of the change.' : 'The name on the account is updated.',
+    );
     goBack();
   };
   const save = () => {
@@ -116,12 +138,15 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
   const confirmAndSave = () => set.mutate({ ...body, ticket: sent!.ticket, code }, { onSuccess: () => done(true) });
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header title="Payout account" subtitle="Where we send your app booking money" />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 12 }}
+        keyboardShouldPersistTaps="handled">
         <Card tone="info" style={{ gap: 4 }}>
           <T size={13}>
-            Every night at 12:00 AM, TurfSides sends what you earned from app bookings (after the TurfSides fee) to this account. We email you whenever it changes.
+            Every night at 12:00 AM, TurfSides sends what you earned from app bookings (after the TurfSides fee) to this account. We email
+            you whenever it changes.
           </T>
         </Card>
 
@@ -138,10 +163,21 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
           </Card>
         ) : null}
 
-        <Segments items={PAYOUT_METHODS.map((m) => ({ key: m.key, label: m.key === saved?.method ? `${m.label} ✓` : m.label }))} value={method} onChange={setMethod} />
+        <Segments
+          items={PAYOUT_METHODS.map((m) => ({ key: m.key, label: m.key === saved?.method ? `${m.label} ✓` : m.label }))}
+          value={method}
+          onChange={setMethod}
+        />
 
         <Card style={{ gap: 12 }}>
-          <Field label="Name on the account" value={name} onChangeText={edit('name')} placeholder="Full name as on the account" autoCapitalize="words" maxLength={120} />
+          <Field
+            label="Name on the account"
+            value={name}
+            onChangeText={edit('name')}
+            placeholder="Full name as on the account"
+            autoCapitalize="words"
+            maxLength={120}
+          />
           <Field
             label={isBank ? 'Account number' : `${PAYOUT_METHODS.find((m) => m.key === method)!.label} number`}
             value={number}
@@ -154,8 +190,22 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
           {isBank ? (
             <>
               <Field label="Bank" value={bank} onChangeText={edit('bank')} placeholder="BRAC Bank" autoCapitalize="words" maxLength={120} />
-              <Field label="Branch" value={branch} onChangeText={edit('branch')} placeholder="Savar" autoCapitalize="words" maxLength={120} />
-              <Field label="Routing number (optional)" value={routing} onChangeText={edit('routing')} placeholder="9 digits" keyboardType="number-pad" maxLength={9} />
+              <Field
+                label="Branch"
+                value={branch}
+                onChangeText={edit('branch')}
+                placeholder="Savar"
+                autoCapitalize="words"
+                maxLength={120}
+              />
+              <Field
+                label="Routing number (optional)"
+                value={routing}
+                onChangeText={edit('routing')}
+                placeholder="9 digits"
+                keyboardType="number-pad"
+                maxLength={9}
+              />
             </>
           ) : null}
           {set.error && !confirming ? (
@@ -206,7 +256,9 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
       <Sheet visible={confirming} onClose={closeConfirm} title="Confirm it’s you">
         {!sent ? (
           <>
-            <T color={c.dim}>To keep your payouts safe, we’ll email a 6-digit code to your account email before changing where your money goes.</T>
+            <T color={c.dim}>
+              To keep your payouts safe, we’ll email a 6-digit code to your account email before changing where your money goes.
+            </T>
             {start.error ? (
               <T size={13} color={c.danger}>
                 {start.error.message}
@@ -244,7 +296,9 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
 /** Same rule as the server: the number without spaces or dashes (+880 → 0), and the bank details. */
 function destination(method: PayoutMethod, number: string, bank: string | null, branch: string | null, routing: string | null) {
   const n = number.trim().replace(/[\s-]/g, '');
-  return [method, method === 'bank' ? n : n.replace(/^\+?880/, '0'), bank?.trim() ?? '', branch?.trim() ?? '', routing?.trim() ?? ''].join('|');
+  return [method, method === 'bank' ? n : n.replace(/^\+?880/, '0'), bank?.trim() ?? '', branch?.trim() ?? '', routing?.trim() ?? ''].join(
+    '|',
+  );
 }
 
 const short = (a: PayoutSnapshot) =>

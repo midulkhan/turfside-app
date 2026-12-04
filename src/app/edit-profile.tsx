@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Check, Phone, UserRound } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alert } from '@/components/ui/dialog';
@@ -32,7 +32,7 @@ export default function EditProfile() {
       <StickyHeader progress={scrolled.progress}>
         <ScreenHeader title="Edit profile" onBack={() => router.back()} />
       </StickyHeader>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
           onScroll={scrolled.onScroll}
           scrollEventThrottle={16}

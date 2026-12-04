@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Check, Copy, ExternalLink } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Linking, Pressable, View } from 'react-native';
+import { Alert, Keyboard, Linking, Pressable, View } from 'react-native';
 
 import { useAdvance, useBookingPause } from '@/api/queries';
 import type { Venue } from '@/api/types';
@@ -20,7 +20,12 @@ export const STATUS: Record<Venue['status'], { label: string; tone: 'neutral' | 
 };
 export const StatusBadge = ({ status }: { status: Venue['status'] }) => <Badge label={STATUS[status].label} tone={STATUS[status].tone} />;
 
-const PRESETS = ['Closed for pitch maintenance. Back soon.', 'Closed today because of rain.', 'Booked for a private event.', 'Closed for Eid holidays.'];
+const PRESETS = [
+  'Closed for pitch maintenance. Back soon.',
+  'Closed today because of rain.',
+  'Booked for a private event.',
+  'Closed for Eid holidays.',
+];
 
 /** "Accepting bookings": takes effect at once (not part of Save). Turning it off asks for a notice. */
 export function AcceptingBookings({ v }: { v: Venue }) {
@@ -31,7 +36,10 @@ export function AcceptingBookings({ v }: { v: Venue }) {
   const [custom, setCustom] = useState('');
   const accepting = !v.bookingPaused;
   const set = (paused: boolean, text?: string) =>
-    pause.mutate({ id: v.id, paused, notice: text }, { onSuccess: () => setAsking(false), onError: (e) => Alert.alert('Couldn’t change it', e.message) });
+    pause.mutate(
+      { id: v.id, paused, notice: text },
+      { onSuccess: () => setAsking(false), onError: (e) => Alert.alert('Couldn’t change it', e.message) },
+    );
 
   return (
     <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -41,10 +49,18 @@ export function AcceptingBookings({ v }: { v: Venue }) {
           {accepting ? 'Open in the app' : (v.bookingNotice ?? 'Paused. Players see every session as unavailable.')}
         </T>
       </View>
-      <Switch accessibilityLabel="Accepting bookings" value={accepting} disabled={pause.isPending} onValueChange={(on) => (on ? set(false) : setAsking(true))} />
+      <Switch
+        accessibilityLabel="Accepting bookings"
+        value={accepting}
+        disabled={pause.isPending}
+        onValueChange={(on) => (on ? set(false) : (Keyboard.dismiss(), setAsking(true)))}
+      />
 
       <Sheet visible={asking} onClose={() => setAsking(false)} title="Pause bookings?">
-        <T color={c.dim}>Existing bookings stay. Players see this note on your turf and can’t book until you turn bookings back on. This takes effect at once.</T>
+        <T color={c.dim}>
+          Existing bookings stay. Players see this note on your turf and can’t book until you turn bookings back on. This takes effect at
+          once.
+        </T>
         <View style={{ gap: 8 }}>
           {PRESETS.map((p) => {
             const on = notice === p && !custom;
@@ -57,8 +73,15 @@ export function AcceptingBookings({ v }: { v: Venue }) {
                   setNotice(p);
                   setCustom('');
                 }}
-                style={{ minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: on ? c.limeLine : c.line, backgroundColor: on ? c.limeSoft : c.card, paddingHorizontal: 12, justifyContent: 'center' }}
-              >
+                style={{
+                  minHeight: 46,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: on ? c.limeLine : c.line,
+                  backgroundColor: on ? c.limeSoft : c.card,
+                  paddingHorizontal: 12,
+                  justifyContent: 'center',
+                }}>
                 <T size={14}>{p}</T>
               </Pressable>
             );
@@ -89,6 +112,7 @@ export function AdvancePayment({ v }: { v: Venue }) {
     save.mutate({ id: v.id, enabled, perSlot }, { onSuccess: done, onError: (e) => Alert.alert('Couldn’t change it', e.message) });
   const open = () => {
     setAmount(String(a.perSlot));
+    Keyboard.dismiss();
     setEditing(true);
   };
 
@@ -98,7 +122,9 @@ export function AdvancePayment({ v }: { v: Venue }) {
         <View style={{ flex: 1 }}>
           <T weight="semibold">Part payment</T>
           <T size={12} color={c.dim}>
-            {a.enabled ? `Players can pay ${taka(a.perSlot)} per slot in the app and the rest at the turf.` : 'Off. Players pay the full price in the app.'}
+            {a.enabled
+              ? `Players can pay ${taka(a.perSlot)} per slot in the app and the rest at the turf.`
+              : 'Off. Players pay the full price in the app.'}
           </T>
         </View>
         <Switch accessibilityLabel="Part payment" value={a.enabled} disabled={save.isPending} onValueChange={(on) => set(on, a.perSlot)} />
@@ -108,7 +134,15 @@ export function AdvancePayment({ v }: { v: Venue }) {
           accessibilityRole="button"
           accessibilityLabel={`Pay now per slot, ${taka(a.perSlot)}. Change`}
           onPress={open}
-          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 12 }}>
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            minHeight: 46,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: c.line,
+            paddingHorizontal: 12,
+          }}>
           <T size={14} color={c.dim} style={{ flex: 1 }}>
             Pay now per slot
           </T>
@@ -122,17 +156,32 @@ export function AdvancePayment({ v }: { v: Venue }) {
       ) : null}
 
       <Sheet visible={editing} onClose={() => setEditing(false)} title="Pay now per slot">
-        <T color={c.dim}>What a player pays in the app for each slot when they choose part payment. They pay the rest at the turf. A slot that costs less is paid in full.</T>
+        <T color={c.dim}>
+          What a player pays in the app for each slot when they choose part payment. They pay the rest at the turf. A slot that costs less
+          is paid in full.
+        </T>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {ADVANCE_PRESETS.map((p) => (
             <Chip key={p} label={taka(p)} on={amount === String(p)} onPress={() => setAmount(String(p))} />
           ))}
         </View>
-        <Field label="Or enter an amount (taka)" value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9]/g, ''))} keyboardType="number-pad" maxLength={5} error={amount ? bad : null} />
+        <Field
+          label="Or enter an amount (taka)"
+          value={amount}
+          onChangeText={(t) => setAmount(t.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          maxLength={5}
+          error={amount ? bad : null}
+        />
         <T size={12} color={c.dim}>
           New checkouts only. Bookings already paid keep what they paid.
         </T>
-        <Button label={`Save ${bad ? '' : taka(n)}`.trim()} disabled={!!bad} loading={save.isPending} onPress={() => set(true, n, () => setEditing(false))} />
+        <Button
+          label={`Save ${bad ? '' : taka(n)}`.trim()}
+          disabled={!!bad}
+          loading={save.isPending}
+          onPress={() => set(true, n, () => setEditing(false))}
+        />
       </Sheet>
     </Card>
   );
@@ -173,11 +222,21 @@ function LinkRow({ label, value, copyValue, open }: { label: string; value: stri
           {value}
         </T>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${label.toLowerCase()}`} onPress={copy} hitSlop={6} style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Copy ${label.toLowerCase()}`}
+        onPress={copy}
+        hitSlop={6}
+        style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
         {copied ? <Check size={17} color={c.success} /> : <Copy size={16} color={c.text} />}
       </Pressable>
       {open ? (
-        <Pressable accessibilityRole="link" accessibilityLabel="Open share link" onPress={() => void Linking.openURL(open)} hitSlop={6} style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open share link"
+          onPress={() => void Linking.openURL(open)}
+          hitSlop={6}
+          style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
           <ExternalLink size={16} color={c.text} />
         </Pressable>
       ) : null}

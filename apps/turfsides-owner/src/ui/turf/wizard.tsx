@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import { AlertCircle, CheckCircle2, ChevronRight, CloudOff, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBookings, useRemoveVenue, useSaveVenue } from '@/api/queries';
@@ -284,7 +284,7 @@ function Wizard({ venue, initial, restored }: { venue?: Venue; initial: Local; r
   const title = draft.name.trim() || venue?.name || 'New turf';
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header title={title} subtitle={serverId ? 'Draft · saved as you go' : 'New turf · saved as you go'} onBack={goBack} right={serverId ? <StatusBadge status="draft" /> : null} />
       <StepBar step={step} reached={reached} onGo={go} />
 

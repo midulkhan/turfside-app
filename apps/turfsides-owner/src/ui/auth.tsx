@@ -122,7 +122,7 @@ export function AuthShell({
   const back = useStepBack(onBack);
   return (
     <GestureDetector gesture={back}>
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: k.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: k.background }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, paddingHorizontal: 24 }}
           keyboardShouldPersistTaps="handled"

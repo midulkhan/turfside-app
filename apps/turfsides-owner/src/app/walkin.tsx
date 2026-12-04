@@ -4,7 +4,6 @@ import { Copy, Share2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -123,7 +122,7 @@ export default function Walkin() {
   if (done) return <Done bookings={done.bookings} series={done.series} />;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header
         title="Walk-in booking"
         subtitle={`${venue?.name ?? ''} · ${relDay(day) === shortDay(day) ? shortDay(day) : `${relDay(day)}, ${shortDay(day)}`}`}

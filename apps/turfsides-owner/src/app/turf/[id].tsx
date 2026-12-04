@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams, usePreventRemove, type Href } from 'expo-router';
 import { CheckCircle2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSaveVenue, useVenueDetail } from '@/api/queries';
@@ -160,7 +160,7 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
   const title = draft.name.trim() || venue?.name || 'New turf';
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
       <Header title={title} subtitle={isNew ? 'Add a turf' : venue.ref} onBack={goBack} right={venue ? <StatusBadge status={venue.status} /> : null} />
       <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
         {venue ? <AcceptingBookings v={venue} /> : null}

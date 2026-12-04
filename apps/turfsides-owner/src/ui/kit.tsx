@@ -3,9 +3,10 @@ import { Image as ExpoImage } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
-import { Children, useCallback, type ReactNode, type Ref } from 'react';
+import { Children, useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +16,7 @@ import {
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
   type PressableProps,
   type StyleProp,
   type TextInputInstance,
@@ -71,8 +73,7 @@ export function T({ size = 14, weight = 'regular', color, align, tabular, style,
         { fontFamily: family, fontSize: size, lineHeight: Math.round(size * 1.3), color: color ?? c.text, textAlign: align },
         tabular && { fontVariant: ['tabular-nums'] },
         style,
-      ]}
-    >
+      ]}>
       {withTaka(children, family)}
     </RNText>
   );
@@ -124,8 +125,7 @@ export function Button({ label, icon, kind = 'primary', loading, disabled, style
         },
         style,
       ]}
-      {...rest}
-    >
+      {...rest}>
       {loading ? <ActivityIndicator color={look.fg} /> : typeof icon === 'function' ? icon(look.fg) : icon}
       <T size={small ? 13 : 14} weight="semibold" color={look.fg}>
         {label}
@@ -135,7 +135,15 @@ export function Button({ label, icon, kind = 'primary', loading, disabled, style
 }
 
 // ── Surfaces ──────────────────────────────────────────────────────────────
-export function Card({ children, style, tone }: { children: ReactNode; style?: StyleProp<ViewStyle>; tone?: 'lime' | 'orange' | 'info' | 'muted' }) {
+export function Card({
+  children,
+  style,
+  tone,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  tone?: 'lime' | 'orange' | 'info' | 'muted';
+}) {
   const { c } = useTheme();
   const tones = {
     lime: [c.limeSoft, c.limeLine],
@@ -147,7 +155,13 @@ export function Card({ children, style, tone }: { children: ReactNode; style?: S
   return <View style={[{ backgroundColor: bg, borderColor: line, borderWidth: 1, borderRadius: 16, padding: 14 }, style]}>{children}</View>;
 }
 
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'lime' | 'success' | 'warning' | 'danger' | 'info' | 'orange' }) {
+export function Badge({
+  label,
+  tone = 'neutral',
+}: {
+  label: string;
+  tone?: 'neutral' | 'lime' | 'success' | 'warning' | 'danger' | 'info' | 'orange';
+}) {
   const { c } = useTheme();
   const map = {
     neutral: [c.chip, c.dim],
@@ -168,22 +182,48 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neut
   );
 }
 
-export function Avatar({ text, uri, size = 36, tone = 'neutral' }: { text: string; uri?: string | null; size?: number; tone?: 'neutral' | 'lime' | 'orange' }) {
+export function Avatar({
+  text,
+  uri,
+  size = 36,
+  tone = 'neutral',
+}: {
+  text: string;
+  uri?: string | null;
+  size?: number;
+  tone?: 'neutral' | 'lime' | 'orange';
+}) {
   const { c } = useTheme();
   const bg = tone === 'lime' ? c.lime : tone === 'orange' ? c.orangeSoft : c.chip;
   const fg = tone === 'lime' ? c.onLime : tone === 'orange' ? c.orange : c.text;
   // The photo when there is one (initials show while it loads and if it fails).
   if (uri)
     return (
-      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: bg,
+          overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
         <T size={size * 0.36} weight="semibold" color={fg}>
           {text}
         </T>
-        <ExpoImage source={{ uri }} style={{ position: 'absolute', width: size, height: size }} contentFit="cover" transition={150} accessibilityIgnoresInvertColors />
+        <ExpoImage
+          source={{ uri }}
+          style={{ position: 'absolute', width: size, height: size }}
+          contentFit="cover"
+          transition={150}
+          accessibilityIgnoresInvertColors
+        />
       </View>
     );
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2.8, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+    <View
+      style={{ width: size, height: size, borderRadius: size / 2.8, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
       <T size={size * 0.36} weight="semibold" color={fg}>
         {text}
       </T>
@@ -202,14 +242,24 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <View
+      style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={8}
         onPress={onBack ?? goBack}
-        style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}
-      >
+        style={({ pressed }) => ({
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          borderWidth: 1,
+          borderColor: c.line,
+          backgroundColor: c.card,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: pressed ? 0.8 : 1,
+        })}>
         <ChevronLeft size={22} color={c.text} />
       </Pressable>
       <View style={{ flex: 1 }}>
@@ -272,7 +322,15 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
 }
 
 /** Pill tabs ("Upcoming · Today · 7 days"). */
-export function Segments<K extends string>({ items, value, onChange }: { items: { key: K; label: string }[]; value: K; onChange: (k: K) => void }) {
+export function Segments<K extends string>({
+  items,
+  value,
+  onChange,
+}: {
+  items: { key: K; label: string }[];
+  value: K;
+  onChange: (k: K) => void;
+}) {
   const { c, dark } = useTheme();
   return (
     <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
@@ -292,8 +350,7 @@ export function Segments<K extends string>({ items, value, onChange }: { items: 
               backgroundColor: on ? (dark ? c.lime : c.hero) : c.card,
               borderWidth: 1,
               borderColor: on ? 'transparent' : c.line,
-            }}
-          >
+            }}>
             <T size={13} weight="semibold" color={on ? (dark ? c.onLime : '#ffffff') : c.dim}>
               {it.label}
             </T>
@@ -305,7 +362,13 @@ export function Segments<K extends string>({ items, value, onChange }: { items: 
 }
 
 // ── Inputs ────────────────────────────────────────────────────────────────
-export function Field({ label, hint, error, inputRef, ...input }: TextInputProps & { label: string; hint?: string; error?: string | null; inputRef?: Ref<TextInputInstance> }) {
+export function Field({
+  label,
+  hint,
+  error,
+  inputRef,
+  ...input
+}: TextInputProps & { label: string; hint?: string; error?: string | null; inputRef?: Ref<TextInputInstance> }) {
   const { c } = useTheme();
   return (
     <View style={{ gap: 6 }}>
@@ -391,7 +454,17 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
 }
 
 // ── Bottom sheet (modal) ──────────────────────────────────────────────────
-export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title?: string; children: ReactNode }) {
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  children,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  children: ReactNode;
+}) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   // Swipe the sheet down to close it (like iOS and Android system sheets).
@@ -403,10 +476,30 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
       if (e.translationY > 70 || e.velocityY > 600) onClose();
     },
   });
+  // Lift the sheet above the keyboard. The overlap is measured against the modal's own height,
+  // so it is right on iOS and on Android whether or not the window resized (edge-to-edge).
+  const screenH = useWindowDimensions().height;
+  const rootH = useRef(0);
+  const [kb, setKb] = useState(0);
+  useEffect(() => {
+    if (!visible) return;
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      setKb(Math.max(0, (rootH.current || screenH) - e.endCoordinates.screenY));
+    });
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(0));
+    return () => {
+      show.remove();
+      hide.remove();
+      setKb(0);
+    };
+  }, [visible, screenH]);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       {/* The sheet rides up with the keyboard so its fields and buttons stay in view. */}
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <View
+        onLayout={(e) => (rootH.current = e.nativeEvent.layout.height)}
+        style={{ flex: 1, justifyContent: 'flex-end', paddingBottom: kb }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
         <GestureDetector gesture={swipe}>
           <Animated.View
@@ -418,16 +511,15 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
               borderTopRightRadius: 28,
               paddingHorizontal: 20,
               paddingTop: 10,
-              paddingBottom: insets.bottom + 16,
-              maxHeight: '90%',
+              paddingBottom: kb ? 16 : insets.bottom + 16,
+              maxHeight: Math.min(screenH * 0.9, screenH - kb - insets.top - 8),
               gap: 14,
               shadowColor: '#000',
               shadowOpacity: 0.18,
               shadowRadius: 24,
               shadowOffset: { width: 0, height: -4 },
               elevation: 16,
-            }}
-          >
+            }}>
             <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.dash }} />
             {title ? (
               <T size={18} weight="semibold">
@@ -437,7 +529,7 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
             {children}
           </Animated.View>
         </GestureDetector>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -488,7 +580,12 @@ export function ActionSheet({
       </View>
       <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.line, overflow: 'hidden' }}>
         {actions.map((a, i) => {
-          const tile = a.tone === 'lime' ? { bg: c.lime, fg: c.onLime } : a.tone === 'danger' ? { bg: c.dangerSoft, fg: c.danger } : { bg: c.chip, fg: c.text };
+          const tile =
+            a.tone === 'lime'
+              ? { bg: c.lime, fg: c.onLime }
+              : a.tone === 'danger'
+                ? { bg: c.dangerSoft, fg: c.danger }
+                : { bg: c.chip, fg: c.text };
           return (
             <Pressable
               key={a.label}
@@ -505,9 +602,18 @@ export function ActionSheet({
                 borderTopWidth: i ? 1 : 0,
                 borderTopColor: c.line,
                 backgroundColor: pressed ? c.muted : 'transparent',
-              })}
-            >
-              <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: tile.bg, alignItems: 'center', justifyContent: 'center' }}>{a.icon}</View>
+              })}>
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 14,
+                  backgroundColor: tile.bg,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                {a.icon}
+              </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T size={16} weight="semibold" color={a.tone === 'danger' ? c.danger : c.text}>
                   {a.label}
@@ -526,8 +632,13 @@ export function ActionSheet({
       <Pressable
         accessibilityRole="button"
         onPress={onClose}
-        style={({ pressed }) => ({ height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.muted : dark ? c.card : c.chip })}
-      >
+        style={({ pressed }) => ({
+          height: 52,
+          borderRadius: 26,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? c.muted : dark ? c.card : c.chip,
+        })}>
         <T size={16} weight="semibold">
           Cancel
         </T>
@@ -540,7 +651,19 @@ export function ActionSheet({
  * A panel that slides in from the right and covers 80% of the screen (filters and the like).
  * Closes on a tap on the dimmed side, the ✕, Android back, or a swipe to the right.
  */
-export function SideSheet({ visible, onClose, title, children, footer }: { visible: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode }) {
+export function SideSheet({
+  visible,
+  onClose,
+  title,
+  children,
+  footer,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const swipe = usePanGesture({
@@ -571,23 +694,47 @@ export function SideSheet({ visible, onClose, title, children, footer }: { visib
             shadowRadius: 24,
             shadowOffset: { width: -4, height: 0 },
             elevation: 16,
-          }}
-        >
+          }}>
           {/* Keyboard padding goes on this view; the safe-area gap sits on the footer so the two don't fight. */}
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingTop: insets.top + 12 }}>
+          <KeyboardAvoidingView behavior="padding" style={{ flex: 1, paddingTop: insets.top + 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 10, paddingBottom: 8 }}>
               <T size={20} weight="semibold" style={{ flex: 1 }}>
                 {title}
               </T>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={onClose} style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.muted : 'transparent' })}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => ({
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: pressed ? c.muted : 'transparent',
+                })}>
                 <X size={22} color={c.text} />
               </Pressable>
             </View>
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 }} keyboardShouldPersistTaps="handled">
+            <ScrollView
+              style={{ flex: 1 }}
+              contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 }}
+              keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
             {footer ? (
-              <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12) + 8, gap: 8, borderTopWidth: 1, borderTopColor: c.line }}>{footer}</View>
+              <View
+                style={{
+                  paddingHorizontal: 20,
+                  paddingTop: 12,
+                  paddingBottom: Math.max(insets.bottom, 12) + 8,
+                  gap: 8,
+                  borderTopWidth: 1,
+                  borderTopColor: c.line,
+                }}>
+                {footer}
+              </View>
             ) : (
               <View style={{ height: insets.bottom }} />
             )}
