@@ -123,7 +123,7 @@ export default function More() {
             <Item
               icon={<ReceiptText size={18} color={c.text} />}
               label="Daily summary"
-              sub="Money in, expenses, what's left"
+              sub="Money in and out"
               href="/money"
             />
             <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />

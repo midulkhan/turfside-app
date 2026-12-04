@@ -1,9 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { ChevronRight, Landmark } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
-import { useEarnings, useEntries, usePayoutAccount } from '@/api/queries';
+import { qk, useEarnings, useEntries, usePayoutAccount } from '@/api/queries';
 import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
@@ -25,6 +26,7 @@ const RANGES: { key: EarningsRange; label: string; span: string }[] = [
  */
 export default function EarningsScreen() {
   const { c } = useTheme();
+  const qc = useQueryClient();
   const { filterId } = useVenue();
   const [range, setRange] = useState<EarningsRange>('7d');
   const q = useEarnings(range, filterId);
@@ -45,8 +47,14 @@ export default function EarningsScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
               onPress={() => setRange(r.key)}
-              style={{ flex: 1, minHeight: 38, borderRadius: 10, backgroundColor: on ? c.card : 'transparent', alignItems: 'center', justifyContent: 'center' }}
-            >
+              style={{
+                flex: 1,
+                minHeight: 38,
+                borderRadius: 10,
+                backgroundColor: on ? c.card : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
               <T size={13} weight={on ? 'semibold' : 'medium'} color={on ? c.text : c.dim}>
                 {r.label}
               </T>
@@ -63,10 +71,10 @@ export default function EarningsScreen() {
             onRefresh={() => {
               void q.refetch();
               void pending.refetch();
+              void qc.invalidateQueries({ queryKey: qk.payoutAccount });
             }}
           />
-        }
-      >
+        }>
         {/* Everything made in the period: app money (after commission) plus walk-ins. */}
         <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -109,8 +117,14 @@ export default function EarningsScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/payouts')}
-            style={{ minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.line, justifyContent: 'center' }}
-          >
+            style={{
+              minHeight: 40,
+              paddingHorizontal: 12,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: c.line,
+              justifyContent: 'center',
+            }}>
             <T size={13} weight="semibold">
               Payout history
             </T>
@@ -123,12 +137,25 @@ export default function EarningsScreen() {
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Tile label="Sales" value={e ? fromPoisha(e.sales.gross) : null} sub={e ? `${nb(e.sales.bookings, 'app booking')}` : ''} />
-          <Tile lime label="Total payout" value={e ? fromPoisha(e.earnings) : null} sub={e ? (e.cancelled.app.bookings ? 'after cancellations' : 'from app bookings') : ''} />
-          <Tile label="Cancelled" value={e ? String(e.cancelled.bookings) : null} sub={e ? (e.cancelled.lost ? `${fromPoisha(e.cancelled.lost)} lost` : 'Nothing lost') : ''} />
+          <Tile
+            lime
+            label="Total payout"
+            value={e ? fromPoisha(e.earnings) : null}
+            sub={e ? (e.cancelled.app.bookings ? 'after cancellations' : 'from app bookings') : ''}
+          />
+          <Tile
+            label="Cancelled"
+            value={e ? String(e.cancelled.bookings) : null}
+            sub={e ? (e.cancelled.lost ? `${fromPoisha(e.cancelled.lost)} lost` : 'Nothing lost') : ''}
+          />
           <Tile
             label="Walk-ins"
             value={e ? String(e.walkins.bookings) : null}
-            sub={e ? `${fromPoisha(e.walkins.amount)} taken at the turf${e.cancelled.walkin.bookings ? ` (${e.cancelled.walkin.bookings} cancelled)` : ''}` : ''}
+            sub={
+              e
+                ? `${fromPoisha(e.walkins.amount)} taken at the turf${e.cancelled.walkin.bookings ? ` (${e.cancelled.walkin.bookings} cancelled)` : ''}`
+                : ''
+            }
           />
         </View>
 
@@ -176,8 +203,10 @@ function Tile({ label, value, sub, lime }: { label: string; value: string | null
 function PayoutAccountRow() {
   const { c } = useTheme();
   const acct = usePayoutAccount();
-  if (acct.isPending || acct.error) return null;
-  const a = acct.data.account;
+  // Still loading: nothing yet. Couldn't load: still show the way in (the screen retries).
+  if (acct.isPending && !acct.error) return null;
+  const a = acct.data?.account ?? null;
+  const unknown = !acct.data;
   return (
     <Pressable
       accessibilityRole="button"
@@ -189,16 +218,15 @@ function PayoutAccountRow() {
         padding: 14,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: a ? c.line : c.orange,
-        backgroundColor: pressed ? c.line : a ? c.card : c.orangeSoft,
-      })}
-    >
-      <Landmark size={18} color={a ? c.text : c.orange} />
+        borderColor: a || unknown ? c.line : c.orange,
+        backgroundColor: pressed ? c.line : a || unknown ? c.card : c.orangeSoft,
+      })}>
+      <Landmark size={18} color={a || unknown ? c.text : c.orange} />
       <View style={{ flex: 1 }}>
-        <T size={12.5} color={a ? c.dim : c.orange}>
-          {a ? 'Payouts go to' : 'Add where we send your payouts'}
+        <T size={12.5} color={a || unknown ? c.dim : c.orange}>
+          {a ? 'Payouts go to' : unknown ? 'Payout account' : 'Add where we send your payouts'}
         </T>
-        <T weight="semibold">{a ? payoutAccountShort(a) : 'bKash, Nagad, Rocket or bank'}</T>
+        <T weight="semibold">{a ? payoutAccountShort(a) : unknown ? 'See or change where payouts go' : 'bKash, Nagad, Rocket or bank'}</T>
       </View>
       <ChevronRight size={18} color={c.dim} />
     </Pressable>

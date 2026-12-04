@@ -4,6 +4,7 @@ import { config } from '../config';
 import { one, q } from '../db';
 import { ApiError } from '../errors';
 import { sendEmail } from '../lib/email';
+import { brandEmail } from './booking-emails';
 
 /**
  * The owner's payout account (TurfSides Partner app): where the nightly payout is sent. A mobile
@@ -110,9 +111,16 @@ async function changedEmail(ownerId: string, before: ReturnType<typeof out> | nu
     (before ? ` Before, they went to ${accountShort(before)}.` : '') +
     `\n\nIf you didn’t make this change, reply to this email or call TurfSides support straight away.`;
   if (config.EMAIL_DRY_RUN) return void payoutAccountEmailsForTests.push({ to: o.email, subject, text });
-  const html = text
-    .split('\n\n')
-    .map((p) => `<p>${p.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)}</p>`)
-    .join('');
+  const html = brandEmail({
+    preheader: `Payouts will now go to ${accountShort(after)}.`,
+    title: before ? 'Payout account changed' : 'Payout account set',
+    sub: `Hi ${o.name.trim().split(/\s+/)[0]}, payouts for your turfs will now go to this account.`,
+    rows: [
+      ['Now', `${accountShort(after)} (${after.accountName})`],
+      ...(before ? ([['Before', `${accountShort(before)} (${before.accountName})`]] as [string, string][]) : []),
+    ],
+    note: 'If you didn’t make this change, reply to this email or call TurfSides support straight away.',
+    footer: 'You got this because your TurfSides payout account changed.',
+  });
   await sendEmail({ to: o.email, toName: o.name, subject, html, text });
 }

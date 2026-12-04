@@ -2,7 +2,7 @@ import { config } from '../config';
 import { one, q } from '../db';
 import { emailEnabled, sendEmail } from '../lib/email';
 import { sendSms } from '../lib/sms';
-import { clock } from './booking-emails';
+import { clock, reminderEmail } from './booking-emails';
 import { ticketById } from './tickets';
 
 /**
@@ -65,15 +65,7 @@ async function remind(bookingId: string) {
   }
   let ok = false;
   if (t.email && emailEnabled()) {
-    const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-    const html = `<!doctype html><html><body style="margin:0;background:#F3F3EF;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#161B1D">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#FFFFFF;border-radius:24px;padding:28px"><tr><td>
-<p style="margin:0 0 8px;font-size:16px">Hi ${esc(first)},</p>
-<p style="margin:0 0 16px;font-size:16px;line-height:24px">See you at <b>${esc(v.name)}</b> on <b>${esc(when)}</b>.</p>
-<p style="margin:0 0 20px"><a href="${esc(t.url)}" style="display:inline-block;background:#161B1D;color:#FFFFFF;text-decoration:none;border-radius:999px;padding:12px 20px;font-weight:600">Open ticket ${esc(t.code)}</a></p>
-<p style="margin:0;font-size:14px;line-height:21px;color:#5C6468">Show the QR code on your ticket at the gate.</p>
-</td></tr></table><p style="margin:16px 0 0;font-size:12px;color:#8A9196">TurfSides · Book a turf. Find your squad.</p></td></tr></table></body></html>`;
+    const { html } = reminderEmail({ ...t, url: t.url });
     await sendEmail({ to: t.email, toName: t.name ?? undefined, subject, html, text });
     ok = true;
   }

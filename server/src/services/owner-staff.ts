@@ -3,6 +3,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { hashPassword } from '../lib/crypto';
 import { sendEmail } from '../lib/email';
+import { brandEmail } from './booking-emails';
 import { randomBytes } from 'node:crypto';
 
 /**
@@ -124,7 +125,16 @@ async function inviteEmail(to: string, name: string, boss: string) {
   const subject = `You’re on the team at ${boss}`;
   if (config.EMAIL_DRY_RUN) return void staffInvitesForTests.push({ to, subject });
   const text = `Hi ${name},\n\n${boss} added you as staff on TurfSides Partner. Install the TurfSides Partner app and sign in with this email (${to}); we’ll send you a code.\n\nYou can scan tickets, check players in and add walk-ins.`;
-  const html = `<p>Hi ${esc(name)},</p><p><b>${esc(boss)}</b> added you as staff on <b>TurfSides Partner</b>.</p><p>Install the TurfSides Partner app and sign in with this email (${esc(to)}). We’ll send you a code.</p><p>You can scan tickets, check players in and add walk-ins.</p>`;
+  const html = brandEmail({
+    preheader: `${boss} added you as staff on TurfSides Partner.`,
+    title: `Welcome to the team, ${name.trim().split(/\s+/)[0]}`,
+    sub: `${boss} added you as staff on TurfSides Partner.`,
+    rows: [
+      ['Sign in with', to],
+      ['You can', 'Scan tickets, check players in and add walk-ins'],
+    ],
+    note: 'Install the TurfSides Partner app and sign in with this email. We’ll send you a code.',
+    footer: `You got this because ${boss} added you on TurfSides Partner.`,
+  });
   await sendEmail({ to, toName: name, subject, html, text });
 }
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);

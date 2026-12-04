@@ -34,11 +34,11 @@ export default function Promos() {
       <Header title="Promo codes" subtitle="Discounts players type at checkout" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
-      >
+        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}>
         <Button label="New promo code" icon={(fg) => <Plus size={17} color={fg} />} onPress={() => setAdding(true)} />
         <T size={12} color={c.dim}>
-          The discount comes off your price, and the TurfSides fee is on what the player pays. Share the code on Facebook, WhatsApp or at the counter.
+          The discount comes off your price, and the TurfSides fee is on what the player pays. Share the code on Facebook, WhatsApp or at
+          the counter.
         </T>
         {list.isPending ? (
           <Loading />
@@ -61,7 +61,14 @@ function PromoCard({ p }: { p: Promo }) {
   const update = useUpdatePromo();
   const del = useDeletePromo();
   const st = STATE[p.state];
-  const where = p.venueIds ? venues.filter((v) => p.venueIds!.includes(v.id)).map((v) => v.name).join(', ') : venues.length > 1 ? 'All your turfs' : null;
+  const where = p.venueIds
+    ? venues
+        .filter((v) => p.venueIds!.includes(v.id))
+        .map((v) => v.name)
+        .join(', ')
+    : venues.length > 1
+      ? 'All your turfs'
+      : null;
   const rules = [
     p.startsOn || p.endsOn ? `${p.startsOn ? shortDay(p.startsOn) : 'Now'} – ${p.endsOn ? shortDay(p.endsOn) : 'no end'}` : null,
     p.maxUses ? `${p.uses}/${p.maxUses} used` : null,
@@ -75,9 +82,20 @@ function PromoCard({ p }: { p: Promo }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Copy ${p.code}`}
-          onPress={() => void Clipboard.setStringAsync(p.code).then(() => Alert.alert('Copied', `${p.code} is copied. Paste it in your post or message.`))}
-          style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: c.limeLine, backgroundColor: c.limeSoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}
-        >
+          onPress={() =>
+            void Clipboard.setStringAsync(p.code).then(() =>
+              Alert.alert('Copied', `${p.code} is copied. Paste it in your post or message.`),
+            )
+          }
+          style={{
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            borderColor: c.limeLine,
+            backgroundColor: c.limeSoft,
+            borderRadius: 10,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+          }}>
           <T weight="bold" color={c.limeText} style={{ letterSpacing: 1 }}>
             {p.code}
           </T>
@@ -113,7 +131,11 @@ function PromoCard({ p }: { p: Promo }) {
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Switch value={p.active} onValueChange={(active) => update.mutate({ id: p.id, active })} accessibilityLabel={`Turn ${p.code} ${p.active ? 'off' : 'on'}`} />
+          <Switch
+            value={p.active}
+            onValueChange={(active) => update.mutate({ id: p.id, active })}
+            accessibilityLabel={`Turn ${p.code} ${p.active ? 'off' : 'on'}`}
+          />
           <T size={13}>{p.active ? 'On' : 'Off'}</T>
         </View>
         <Button
@@ -121,10 +143,16 @@ function PromoCard({ p }: { p: Promo }) {
           kind="ghost"
           label="Delete"
           onPress={() =>
-            Alert.alert(`Delete ${p.code}?`, p.uses ? 'It has been used, so it’s switched off instead. Those bookings keep their discount.' : 'Players can’t use it any more.', [
-              { text: 'Keep', style: 'cancel' },
-              { text: p.uses ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(p.id) },
-            ])
+            Alert.alert(
+              `Delete ${p.code}?`,
+              p.uses
+                ? 'It has been used, so it’s switched off instead. Those bookings keep their discount.'
+                : 'Players can’t use it any more.',
+              [
+                { text: 'Keep', style: 'cancel' },
+                { text: p.uses ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(p.id) },
+              ],
+            )
           }
         />
       </View>
@@ -183,8 +211,17 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
 
   return (
     <Sheet visible={visible} onClose={onClose} title="New promo code">
-      <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
-        <Field label="Code" value={code} onChangeText={(t) => setCode(t.replace(/[^A-Za-z0-9]/g, '').toUpperCase())} placeholder="EID20" autoCapitalize="characters" autoCorrect={false} maxLength={20} hint="3–20 letters and numbers. Players type this." />
+      <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
+        <Field
+          label="Code"
+          value={code}
+          onChangeText={(t) => setCode(t.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}
+          placeholder="EID20"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          maxLength={20}
+          hint="3–20 letters and numbers. Players type this."
+        />
         <Segments
           items={[
             { key: 'percent', label: '% off' },
@@ -215,8 +252,22 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
             onChange={setPerPlayer}
           />
         </View>
-        <Field label="Total uses (optional)" value={limit} onChangeText={setLimit} keyboardType="number-pad" placeholder="e.g. 50 for the first 50 bookings" maxLength={6} />
-        <Field label="Minimum booking (optional, ৳)" value={minSpend} onChangeText={setMinSpend} keyboardType="number-pad" placeholder="e.g. 2000" maxLength={7} />
+        <Field
+          label="Total uses (optional)"
+          value={limit}
+          onChangeText={setLimit}
+          keyboardType="number-pad"
+          placeholder="e.g. 50 for the first 50 bookings"
+          maxLength={6}
+        />
+        <Field
+          label="Minimum booking (optional, ৳)"
+          value={minSpend}
+          onChangeText={setMinSpend}
+          keyboardType="number-pad"
+          placeholder="e.g. 2000"
+          maxLength={7}
+        />
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T weight="medium">Only on some dates</T>
@@ -249,8 +300,15 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
                       const next = on ? cur.filter((x) => x !== v.id) : [...cur, v.id];
                       setOnly(next.length === venues.length ? null : next);
                     }}
-                    style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, justifyContent: 'center', borderColor: on ? c.limeLine : c.line, backgroundColor: on ? c.limeSoft : c.card }}
-                  >
+                    style={{
+                      minHeight: 36,
+                      paddingHorizontal: 12,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      justifyContent: 'center',
+                      borderColor: on ? c.limeLine : c.line,
+                      backgroundColor: on ? c.limeSoft : c.card,
+                    }}>
                     <T size={13} weight="semibold" color={on ? c.limeText : c.text}>
                       {v.name}
                     </T>

@@ -257,6 +257,53 @@ function ticketLinks(t: Ticket[]) {
   return `<tr><td class="px" align="center" style="padding:22px 28px 0">${inner}</td></tr>`;
 }
 
+/**
+ * Any short TurfSides email in the same design (logo header, headline, detail rows, a button):
+ * reminders, staff invites, account notices. Text is escaped here; pass plain strings.
+ */
+export function brandEmail(o: {
+  preheader: string;
+  title: string;
+  sub: string;
+  rows?: [string, string][];
+  button?: { href: string; label: string };
+  note?: string;
+  footer: string;
+}) {
+  const details = o.rows?.length
+    ? `<tr><td class="px" style="padding:22px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows(o.rows.map(([l, v]) => [esc(l), esc(v)]))}</table></td></tr>`
+    : '';
+  const cta = o.button ? `<tr><td class="px" align="center" style="padding:24px 28px 0">${button(o.button.href, esc(o.button.label))}</td></tr>` : '';
+  const note = o.note ? `<tr><td class="px" style="padding:22px 28px 0;font-size:14px;line-height:21px;color:${C.dim};text-align:center">${esc(o.note)}</td></tr>` : '';
+  return shell({
+    preheader: o.preheader,
+    footer: esc(o.footer),
+    body: `${headline(esc(o.title), esc(o.sub))}${details}${cta}${note}<tr><td style="padding:0 0 30px"></td></tr>`,
+  });
+}
+
+/** The day-before reminder for a walk-in (or a week of a weekly booking). */
+export function reminderEmail(t: { name: string; code: string; day: string; start: number; end: number; url: string; pitch: string; venue: BookingMail['venue'] }) {
+  const when = `${longDay(t.day)}, ${timeRange(t.start, t.end)}`;
+  const subject = `Reminder: your game at ${t.venue.name}, ${shortDay(t.day)} at ${clock(t.start)}`;
+  const html = brandEmail({
+    preheader: `${t.venue.name} · ${shortDay(t.day)}, ${clock(t.start)}. Show your ticket QR at the gate.`,
+    title: `See you soon, ${first(t.name)}`,
+    sub: `Your game at ${t.venue.name} is coming up.`,
+    rows: [
+      ['Turf', t.venue.name],
+      ['When', when],
+      ['Pitch', t.pitch],
+      ['Where', fullAddress(t.venue)],
+      ['Ticket', t.code],
+    ],
+    button: { href: t.url, label: 'View your ticket' },
+    note: 'Show the QR code on your ticket at the gate.',
+    footer: `You got this because ${t.venue.name} booked you a game on TurfSides.`,
+  });
+  return { subject, html };
+}
+
 export function playerEmail(m: BookingMail) {
   const t0 = m.tickets[0];
   const many = allTimes(m.tickets).length > 1;
