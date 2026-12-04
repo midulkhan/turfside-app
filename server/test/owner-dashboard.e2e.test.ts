@@ -51,14 +51,18 @@ async function startSoon(ids: string[], inMin = 30) {
       )
     ).rows;
     const shift = Date.now() + inMin * 60_000 - Number(rows[0]!.s);
+    // All on the first slot's Dhaka day: a time past midnight stays on it with minutes ≥ 1440,
+    // like the app stores late-night sessions (so a ticket near midnight stays one block).
+    const first = new Date(Number(rows[0]!.s) + shift + 6 * 3600_000);
+    const day = first.toISOString().slice(0, 10);
+    const midnight = Date.parse(`${day}T00:00:00Z`) - 6 * 3600_000;
     for (const r of rows) {
       const s = new Date(Number(r.s) + shift);
       const e = new Date(Number(r.e) + shift);
-      const local = new Date(s.getTime() + 6 * 3600_000);
-      const start = local.getUTCHours() * 60 + local.getUTCMinutes();
+      const start = Math.round((s.getTime() - midnight) / 60_000);
       await db.query('update bookings set day = $2, start_min = $3, end_min = $4, during = tstzrange($5, $6) where id = $1', [
         r.id,
-        local.toISOString().slice(0, 10),
+        day,
         start,
         start + Math.round((e.getTime() - s.getTime()) / 60_000),
         s,
