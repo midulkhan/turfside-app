@@ -120,7 +120,7 @@ export default function Profile() {
               {user?.name}
             </T>
             <T size={13} color={c.dim}>
-              Turf owner
+              TurfSides Partner
             </T>
           </View>
           <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch', marginTop: 6 }}>
@@ -156,7 +156,7 @@ export default function Profile() {
               <Button small kind="outline" label="Change" onPress={() => setPhoneSheet(true)} />
             </View>
           </View>
-          <Field label="Account type" value="Turf owner" editable={false} />
+          <Field label="Account type" value="TurfSides Partner" editable={false} />
           <Button label="Save details" loading={saveName.isPending} disabled={name.trim().length < 2 || name.trim() === user?.name} onPress={() => saveName.mutate()} />
         </Card>
 

@@ -46,7 +46,7 @@ export default function More() {
                 {user?.name}
               </T>
               <T size={13} color={c.dim}>
-                Turf owner · {venues.length} turf{venues.length === 1 ? '' : 's'}
+                TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
                 {venues.length ? (live === venues.length ? (venues.length === 1 ? ', live' : ', all live') : `, ${live} live`) : ''}
               </T>
             </View>
