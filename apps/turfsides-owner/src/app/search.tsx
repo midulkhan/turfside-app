@@ -49,7 +49,11 @@ export default function Search() {
     enabled: q.length >= 2,
   });
   const lc = q.toLowerCase();
-  const turfs = useMemo(() => (lc ? venues.filter((v) => `${v.name} ${v.area} ${v.ref ?? ''}`.toLowerCase().includes(lc)) : []), [venues, lc]);
+  // Turfs open the editor: owners only.
+  const turfs = useMemo(
+    () => (lc && !staff ? venues.filter((v) => `${v.name} ${v.area} ${v.ref ?? ''}`.toLowerCase().includes(lc)) : []),
+    [venues, lc, staff],
+  );
   const cups = useMemo(() => (lc ? (tours.data ?? []).filter((t) => t.title.toLowerCase().includes(lc)) : []), [tours.data, lc]);
   const pages = useMemo(() => (lc ? mine.filter((p) => `${p.label} ${p.words}`.toLowerCase().includes(lc)) : mine.slice(0, 6)), [lc, mine]);
   const nothing = q.length >= 2 && !bookings.isPending && !bookings.data?.items.length && !turfs.length && !cups.length && !pages.length;
@@ -57,10 +61,26 @@ export default function Search() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top + 6 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingBottom: 10 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={{ width: 40, height: 44, justifyContent: 'center' }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => router.back()}
+          style={{ width: 40, height: 44, justifyContent: 'center' }}>
           <ChevronLeft size={24} color={c.text} />
         </Pressable>
-        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, paddingHorizontal: 12 }}>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            minHeight: 46,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: c.line,
+            backgroundColor: c.card,
+            paddingHorizontal: 12,
+          }}>
           <SearchIcon size={18} color={c.dim} />
           <TextInput
             value={text}
@@ -82,7 +102,9 @@ export default function Search() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 8 }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 8 }}
+        keyboardShouldPersistTaps="handled">
         {q.length >= 2 ? (
           <>
             <Group title="Bookings" />
@@ -99,11 +121,23 @@ export default function Search() {
         ) : null}
         {turfs.length ? <Group title="Turfs" /> : null}
         {turfs.map((v) => (
-          <Item key={v.id} icon={<MapPin size={17} color={c.text} />} label={v.name} sub={`${v.ref ? `${v.ref} · ` : ''}${v.area}`} onPress={() => router.push({ pathname: '/turf/[id]', params: { id: v.id } } as Href)} />
+          <Item
+            key={v.id}
+            icon={<MapPin size={17} color={c.text} />}
+            label={v.name}
+            sub={`${v.ref ? `${v.ref} · ` : ''}${v.area}`}
+            onPress={() => router.push({ pathname: '/turf/[id]', params: { id: v.id } } as Href)}
+          />
         ))}
         {cups.length ? <Group title="Tournaments" /> : null}
         {cups.map((t) => (
-          <Item key={t.id} icon={<Trophy size={17} color={c.text} />} label={t.title} sub={t.venue.name} onPress={() => router.push({ pathname: '/tournament/[id]', params: { id: t.id } } as Href)} />
+          <Item
+            key={t.id}
+            icon={<Trophy size={17} color={c.text} />}
+            label={t.title}
+            sub={t.venue.name}
+            onPress={() => router.push({ pathname: '/tournament/[id]', params: { id: t.id } } as Href)}
+          />
         ))}
         {pages.length ? <Group title={lc ? 'Pages' : 'Go to'} /> : null}
         {pages.map((p) => (
@@ -130,9 +164,20 @@ function Item({ icon, label, sub, onPress }: { icon: React.ReactNode; label: str
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: pressed ? c.muted : c.card, paddingHorizontal: 12 })}
-    >
-      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>{icon}</View>
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 52,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: c.line,
+        backgroundColor: pressed ? c.muted : c.card,
+        paddingHorizontal: 12,
+      })}>
+      <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+        {icon}
+      </View>
       <View style={{ flex: 1 }}>
         <T weight="semibold">{label}</T>
         {sub ? (

@@ -10,9 +10,9 @@ import { addDays, dhakaToday, instant, isDayKey, priceFor, sessionsFor, type Pri
 
 import { sendWalkinTicket } from './booking-emails';
 import { ticketBookingIds } from './bookings';
-import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, type TicketSlot } from './ticket-groups';
+import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, tooEarly, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
-import { getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
+import { dayWindow, getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
 import { waitingOn } from './waitlist';
 
 /**
@@ -370,7 +370,7 @@ const SHEET_STATUSES = "('held','pending','confirmed','checked_in','completed')"
 export async function daySheet(ownerId: string, venueId: string, day: string) {
   const v = await getOwnedVenueRow(ownerId, venueId);
   const from = instant(day, 0);
-  const to = instant(day, Math.max(v.close_min, 1440) + 60);
+  const to = instant(day, Math.max(dayWindow(v, day).to, 1440) + 60);
   const [bookings, blocks] = await Promise.all([
     q<BookingRow & { s: Date; e: Date }>(
       `${BOOKING_SELECT.replace('select b.id,', 'select lower(b.during) s, upper(b.during) e, b.id,')}
@@ -822,24 +822,32 @@ export async function cancelBooking(ownerId: string, id: string, reason: string)
   // already over (played, just not checked in) stay as they are.
   const ids = await ticketBookingIds(id);
   const res = await tx(async (c) => {
-    const done = await c.query<{ id: string; user_id: string | null; venue_id: string; day: string }>(
+    const done = await c.query<{ id: string; user_id: string | null; venue_id: string; day: string; paid: string }>(
       `update bookings b set status = 'cancelled', cancelled_at = now()
          from venues v where v.id = b.venue_id and v.owner_id = $2 and b.id = any($1::uuid[]) and b.status = 'confirmed'
           and upper(b.during) > now()
-       returning b.id, b.user_id, b.venue_id, b.day::text`,
+       returning b.id, b.user_id, b.venue_id, b.day::text, coalesce(b.paid_online, b.total) paid`,
       [ids, ownerId],
     );
     if (!done.rowCount) throw new ApiError('conflict', 'This booking can no longer be cancelled.');
-    // Paid in the app: the player gets a full refund (payments marks it; reconcile/finance pays it out).
-    await c.query(
-      "update payments set status = 'refund_required', updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed'",
-      [ids],
-    );
+    // Paid in the app: the player gets back what they paid for the cancelled times (payments marks it;
+    // finance pays it out). Times already played aren't refunded: the turf still earns those.
+    const back = done.rows.reduce((n, r) => n + Number(r.paid), 0);
+    const pay = (
+      await c.query<{ amount: string }>(
+        `update payments set status = 'refund_required', refund_amount = least(amount, $2::bigint), updated_at = now()
+          where booking_id = any($1::uuid[]) and status = 'completed' returning amount`,
+        [ids, back],
+      )
+    ).rows[0];
+    const whole = !pay || back >= Number(pay.amount);
     const user = done.rows.find((r) => r.user_id)?.user_id;
     if (user)
       await c.query("insert into notifications (user_id, kind, title, body) values ($1, 'booking', 'Booking cancelled by the turf', $2)", [
         user,
-        `${b.venue.name} cancelled your booking ${b.code}${reason ? `: ${reason}` : '.'}${b.source === 'walkin' ? '' : ' A full refund is on its way.'}`,
+        `${b.venue.name} cancelled your booking ${b.code}${reason ? `: ${reason}` : '.'}${
+          b.source === 'walkin' || !pay ? '' : whole ? ' A full refund is on its way.' : ` A refund of ৳${(Math.min(back, Number(pay.amount)) / 100).toLocaleString('en-US')} for the cancelled time is on its way.`
+        }`,
       ]);
     for (const r of done.rows) await audit(c, ownerId, 'booking.owner_cancel', 'booking', r.id, { reason });
     return done.rows;
@@ -890,6 +898,9 @@ export async function checkIn(ownerId: string, id: string) {
   const admit = blockToAdmit(slots);
   const ids = mineLive && open(mine).length ? open(mine) : admit.state === 'ok' ? admit.ids : open(mine);
   if (!ids.length) throw new ApiError('conflict', 'Already checked in.');
+  // Not before an hour ahead of that time (a later day's pass can't be used today).
+  const early = tooEarly(slots.filter((s) => ids.includes(s.id)));
+  if (early) throw new ApiError('conflict', early.message);
   await tx(async (c) => {
     await c.query(
       `update bookings b set status = 'checked_in', checked_in_at = now() from venues v
@@ -916,8 +927,12 @@ export const blockInput = z.object({
 });
 
 /** [start, end) minutes for a closure on a venue day. */
-function closureMinutes(v: VenueRow, start?: string, end?: string) {
-  if (!start || !end) return { s: v.open_min, e: v.close_min };
+function closureMinutes(v: VenueRow, day: string, start?: string, end?: string) {
+  // The whole day: every session of that weekday, even ones running past the usual hours.
+  if (!start || !end) {
+    const w = dayWindow(v, day);
+    return { s: w.from, e: w.to };
+  }
   let s = toMin(start);
   if (s < v.open_min % 1440 && v.close_min > 1440) s += 1440;
   let e = toMin(end);
@@ -948,8 +963,10 @@ export async function createBlocks(ownerId: string, b: z.infer<typeof blockInput
   const last = b.to ?? b.from;
   const n = daysBetween(b.from, last);
   if (n > 92) throw new ApiError('invalid', 'Close at most 92 days at a time.');
-  const { s, e } = closureMinutes(v, b.start, b.end);
-  const ranges = Array.from({ length: n }, (_, i) => addDays(b.from, i)).map((d) => ({ from: instant(d, s), to: instant(d, e) }));
+  const ranges = Array.from({ length: n }, (_, i) => addDays(b.from, i)).map((d) => {
+    const { s, e } = closureMinutes(v, d, b.start, b.end);
+    return { from: instant(d, s), to: instant(d, e) };
+  });
   const run = async (c: PoolClient) => {
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
     await assertFree(c, v.pitch_id, ranges);
@@ -958,7 +975,7 @@ export async function createBlocks(ownerId: string, b: z.infer<typeof blockInput
         'insert into venue_blocks (pitch_id, during, reason, kind, created_by, tournament_id) values ($1, tstzrange($2, $3), $4, $5, $6, $7)',
         [v.pitch_id, r.from, r.to, b.reason || null, tournamentId ? 'tournament' : b.kind, ownerId, tournamentId ?? null],
       );
-    await audit(c, ownerId, 'block.create', 'venue', v.id, { from: b.from, to: last, start: s, end: e, kind: b.kind, tournamentId });
+    await audit(c, ownerId, 'block.create', 'venue', v.id, { from: b.from, to: last, start: b.start ?? null, end: b.end ?? null, kind: b.kind, tournamentId });
   };
   if (client) await run(client);
   else await tx(run);

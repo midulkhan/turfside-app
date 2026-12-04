@@ -56,17 +56,35 @@ export default function Search() {
   // Last full answer from the server; any longer query containing its text is a subset of it.
   // Only a complete answer (every page loaded) can be narrowed on the phone.
   const [base, setBase] = useState<{ q: string; place: string; venues: VenueSummary[]; complete: boolean } | null>(null);
-  // Not for digits: an ID only matches from 3 characters ("57" → nothing, "574" → TS-5741).
-  const covers = (s: string) => !!base && base.complete && base.place === placeKey && s.length >= 2 && s.includes(base.q) && !/\d/.test(s);
+  // Not for digits: an ID only matches from 3 characters ("57" → nothing, "574" → TS-5741). Not for
+  // anything shaped like a 7-character share code either (it can be all letters, e.g. FDJVKQM): only
+  // the server knows those, so always ask it.
+  const covers = (s: string) =>
+    !!base &&
+    base.complete &&
+    base.place === placeKey &&
+    s.length >= 2 &&
+    s.includes(base.q) &&
+    !/\d/.test(s) &&
+    !/^[a-hj-np-z2-9]{7}$/i.test(s);
 
   const enabled = q.length >= 2 && !covers(q); // no request until there's a query, or when we can narrow locally
   const params = useMemo(
     () => ({ lat: place.lat, lng: place.lng, day: dhakaToday(), format: 'any' as const, query: q }),
     [place.lat, place.lng, q],
   );
-  const { data, isFetching, isPlaceholderData, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useExploreFeed(params, enabled);
+  const { data, isFetching, isPlaceholderData, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useExploreFeed(
+    params,
+    enabled,
+  );
   const count = data ? data.near.length + data.further.length : 0;
-  if (enabled && data && !isPlaceholderData && !isFetching && (base?.q !== q || base.place !== placeKey || base.venues.length !== count || base.complete !== !hasNextPage)) {
+  if (
+    enabled &&
+    data &&
+    !isPlaceholderData &&
+    !isFetching &&
+    (base?.q !== q || base.place !== placeKey || base.venues.length !== count || base.complete !== !hasNextPage)
+  ) {
     setBase({ q, place: placeKey, venues: [...data.near, ...data.further], complete: !hasNextPage });
   }
 

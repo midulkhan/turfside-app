@@ -1,9 +1,11 @@
-import { dayOfMonth, formatDay, formatRange, weekday, type DayKey } from '@/lib/time';
+import { dayOfMonth, formatDay, formatRange, onCalendar, weekday, type DayKey } from '@/lib/time';
 
 type Time = { day: DayKey; start: number; end: number };
 
 /** Every time on a ticket (one QR covers them all). Older servers send only day/start/end. */
-export const ticketTimes = (b: Time & { times?: Time[] }): Time[] => (b.times?.length ? b.times : [{ day: b.day, start: b.start, end: b.end }]);
+// On their real dates: a 1:00 AM session listed under Friday shows as Saturday.
+export const ticketTimes = (b: Time & { times?: Time[] }): Time[] =>
+  (b.times?.length ? b.times : [{ day: b.day, start: b.start, end: b.end }]).map(onCalendar);
 
 /** "Sat 21 · 8:00–9:00 AM, 11:00 AM–12:00 PM; Sun 22 · …": times grouped by day. */
 export function timesText(times: Time[]) {

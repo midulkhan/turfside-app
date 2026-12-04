@@ -1,5 +1,20 @@
 import { router } from 'expo-router';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Eye, MapPin, Minus, Plus, RotateCcw, Settings2, Swords, UsersRound } from 'lucide-react-native';
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Clock3,
+  Eye,
+  MapPin,
+  Minus,
+  Plus,
+  RotateCcw,
+  Settings2,
+  Swords,
+  UsersRound,
+} from 'lucide-react-native';
 import { memo, useState, type ReactNode } from 'react';
 import { Keyboard, Pressable, View } from 'react-native';
 
@@ -20,7 +35,7 @@ import type { Match, MatchLevel, MatchPosition, MatchType } from '@/features/api
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
-import { dhakaToday, formatClock, formatDay, formatRange, type DayKey } from '@/lib/time';
+import { calendarDay, dhakaToday, formatClock, formatDay, formatRange, type DayKey } from '@/lib/time';
 import { colors, font, radius, size, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -48,7 +63,9 @@ export function dayLabel(day: DayKey) {
   if (day === t.toISOString().slice(0, 10)) return 'Tomorrow';
   return formatDay(day, { year: false });
 }
-export const whenLabel = (m: Pick<Match, 'day' | 'start' | 'end'>) => `${dayLabel(m.day)}, ${formatRange(m.start, m.end)}`;
+// On the real date: a 1:00 AM game listed under Friday is "Saturday" (or "Tomorrow").
+export const whenLabel = (m: Pick<Match, 'day' | 'start' | 'end'>) =>
+  `${dayLabel(calendarDay(m.day as DayKey, m.start))}, ${formatRange(m.start, m.end)}`;
 export const spotsLabel = (n: number) => (n === 1 ? '1 spot left' : `${n} spots left`);
 /** Looking for a whole opposing team (not single players). */
 export const isOpponent = (m: Pick<Match, 'type'>) => m.type === 'opponent';
@@ -72,7 +89,7 @@ export function shareMatchContent(m: Match, host = false) {
   const lines = [
     opp ? `⚔️ ${team} is looking for an opponent` : `⚽ ${host ? 'Join my game' : 'Join'}: ${matchTitle(m)}`,
     `📍 ${[m.venue.name, m.venue.area].filter(Boolean).join(', ')}`,
-    `🗓 ${formatDay(m.day as DayKey, { year: false })} · ${formatRange(m.start, m.end)} · ${versusLabel(m.format)}`,
+    `🗓 ${formatDay(calendarDay(m.day as DayKey, m.start), { year: false })} · ${formatRange(m.start, m.end)} · ${versusLabel(m.format)}`,
     opp ? `Your team pays ${formatTaka(m.share)}` : `${spotsLabel(m.spotsLeft)} · ${formatTaka(m.share)} per player`,
   ];
   const tail = m.shareUrl
@@ -134,7 +151,11 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
   const withdraw = () =>
     Alert.alert('Withdraw your request?', 'You can ask again later if spots are still open.', [
       { text: 'Keep it', style: 'cancel' },
-      { text: 'Withdraw', style: 'destructive', onPress: () => leave.mutate(m.id, { onError: (e) => Alert.alert('Could not withdraw', e.message) }) },
+      {
+        text: 'Withdraw',
+        style: 'destructive',
+        onPress: () => leave.mutate(m.id, { onError: (e) => Alert.alert('Could not withdraw', e.message) }),
+      },
     ]);
 
   const state = (label: string, inSquad = false) => (
@@ -150,7 +171,16 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
   const opp = isOpponent(m);
   switch (m.my) {
     case 'owner':
-      return <Button small={compact} label="Manage match" variant="outline" icon={Settings2} style={grow} onPress={() => router.push({ pathname: '/match/[id]', params: { id: m.id } })} />;
+      return (
+        <Button
+          small={compact}
+          label="Manage match"
+          variant="outline"
+          icon={Settings2}
+          style={grow}
+          onPress={() => router.push({ pathname: '/match/[id]', params: { id: m.id } })}
+        />
+      );
     case 'pending':
       return (
         <Button
@@ -174,7 +204,11 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
           opp ? 'The host is told and the game opens for another team.' : 'The host is told and your spot opens for someone else.',
           [
             { text: 'Stay in', style: 'cancel' },
-            { text: opp ? 'Pull out' : 'Leave', style: 'destructive', onPress: () => leave.mutate(m.id, { onError: (e) => Alert.alert('Could not leave', e.message) }) },
+            {
+              text: opp ? 'Pull out' : 'Leave',
+              style: 'destructive',
+              onPress: () => leave.mutate(m.id, { onError: (e) => Alert.alert('Could not leave', e.message) }),
+            },
           ],
         );
       return (
@@ -190,7 +224,16 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
       // Declined, or the pay window ran out: they can ask again while spots are open.
       const again = m.my === 'declined' || m.my === 'expired';
       const label = opp ? (again ? 'Challenge again' : 'Challenge') : again ? 'Request again' : 'Request to join';
-      return <Button small={compact} label={label} variant="dark" icon={again ? RotateCcw : opp ? Swords : undefined} style={grow} onPress={() => onJoin(m)} />;
+      return (
+        <Button
+          small={compact}
+          label={label}
+          variant="dark"
+          icon={again ? RotateCcw : opp ? Swords : undefined}
+          style={grow}
+          onPress={() => onJoin(m)}
+        />
+      );
     }
   }
 }
@@ -297,7 +340,11 @@ export const MatchCard = memo(function MatchCard({ m }: { m: Match }) {
 
   return (
     <Card style={styles.card} padded={false}>
-      <Pressable style={styles.top} onPress={() => openDetails(m.id, m.my === 'owner')} accessibilityRole="button" accessibilityLabel={`View ${m.title}`}>
+      <Pressable
+        style={styles.top}
+        onPress={() => openDetails(m.id, m.my === 'owner')}
+        accessibilityRole="button"
+        accessibilityLabel={`View ${m.title}`}>
         <Photo source={m.venue.photo} style={styles.photo} recyclingKey={m.id} />
         <View style={styles.info}>
           <View style={styles.titleRow}>
@@ -400,12 +447,21 @@ function ChallengeSheet({ match, visible, onClose }: { match: Match; visible: bo
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.sheet}>
         <View style={styles.sheetHead}>
-          <Text variant="h2">{match.my === 'declined' || match.my === 'expired' ? 'Challenge again' : `Challenge ${match.teamName ?? 'this team'}`}</Text>
+          <Text variant="h2">
+            {match.my === 'declined' || match.my === 'expired' ? 'Challenge again' : `Challenge ${match.teamName ?? 'this team'}`}
+          </Text>
           <Text variant="label" color={colors.textMuted}>
             {match.venue.name} · {whenLabel(match)} · {versusLabel(match.format)}
           </Text>
         </View>
-        <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="e.g., Uttara Kings" maxLength={40} autoCapitalize="words" />
+        <Input
+          label="Your team name"
+          value={teamName}
+          onChangeText={setTeamName}
+          placeholder="e.g., Uttara Kings"
+          maxLength={40}
+          autoCapitalize="words"
+        />
         <Text variant="labelStrong">Your team’s level</Text>
         <View style={styles.choices}>
           {LEVELS.map((l) => (
@@ -651,7 +707,15 @@ export function CreateMatchSheet({
     if (!booking || !canOpen || !type) return;
     create.mutate(
       opponent
-        ? { bookingId: booking.id, type, teamName: teamName.trim(), opponentPercent: percent, level, title: title.trim() || undefined, contactPhone: number.value }
+        ? {
+            bookingId: booking.id,
+            type,
+            teamName: teamName.trim(),
+            opponentPercent: percent,
+            level,
+            title: title.trim() || undefined,
+            contactPhone: number.value,
+          }
         : { bookingId: booking.id, type, title: title.trim() || undefined, level, openSpots: spots, contactPhone: number.value },
       {
         onSuccess: (m) => {
@@ -706,7 +770,14 @@ export function CreateMatchSheet({
             </Text>
           </View>
           {opponent ? (
-            <Input label="Your team name" value={teamName} onChangeText={setTeamName} placeholder="e.g., Badda FC" maxLength={40} autoCapitalize="words" />
+            <Input
+              label="Your team name"
+              value={teamName}
+              onChangeText={setTeamName}
+              placeholder="e.g., Badda FC"
+              maxLength={40}
+              autoCapitalize="words"
+            />
           ) : (
             <Input label="Match name" value={title} onChangeText={setTitle} placeholder={`${part} ${booking.format}`} maxLength={60} />
           )}
@@ -721,13 +792,20 @@ export function CreateMatchSheet({
               <Text variant="labelStrong">The other team pays</Text>
               <View style={styles.choices}>
                 {OPPONENT_SPLITS.map((o) => (
-                  <Chip key={o.percent} label={`${o.label} · ${formatTaka(teamShare(booking.amountPaid, o.percent))}`} active={percent === o.percent} tone="dark" onPress={() => setPercent(o.percent)} />
+                  <Chip
+                    key={o.percent}
+                    label={`${o.label} · ${formatTaka(teamShare(booking.amountPaid, o.percent))}`}
+                    active={percent === o.percent}
+                    tone="dark"
+                    onPress={() => setPercent(o.percent)}
+                  />
                 ))}
               </View>
               <View style={styles.note}>
                 <Check size={16} color={colors.limeText} strokeWidth={2.4} />
                 <Text variant="label" color={colors.textMuted} style={styles.flex}>
-                  The team you accept pays {formatTaka(theirs)} of your {formatTaka(booking.amountPaid)} booking. It plays {booking.format} against you.
+                  The team you accept pays {formatTaka(theirs)} of your {formatTaka(booking.amountPaid)} booking. It plays {booking.format}{' '}
+                  against you.
                 </Text>
               </View>
             </>
@@ -847,11 +925,26 @@ const styles = createStyles(() => ({
   spotsText: { fontFamily: font.semibold },
   spotsMuted: { backgroundColor: colors.surfaceMuted },
   divider: { marginHorizontal: space[3] },
-  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space[3], paddingTop: space[3] },
+  bottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space[3],
+    paddingTop: space[3],
+  },
   faces: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   faceRow: { flexDirection: 'row', alignItems: 'center' },
   action: { padding: space[3], paddingTop: space[3], gap: space[2] },
-  state: { minHeight: 48, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: space[2], paddingHorizontal: space[4] },
+  state: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: space[2],
+    paddingHorizontal: space[4],
+  },
   stateSm: { minHeight: size.controlSm },
   stateIn: { backgroundColor: colors.limeSoft },
   bar: { flexDirection: 'row', gap: 4 },

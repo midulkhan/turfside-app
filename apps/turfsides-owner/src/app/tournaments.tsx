@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react-native';
 import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useTournaments } from '@/api/queries';
+import { useIsStaff, useTournaments } from '@/api/queries';
 import type { Tournament } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { taka, todayDhaka } from '@/lib/format';
@@ -23,6 +23,17 @@ export default function Tournaments() {
   const current = list.filter((t) => t.endsOn >= today && t.status !== 'cancelled' && t.status !== 'completed');
   const past = list.filter((t) => !current.includes(t));
   const create = () => router.push(editTournamentHref());
+  const staff = useIsStaff();
+
+  // Tournaments are the owner's (staff can land here from a notification).
+  if (staff) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <Header title="Tournaments" />
+        <Empty title="Owner only" body="Only the turf owner manages tournaments." />
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>

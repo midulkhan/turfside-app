@@ -108,7 +108,8 @@ d('partner staff', () => {
     expect((await sheetOf(s.accessToken)).every((x) => x.booking.earning === undefined)).toBe(true);
     expect((await sheetOf(o.accessToken)).some((x) => x.booking.earning !== undefined)).toBe(true);
     const t = (await call('GET', `/v1/owner/bookings/${bid}/ticket`, undefined, s.accessToken)).json;
-    expect((await call('POST', '/v1/passes/verify', { token: t.pass }, s.accessToken)).json).toMatchObject({ ok: true });
+    // Staff can scan it (it's days away, so it can't be checked in yet).
+    expect((await call('POST', '/v1/passes/verify', { token: t.pass }, s.accessToken)).json).toMatchObject({ ok: false, booking: { status: 'confirmed' }, early: { message: expect.any(String) } });
 
     // What stays with the owner.
     const no = async (method: string, path: string, body?: unknown) => (await call(method, path, body, s.accessToken)).status;

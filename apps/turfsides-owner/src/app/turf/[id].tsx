@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useSaveVenue, useVenueDetail } from '@/api/queries';
+import { useIsStaff, useSaveVenue, useVenueDetail } from '@/api/queries';
 import { ApiError, type Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import {
@@ -21,7 +21,7 @@ import {
   type FieldKey,
   type Section,
 } from '@/lib/pricing';
-import { Button, Card, ErrorNote, Header, Loading, T, goBack } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Header, Loading, T, goBack } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { Basics } from '@/ui/turf/basics';
 import type { EditorProps } from '@/ui/turf/bits';
@@ -47,13 +47,26 @@ export default function TurfEditor() {
   const { id = 'new' } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const { c } = useTheme();
-  const q = useVenueDetail(isNew ? undefined : id);
+  const staff = useIsStaff();
+  const q = useVenueDetail(isNew || staff ? undefined : id);
+
+  // Prices, part payment and settings are the owner's (staff saves would fail anyway).
+  if (staff) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <Header title="Turf" />
+        <Empty title="Owner only" body="Only the turf owner can see and change the turf’s sessions, prices and settings." />
+      </View>
+    );
+  }
 
   if (!isNew && !q.data) {
     return (
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <Header title="Turf" />
-        <View style={{ padding: 16 }}>{q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Loading label="Loading turf…" />}</View>
+        <View style={{ padding: 16 }}>
+          {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Loading label="Loading turf…" />}
+        </View>
       </View>
     );
   }
@@ -161,8 +174,17 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
-      <Header title={title} subtitle={isNew ? 'Add a turf' : venue.ref} onBack={goBack} right={venue ? <StatusBadge status={venue.status} /> : null} />
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
+      <Header
+        title={title}
+        subtitle={isNew ? 'Add a turf' : venue.ref}
+        onBack={goBack}
+        right={venue ? <StatusBadge status={venue.status} /> : null}
+      />
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive">
         {venue ? <AcceptingBookings v={venue} /> : null}
         {venue ? <TurfLink v={venue} /> : null}
         <Basics {...props} />
@@ -176,7 +198,16 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
       </ScrollView>
 
       {/* Sticky save bar, above the safe area. */}
-      <View style={{ borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.card, paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 10, gap: 8 }}>
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: c.line,
+          backgroundColor: c.card,
+          paddingHorizontal: 16,
+          paddingTop: 10,
+          paddingBottom: insets.bottom + 10,
+          gap: 8,
+        }}>
         {saveError ? (
           <Card tone="orange" style={{ padding: 10 }}>
             <T size={13} color={c.orange}>
@@ -188,13 +219,18 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {showSaved ? <CheckCircle2 size={16} color={c.success} /> : null}
             <T size={13} color={showSaved ? c.success : c.dim} style={{ flex: 1 }}>
-              {showSaved ? 'Saved. Players see the changes now.' : isNew ? 'New turf, not created yet' : dirty ? 'Unsaved changes' : 'All changes saved'}
+              {showSaved
+                ? 'Saved. Players see the changes now.'
+                : isNew
+                  ? 'New turf, not created yet'
+                  : dirty
+                    ? 'Unsaved changes'
+                    : 'All changes saved'}
             </T>
           </View>
           <Button label={isNew ? 'Create turf' : 'Save changes'} loading={save.isPending} disabled={!dirty} onPress={submit} />
         </View>
       </View>
-
     </KeyboardAvoidingView>
   );
 }

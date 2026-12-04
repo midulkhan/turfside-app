@@ -209,12 +209,23 @@ function split(amount: number, weights: number[]) {
  * off the lot. Each slot's `total` becomes what it really costs, so payment, partial payment and the
  * owner's earnings all follow; the order gets the lines the player sees.
  */
+/**
+ * What a code takes off a cart (poisha in, poisha out), to the whole taka like automatic offers: the
+ * lines, the total and what bKash charges then all agree (15% of ৳1,250 is ৳188, not ৳187.50).
+ */
+export function promoDiscount(subtotal: number, promo: { kind: string; value: number } | null) {
+  if (!promo) return 0;
+  const taka = (p: number) => Math.round(p / 100) * 100;
+  if (promo.kind === 'percent') return taka((subtotal * promo.value) / 100);
+  return Math.min(promo.value, Math.floor((subtotal * 90) / 10_000) * 100);
+}
+
 async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
   const { slots, base, addons, extras, subtotal } = await cartParts(c, orderId);
   const addonShare = split(extras, base);
   // An amount off never takes more than 90% (the most a percent code can): a free cart can't go
   // through bKash, and the turf still gets something for the slot.
-  const discount = !promo ? 0 : promo.kind === 'percent' ? Math.floor((subtotal * promo.value) / 100) : Math.min(promo.value, Math.floor((subtotal * 90) / 100));
+  const discount = promoDiscount(subtotal, promo);
   const off = split(discount, base.map((b, i) => b + addonShare[i]!));
   for (const [i, x] of slots.entries())
     await c.query('update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1', [

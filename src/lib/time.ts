@@ -39,6 +39,17 @@ function parts(day: DayKey) {
   return { dow: d.getUTCDay(), date: d.getUTCDate(), month: d.getUTCMonth(), year: d.getUTCFullYear() };
 }
 
+/**
+ * The real calendar date of a session. Turfs open past midnight list late sessions under the day
+ * they opened with start ≥ 24:00 (1500 = 1:00 AM); that game is on the next date, so the date shown
+ * must be the next day or the player turns up a day early. (The server's emails do the same.)
+ */
+export const calendarDay = (day: DayKey, start: number): DayKey => (start >= 1440 ? addDays(day, 1) : day);
+/** A session moved onto its real date, with clock times within that date. */
+export function onCalendar<T extends { day: DayKey; start: number; end: number }>(t: T): T {
+  return t.start >= 1440 ? { ...t, day: addDays(t.day, 1), start: t.start - 1440, end: t.end - 1440 } : t;
+}
+
 export const weekday = (day: DayKey) => DAYS[parts(day).dow];
 export const dayOfMonth = (day: DayKey) => parts(day).date;
 export const dayOfWeekIndex = (day: DayKey) => parts(day).dow;

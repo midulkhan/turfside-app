@@ -2,12 +2,18 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Alert, Platform } from 'react-native';
 
-/** One CSV cell: quoted when it holds a comma, quote or line break. */
+/**
+ * One CSV cell: quoted when it holds a comma, quote or line break. Text starting with = + - @ gets
+ * a leading ' so Excel or Sheets never runs it as a formula (a customer name like "=HYPERLINK(…)");
+ * numbers are left alone.
+ */
 const cell = (v: unknown) => {
-  const s = v === null || v === undefined ? '' : String(v);
+  let s = v === null || v === undefined ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-export const toCsv = (rows: unknown[][]) => rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+/** With a UTF-8 byte order mark first, so Excel shows Bangla names (and ৳) instead of garbled text. */
+export const toCsv = (rows: unknown[][]) => '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 
 /**
  * Save a CSV and open the share sheet (Files, email, WhatsApp…), the phone's version of the

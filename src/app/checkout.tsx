@@ -45,7 +45,7 @@ import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka } from '@/lib/money';
-import { formatDay, formatRange } from '@/lib/time';
+import { calendarDay, formatDay, formatRange } from '@/lib/time';
 import { colors, getScheme, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -278,13 +278,16 @@ export default function Checkout() {
         ? await api.startSharePayment(matchId!, payKey.current, returnUrl)
         : await api.startPayment(hold.data!.holdId, payKey.current, returnUrl, undefined, partial ? 'partial' : 'full');
       let cancelled = false;
+      // Closed bKash (back button, swipe down, Done) without finishing: check once, don't spin.
+      let closed = false;
       if (checkoutUrl) {
         // bKash hosted checkout. The redirect back is NOT proof of payment —
         // we only trust the server's verification below.
         const result = await WebBrowser.openAuthSessionAsync(checkoutUrl, returnUrl);
         cancelled = result.type === 'success' && /[?&]status=cancel/.test(result.url);
+        closed = result.type === 'cancel' || result.type === 'dismiss';
       }
-      for (let i = 0; i < (cancelled ? 1 : POLL_ATTEMPTS); i++) {
+      for (let i = 0; i < (cancelled || closed ? 1 : POLL_ATTEMPTS); i++) {
         const res = await api.getPaymentStatus(paymentId);
         if (res.status === 'confirmed' && res.kind === 'share') {
           paid.current = true;
@@ -324,11 +327,21 @@ export default function Checkout() {
               : 'bKash could not complete the payment. You have not been charged.',
           );
         }
+        if (closed) {
+          // Not paid yet. The same payment stays open, so sliding again reopens bKash; the server
+          // kept the slots while bKash was open, so reload the hold's time left.
+          if (hold.data) qc.invalidateQueries({ queryKey: ['hold', hold.data.holdId] });
+          throw new Error('The bKash payment wasn’t finished. Nothing was charged. Slide again to open bKash.');
+        }
         await new Promise((r) => setTimeout(r, Math.min(1000 * 1.5 ** i, 4000)));
       }
       throw new Error('We are still confirming your payment with bKash. Check My bookings in a minute — you will not be charged twice.');
     } catch (e) {
       haptic.error();
+      // The server refused or bKash failed to start: that payment is closed, so the next slide must
+      // start a new one (with the same key the server would hand back the failed one). A dropped
+      // connection keeps the key, so a retry can't pay twice.
+      if (e instanceof ApiError && e.code !== 'network') payKey.current = newIdempotencyKey();
       const title = e instanceof ApiError && e.code === 'not_configured' ? 'Payments are not live yet' : 'Payment not completed';
       Alert.alert(title, e instanceof Error ? e.message : 'Please try again.');
       if (e instanceof ApiError && e.code === 'hold_expired') {
@@ -420,7 +433,7 @@ export default function Checkout() {
                     <View key={sl.id || i} style={[styles.slotRow, i > 0 && styles.slotRowDivider]}>
                       <CalendarDays size={16} color={colors.textMuted} strokeWidth={1.6} />
                       <Text variant="labelStrong" style={[styles.whenMain, styles.flex]} numberOfLines={1}>
-                        {formatDay(sl.day, { year: false })}
+                        {formatDay(calendarDay(sl.day, sl.start), { year: false })}
                       </Text>
                       <Clock3 size={16} color={colors.textMuted} strokeWidth={1.6} />
                       <Text variant="labelStrong" style={styles.whenMain} numberOfLines={1}>
@@ -429,7 +442,7 @@ export default function Checkout() {
                       {sl.id ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Remove ${formatDay(sl.day, { year: false })}, ${formatRange(sl.start, sl.end)}`}
+                          accessibilityLabel={`Remove ${formatDay(calendarDay(sl.day, sl.start), { year: false })}, ${formatRange(sl.start, sl.end)}`}
                           disabled={!!removing || paying || expired}
                           onPress={() => removeSlot(sl.id)}
                           hitSlop={10}

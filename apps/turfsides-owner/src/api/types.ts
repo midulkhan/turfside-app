@@ -372,7 +372,13 @@ export type PassBooking = {
   payMode: 'full' | 'partial';
   holder: { name: string; phone: string };
 };
-export type PassVerify = { ok: boolean; booking: PassBooking; ticket?: unknown };
+export type PassVerify = {
+  ok: boolean;
+  booking: PassBooking;
+  ticket?: unknown;
+  /** A good ticket for a later time: check-in opens an hour before (newer servers). */
+  early?: { opensAt: string; message: string };
+};
 
 /** Owner, or staff working for an owner (scan, check in, walk-ins; no money or settings). */
 export type PartnerRole = { role: 'owner'; owner: null } | { role: 'staff'; owner: { id: string; name: string } };

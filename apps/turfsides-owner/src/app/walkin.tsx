@@ -2,15 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { Copy, Share2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  Share,
-  View,
-  type ScrollViewInstance,
-  type TextInputInstance,
-} from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -20,7 +12,7 @@ import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
 import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
-import { TimesList } from '@/ui/parts';
+import { TimesList, TurfPicker } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
 
@@ -29,7 +21,7 @@ export default function Walkin() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ day?: string; start?: string; name?: string; phone?: string; email?: string }>();
   const day = params.day ?? todayDhaka();
-  const { venue } = useVenue();
+  const { venue, venues } = useVenue();
   const sheet = useDaySheet(venue?.id, day);
   const create = useCreateWalkin();
   // One key per filled-in form, so a double tap or a retry after a timeout never books twice.
@@ -40,6 +32,12 @@ export default function Walkin() {
     [sheet.data],
   );
   const [picked, setPicked] = useState<number[]>(() => (params.start ? [Number(params.start)] : []));
+  // Another turf: its sessions differ, so start the pick again.
+  const [pickedFor, setPickedFor] = useState(venue?.id);
+  if (pickedFor !== venue?.id) {
+    setPickedFor(venue?.id);
+    if (pickedFor !== undefined) setPicked([]);
+  }
   const [name, setName] = useState(params.name ?? '');
   const [phone, setPhone] = useState(params.phone ?? '');
   const [email, setEmail] = useState(params.email ?? '');
@@ -66,7 +64,10 @@ export default function Walkin() {
     phone: !validBdPhone(phone) ? 'Enter a Bangladesh mobile number, like 01712345678.' : null,
     email: !validEmail(email) ? 'Enter their email so we can send the ticket.' : null,
     amount: !Number.isFinite(amountNum) || amountNum < 0 ? 'Enter an amount in taka.' : null,
-    paid: paidNum != null && (!Number.isFinite(paidNum) || paidNum < 0 || paidNum > (Number.isFinite(amountNum) ? amountNum : 0)) ? 'Paid now can’t be more than the amount.' : null,
+    paid:
+      paidNum != null && (!Number.isFinite(paidNum) || paidNum < 0 || paidNum > (Number.isFinite(amountNum) ? amountNum : 0))
+        ? 'Paid now can’t be more than the amount.'
+        : null,
   };
   const ok = !Object.values(problems).some(Boolean);
 
@@ -131,6 +132,16 @@ export default function Walkin() {
         ref={scroll}
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 16 }}
         keyboardShouldPersistTaps="handled">
+        {/* Several turfs: show which one this books, and let it change (with "All turfs" picked
+            elsewhere it would quietly be the first turf). */}
+        {venues.length > 1 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <T size={13} weight="semibold" color={c.dim}>
+              Turf
+            </T>
+            <TurfPicker allowAll={false} pill />
+          </View>
+        ) : null}
         <View
           style={{ gap: 8 }}
           onLayout={(e) => {
@@ -247,14 +258,17 @@ export default function Walkin() {
         </View>
         {paidNum != null && Number.isFinite(paidNum) && Number.isFinite(amountNum) && paidNum < amountNum ? (
           <T size={12} color={c.orange}>
-            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' this week; later weeks are paid each week' : ''}. You can mark it paid on the booking.
+            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' this week; later weeks are paid each week' : ''}. You can mark it paid
+            on the booking.
           </T>
         ) : null}
         <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <T size={12} color={c.dim}>
-              {chosen.length ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}` : 'Pick a session to see its price.'}
+              {chosen.length
+                ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}`
+                : 'Pick a session to see its price.'}
             </T>
             {custom && amountNum !== listed ? (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAmount(null)}>
@@ -279,8 +293,8 @@ export default function Walkin() {
           />
           {weeks > 1 ? (
             <T size={12} color={c.dim}>
-              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(Number.isFinite(amountNum) ? amountNum : 0)} each week. Each week is its own ticket; weeks that are
-              already taken or closed are skipped.
+              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(Number.isFinite(amountNum) ? amountNum : 0)} each week. Each week is
+              its own ticket; weeks that are already taken or closed are skipped.
             </T>
           ) : null}
         </View>
@@ -340,7 +354,8 @@ export default function Walkin() {
 }
 
 const REPEATS = [1, 4, 8, 12, 26];
-const weekdayOf = (day: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
+const weekdayOf = (day: string) =>
+  ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
 
 function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult }) {
   const { c } = useTheme();

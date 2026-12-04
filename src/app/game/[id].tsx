@@ -7,7 +7,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PinDrop } from '@/components/icons/pin-drop';
 import { ContactRow } from '@/components/match/contact-row';
 import { EntryPass } from '@/components/ticket/entry-pass';
-import { JoinSheet, MatchAction, SquadBar, Tag, VersusCard, VsTag, isOpponent, matchTitle, levelLabel, shareMatchContent, statusPill, versusLabel, whenLabel } from '@/components/match/match-ui';
+import {
+  JoinSheet,
+  MatchAction,
+  SquadBar,
+  Tag,
+  VersusCard,
+  VsTag,
+  isOpponent,
+  matchTitle,
+  levelLabel,
+  shareMatchContent,
+  statusPill,
+  versusLabel,
+  whenLabel,
+} from '@/components/match/match-ui';
 import { Avatar } from '@/components/ui/avatar';
 import { Card, Divider } from '@/components/ui/card';
 import { ScreenHeader } from '@/components/ui/headers';
@@ -22,7 +36,7 @@ import { useLiveMatch, useRefreshAt } from '@/features/api/realtime';
 import type { Match } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
-import { dayOfMonth, formatRange, weekday } from '@/lib/time';
+import { calendarDay, dayOfMonth, formatRange, weekday } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
@@ -185,7 +199,7 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
           code={m.pass.code}
           passToken={m.pass.passToken}
           title={m.venue.name}
-          subtitle={`${weekday(m.day)} ${dayOfMonth(m.day)} · ${formatRange(m.start, m.end)}`}
+          subtitle={`${weekday(calendarDay(m.day, m.start))} ${dayOfMonth(calendarDay(m.day, m.start))} · ${formatRange(m.start, m.end)}`}
         />
       ) : null}
 
@@ -204,7 +218,11 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
         <View style={styles.section}>
           <Text variant="h3">Teams</Text>
           <VersusCard
-            left={{ name: m.teamName ?? 'Host team', caption: `${m.faces[0]?.name ?? 'Host'} · ${levelLabel(m.level)}`, avatar: m.faces[0] }}
+            left={{
+              name: m.teamName ?? 'Host team',
+              caption: `${m.faces[0]?.name ?? 'Host'} · ${levelLabel(m.level)}`,
+              avatar: m.faces[0],
+            }}
             right={
               m.opponent
                 ? { name: m.opponent.teamName, caption: m.my === 'paid' ? 'Your team' : 'Confirmed', avatar: m.faces[1] ?? null }
@@ -282,7 +300,6 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
     </>
   );
 }
-
 
 function Point({ icon: Icon, text }: { icon: typeof Clock3; text: string }) {
   return (
@@ -379,7 +396,16 @@ const styles = createStyles(() => ({
   section: { gap: space[3] },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   faceRow: { flexDirection: 'row', alignItems: 'center' },
-  more: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceMuted, borderWidth: 2, borderColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
+  more: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 2,
+    borderColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   points: { gap: space[3] },
   point: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
   hostCard: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
@@ -406,6 +432,14 @@ const styles = createStyles(() => ({
   counter: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   hidden: { display: 'none' },
   count: { minWidth: 32, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  timer: { flexDirection: 'row', alignItems: 'center', gap: space[2], backgroundColor: colors.limeSoft, borderRadius: radius.md, paddingHorizontal: space[3], paddingVertical: space[2] },
+  timer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    backgroundColor: colors.limeSoft,
+    borderRadius: radius.md,
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+  },
   timerUrgent: { backgroundColor: colors.dangerSoft },
 }));

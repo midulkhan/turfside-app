@@ -98,6 +98,7 @@ import {
   dhakaToday,
   formatDay,
   formatDuration,
+  calendarDay,
   formatRangeSpaced,
   monthYear,
   weekday,
@@ -244,7 +245,7 @@ export default function VenueScreen() {
   const offerWaitlist = useCallback(
     (slotDay: DayKey, s: Slot) => {
       if (!v) return;
-      const when = `${formatDay(slotDay, { year: false })}, ${formatRangeSpaced(s.start, s.end)}`;
+      const when = `${formatDay(calendarDay(slotDay, s.start), { year: false })}, ${formatRangeSpaced(s.start, s.end)}`;
       void api
         .myWaitlist(v.id)
         .catch(() => ({ items: [] as api.WaitItem[] }))
@@ -690,7 +691,7 @@ function PriceBar({
     content = {
       key: 'picks',
       summary: one
-        ? `${formatDay(one.day, { year: false })}  ·  ${formatRangeSpaced(one.start, one.end)}`
+        ? `${formatDay(calendarDay(one.day, one.start), { year: false })}  ·  ${formatRangeSpaced(one.start, one.end)}`
         : `${picks.length} slots  ·  ${days.length === 1 ? formatDay(days[0], { year: false }) : `${days.length} days`}`,
       total: picks.reduce((n, p) => n + p.price, 0),
       // Before the turf's offer, shown struck through when there is one.

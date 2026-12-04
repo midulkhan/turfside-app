@@ -19,7 +19,7 @@ import { useTheme } from '@/ui/theme';
 
 type Result =
   | { state: 'checking'; token: string; local: PassTicket | null }
-  | { state: 'ready'; token: string; local: PassTicket | null; booking: PassBooking; ok: boolean }
+  | { state: 'ready'; token: string; local: PassTicket | null; booking: PassBooking; ok: boolean; early?: string }
   | { state: 'admitted'; token: string; local: PassTicket | null; booking: PassBooking }
   | { state: 'error'; token: string; local: PassTicket | null; message: string };
 
@@ -57,8 +57,10 @@ export default function Scan() {
     setResult({ state: 'checking', token, local });
     try {
       const r = await api.verifyPass(token);
-      void Haptics.notificationAsync(r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(() => {});
-      setResult({ state: 'ready', token, local, booking: r.booking, ok: r.ok });
+      void Haptics.notificationAsync(r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(
+        () => {},
+      );
+      setResult({ state: 'ready', token, local, booking: r.booking, ok: r.ok, early: r.early?.message });
     } catch (e) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       setResult({ state: 'error', token, local, message: errorText(e) });
@@ -115,25 +117,62 @@ export default function Scan() {
             <T size={13} color={c.dim} align="center">
               TurfSides Partner only uses the camera here, to read ticket QR codes.
             </T>
-            <Button label={perm.canAskAgain ? 'Allow camera' : 'Open Settings to allow it'} onPress={() => void (perm.canAskAgain ? requestPerm() : Linking.openSettings())} />
+            <Button
+              label={perm.canAskAgain ? 'Allow camera' : 'Open Settings to allow it'}
+              onPress={() => void (perm.canAskAgain ? requestPerm() : Linking.openSettings())}
+            />
           </Card>
         ) : (
           <View style={{ aspectRatio: 1, borderRadius: 24, overflow: 'hidden', backgroundColor: '#000' }}>
             {focused ? (
-              <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={result ? undefined : onScanned} />
+              <CameraView
+                style={{ flex: 1 }}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={result ? undefined : onScanned}
+              />
             ) : null}
-            <View pointerEvents="none" style={{ position: 'absolute', top: '18%', left: '18%', right: '18%', bottom: '18%', borderWidth: 3, borderColor: c.lime, borderRadius: 24 }} />
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: '18%',
+                left: '18%',
+                right: '18%',
+                bottom: '18%',
+                borderWidth: 3,
+                borderColor: c.lime,
+                borderRadius: 24,
+              }}
+            />
           </View>
         )}
         {!result ? (
-          <Button kind="ghost" label="Paste the QR text instead" icon={(fg) => <ClipboardPaste size={16} color={fg} />} onPress={() => void paste()} />
+          <Button
+            kind="ghost"
+            label="Paste the QR text instead"
+            icon={(fg) => <ClipboardPaste size={16} color={fg} />}
+            onPress={() => void paste()}
+          />
         ) : null}
       </ScrollView>
     </View>
   );
 }
 
-function ResultCard({ r, busy, onAdmit, onNext, venueName }: { r: Result; busy: boolean; onAdmit: () => void; onNext: () => void; venueName: (id: string) => string | undefined }) {
+function ResultCard({
+  r,
+  busy,
+  onAdmit,
+  onNext,
+  venueName,
+}: {
+  r: Result;
+  busy: boolean;
+  onAdmit: () => void;
+  onNext: () => void;
+  venueName: (id: string) => string | undefined;
+}) {
   const { c } = useTheme();
   const b = r.state === 'ready' || r.state === 'admitted' ? r.booking : null;
   const t = r.local;
@@ -152,19 +191,30 @@ function ResultCard({ r, busy, onAdmit, onNext, venueName }: { r: Result; busy: 
           ? 'Can’t check in'
           : r.ok
             ? 'Valid ticket'
-            : b?.status === 'checked_in'
-              ? 'Already checked in'
-              : `Ticket ${statusLabel[b!.status].toLowerCase()}`;
+            : r.early
+              ? 'Not yet'
+              : b?.status === 'checked_in'
+                ? 'Already checked in'
+                : `Ticket ${statusLabel[b!.status].toLowerCase()}`;
 
   return (
     <View style={{ gap: 12 }}>
       <Card tone={tone} style={{ gap: 10, padding: 18, borderRadius: 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {r.state === 'checking' ? null : tone === 'lime' ? <CircleCheck size={26} color={c.limeText} /> : <CircleAlert size={26} color={c.orange} />}
+          {r.state === 'checking' ? null : tone === 'lime' ? (
+            <CircleCheck size={26} color={c.limeText} />
+          ) : (
+            <CircleAlert size={26} color={c.orange} />
+          )}
           <T size={20} weight="bold" style={{ flex: 1 }}>
             {headline}
           </T>
-          {b ? <Badge label={statusLabel[r.state === 'admitted' ? 'checked_in' : b.status]} tone={statusTone(r.state === 'admitted' ? 'checked_in' : b.status)} /> : null}
+          {b ? (
+            <Badge
+              label={statusLabel[r.state === 'admitted' ? 'checked_in' : b.status]}
+              tone={statusTone(r.state === 'admitted' ? 'checked_in' : b.status)}
+            />
+          ) : null}
         </View>
         {b?.code || t?.code ? (
           <T size={14} weight="semibold" tabular color={c.dim}>
@@ -173,7 +223,10 @@ function ResultCard({ r, busy, onAdmit, onNext, venueName }: { r: Result; busy: 
         ) : null}
         {r.state === 'error' ? <T color={c.orange}>{r.message}</T> : null}
         {r.state === 'admitted' ? <T color={c.limeText}>{name} can go to the pitch.</T> : null}
-        {r.state === 'ready' && !r.ok && b?.status === 'checked_in' ? <T color={c.orange}>This pass was already used.</T> : null}
+        {r.state === 'ready' && !r.ok && r.early ? <T color={c.orange}>{r.early}</T> : null}
+        {r.state === 'ready' && !r.ok && !r.early && b?.status === 'checked_in' ? (
+          <T color={c.orange}>This pass was already used.</T>
+        ) : null}
       </Card>
 
       {t || b ? (
@@ -188,14 +241,28 @@ function ResultCard({ r, busy, onAdmit, onNext, venueName }: { r: Result; busy: 
               <TimesList b={b} dayLabel={relDay} />
             </View>
           ) : null}
-          {t ? <Line label="Pitch" value={`${t.pitch} · ${t.format}`} /> : b ? <Line label="Turf" value={venueName(b.venueId) ?? ''} /> : null}
-          {b ? <Line label={b.payMode === 'partial' ? 'Paid in the app' : 'Paid'} value={fromPoisha(b.paid)} /> : t ? <Line label="Paid" value={`৳${t.paid}${t.via ? ` · ${t.via}` : ''}`} /> : null}
+          {t ? (
+            <Line label="Pitch" value={`${t.pitch} · ${t.format}`} />
+          ) : b ? (
+            <Line label="Turf" value={venueName(b.venueId) ?? ''} />
+          ) : null}
+          {b ? (
+            <Line label={b.payMode === 'partial' ? 'Paid in the app' : 'Paid'} value={fromPoisha(b.paid)} />
+          ) : t ? (
+            <Line label="Paid" value={`৳${t.paid}${t.via ? ` · ${t.via}` : ''}`} />
+          ) : null}
           {due ? <Line label="Collect at the turf" value={fromPoisha(due)} strong /> : null}
         </Card>
       ) : null}
 
-      {r.state === 'ready' && r.ok ? <Button kind="lime" label="Confirm check-in" loading={busy} onPress={onAdmit} style={{ minHeight: 54 }} /> : null}
-      {r.state !== 'checking' ? <Button kind={r.state === 'ready' && r.ok ? 'outline' : 'primary'} label="Scan next ticket" onPress={onNext} /> : <Loading />}
+      {r.state === 'ready' && r.ok ? (
+        <Button kind="lime" label="Confirm check-in" loading={busy} onPress={onAdmit} style={{ minHeight: 54 }} />
+      ) : null}
+      {r.state !== 'checking' ? (
+        <Button kind={r.state === 'ready' && r.ok ? 'outline' : 'primary'} label="Scan next ticket" onPress={onNext} />
+      ) : (
+        <Loading />
+      )}
     </View>
   );
 }

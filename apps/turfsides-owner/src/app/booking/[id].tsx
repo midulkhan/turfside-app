@@ -6,7 +6,16 @@ import { Alert, Linking, Pressable, RefreshControl, ScrollView, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
-import { useBooking, useCancelBooking, useCancelSeries, useCheckIn, useCollectPayment, useIsStaff, useResendTicket, useTicket } from '@/api/queries';
+import {
+  useBooking,
+  useCancelBooking,
+  useCancelSeries,
+  useCheckIn,
+  useCollectPayment,
+  useIsStaff,
+  useResendTicket,
+  useTicket,
+} from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { localPhone } from '@/lib/customers';
 import { dhakaDateTime, taka } from '@/lib/format';
@@ -68,8 +77,7 @@ export default function BookingDetail() {
       <Header title="Booking details" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 28, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      >
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <T size={22} weight="bold" selectable>
@@ -143,7 +151,12 @@ export default function BookingDetail() {
         ) : null}
 
         {canCheckIn && isUpcoming(b) ? (
-          <Button kind="lime" label="Check in" loading={checkIn.isPending} onPress={() => checkIn.mutate(b.id, { onSuccess: () => done('Checked in.'), onError: fail })} />
+          <Button
+            kind="lime"
+            label="Check in"
+            loading={checkIn.isPending}
+            onPress={() => checkIn.mutate(b.id, { onSuccess: () => done('Checked in.'), onError: fail })}
+          />
         ) : null}
 
         <Card style={{ gap: 12 }}>
@@ -153,7 +166,12 @@ export default function BookingDetail() {
             sub={b.customer.guest ? 'Not on the app' : app ? undefined : 'Also in their TurfSides app'}
             action={
               !staff && localPhone(b.customer.phone) ? (
-                <Button small kind="ghost" label="History" onPress={() => router.push({ pathname: '/customer/[key]', params: { key: localPhone(b.customer.phone).slice(1) } })} />
+                <Button
+                  small
+                  kind="ghost"
+                  label="History"
+                  onPress={() => router.push({ pathname: '/customer/[key]', params: { key: localPhone(b.customer.phone).slice(1) } })}
+                />
               ) : undefined
             }
           />
@@ -184,7 +202,19 @@ export default function BookingDetail() {
             <Line label="Due at the turf" value={taka(b.balance.due)} sub={`${taka(b.balance.paid)} paid so far`} strong />
           ) : null}
           {partial ? <Line label="Collect at the turf" value={taka(b.payment!.dueAtVenue)} strong /> : null}
-          {b.earning ? (
+          {b.earning && partial && b.earning.status !== 'refunded' ? (
+            // Part paid in the app: the payout is what TurfSides received, less its fee on the full
+            // price. The rest is the cash collected at the turf, not paid out.
+            <Line
+              label={b.earning.status === 'paid' ? 'Paid out to you' : 'Paid out to you tonight'}
+              value={taka(b.payment!.paidOnline - b.earning.commission)}
+              sub={
+                b.earning.status === 'paid' && b.earning.paidAt
+                  ? `Paid ${dhakaDateTime(b.earning.paidAt)} · ${taka(b.payment!.paidOnline)} paid online less the ${b.earning.commissionPercent}% fee (${taka(b.earning.commission)}) on the full price`
+                  : `${taka(b.payment!.paidOnline)} paid online less the ${b.earning.commissionPercent}% TurfSides fee (${taka(b.earning.commission)}) on the full price · at 12:00 AM`
+              }
+            />
+          ) : b.earning ? (
             <Line
               label="You get"
               value={taka(b.earning.youGet)}
@@ -200,11 +230,23 @@ export default function BookingDetail() {
           ) : null}
           {b.checkedInAt ? <Line label="Checked in" value={dhakaDateTime(b.checkedInAt)} /> : null}
           {b.cancelledAt ? <Line label="Cancelled" value={dhakaDateTime(b.cancelledAt)} /> : null}
-          {b.addons?.length ? <Line label="Extras" value={b.addons.map((a) => (a.qty > 1 ? `${a.name} × ${a.qty}` : a.name)).join(', ')} sub={taka(b.addons.reduce((n, a) => n + a.price, 0))} /> : null}
+          {b.addons?.length ? (
+            <Line
+              label="Extras"
+              value={b.addons.map((a) => (a.qty > 1 ? `${a.name} × ${a.qty}` : a.name)).join(', ')}
+              sub={taka(b.addons.reduce((n, a) => n + a.price, 0))}
+            />
+          ) : null}
           {b.offer ? <Line label="Offer" value={`${b.offer.percent}% off`} sub={`${taka(b.offer.discount)} off your price`} /> : null}
           {b.promo ? <Line label="Promo code" value={b.promo.code} sub={`${taka(b.promo.discount)} off your price`} /> : null}
           {b.note ? <Line label="Note" value={b.note} /> : null}
-          {b.series ? <Line label="Weekly booking" value={`Week ${b.series.week} of ${b.series.weeks}`} sub="Same time every week; each week has its own ticket" /> : null}
+          {b.series ? (
+            <Line
+              label="Weekly booking"
+              value={`Week ${b.series.week} of ${b.series.weeks}`}
+              sub="Same time every week; each week has its own ticket"
+            />
+          ) : null}
         </Card>
 
         {hasTicket && b.status !== 'completed' ? (
@@ -217,11 +259,20 @@ export default function BookingDetail() {
               <Loading />
             ) : null}
             <T size={12} color={c.dim} align="center">
-              {app ? 'The player shows this QR from their app. Scan it to check them in.' : 'This QR is on the ticket we emailed the customer.'}
+              {app
+                ? 'The player shows this QR from their app. Scan it to check them in.'
+                : 'This QR is on the ticket we emailed the customer.'}
             </T>
             {t.data ? (
               <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
-                <Button small kind="outline" label="Open ticket" icon={(fg) => <ExternalLink size={16} color={fg} />} style={{ flex: 1 }} onPress={() => void Linking.openURL(t.data!.url)} />
+                <Button
+                  small
+                  kind="outline"
+                  label="Open ticket"
+                  icon={(fg) => <ExternalLink size={16} color={fg} />}
+                  style={{ flex: 1 }}
+                  onPress={() => void Linking.openURL(t.data!.url)}
+                />
                 <Button
                   small
                   kind="outline"
@@ -243,7 +294,9 @@ export default function BookingDetail() {
                 />
               ) : (
                 <T size={12} color={c.dim} align="center">
-                  {staff ? 'No email for this customer, so the ticket can’t be emailed. Ask the owner to add it.' : 'Tap Edit below to add the customer’s email, then send them the ticket.'}
+                  {staff
+                    ? 'No email for this customer, so the ticket can’t be emailed. Ask the owner to add it.'
+                    : 'Tap Edit below to add the customer’s email, then send them the ticket.'}
                 </T>
               )
             ) : null}
@@ -252,32 +305,39 @@ export default function BookingDetail() {
 
         {app ? (
           <T size={12} color={c.dim}>
-            Cancelling an app booking refunds the player in full and tells them in the app. App bookings can’t be edited: the player paid for this time.
+            Cancelling an app booking refunds the player in full and tells them in the app. App bookings can’t be edited: the player paid
+            for this time.
           </T>
         ) : null}
 
         {!app && b.status !== 'cancelled' && !staff ? (
           <Button kind="outline" label="Edit" onPress={() => router.push({ pathname: '/walkin-edit', params: { id: b.id } })} />
         ) : null}
-        {isUpcoming(b) && b.status !== 'checked_in' && !staff ? <Button kind="danger" label={b.series ? 'Cancel this week' : 'Cancel booking'} onPress={() => setConfirm(true)} /> : null}
+        {isUpcoming(b) && b.status !== 'checked_in' && !staff ? (
+          <Button kind="danger" label={b.series ? 'Cancel this week' : 'Cancel booking'} onPress={() => setConfirm(true)} />
+        ) : null}
         {b.series && !staff && isUpcoming(b) ? (
           <Button
             kind="outline"
             label="Cancel this and every later week"
             loading={cancelSeries.isPending}
             onPress={() =>
-              Alert.alert('Stop the weekly booking?', `Cancels this week and every later week for ${b.customer.name}. Weeks already played stay.`, [
-                { text: 'Keep it', style: 'cancel' },
-                {
-                  text: 'Cancel weeks',
-                  style: 'destructive',
-                  onPress: () =>
-                    cancelSeries.mutate(
-                      { id: b.series!.id },
-                      { onSuccess: (r) => done(`Cancelled ${r.cancelled} week${r.cancelled === 1 ? '' : 's'}.`), onError: fail },
-                    ),
-                },
-              ])
+              Alert.alert(
+                'Stop the weekly booking?',
+                `Cancels this week and every later week for ${b.customer.name}. Weeks already played stay.`,
+                [
+                  { text: 'Keep it', style: 'cancel' },
+                  {
+                    text: 'Cancel weeks',
+                    style: 'destructive',
+                    onPress: () =>
+                      cancelSeries.mutate(
+                        { id: b.series!.id },
+                        { onSuccess: (r) => done(`Cancelled ${r.cancelled} week${r.cancelled === 1 ? '' : 's'}.`), onError: fail },
+                      ),
+                  },
+                ],
+              )
             }
           />
         ) : null}
@@ -285,7 +345,9 @@ export default function BookingDetail() {
 
       <Sheet visible={confirm} onClose={() => setConfirm(false)} title="Cancel this booking?">
         <T color={c.dim}>
-          {app ? `${b.customer.name} gets a full refund of ${taka(partial ? b.payment!.paidOnline : b.amount)} and a message in the app.` : 'The session opens for booking again.'}
+          {app
+            ? `${b.customer.name} gets a full refund of ${taka(partial ? b.payment!.paidOnline : b.amount)} and a message in the app.`
+            : 'The session opens for booking again.'}
         </T>
         <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Field flooded after rain" maxLength={200} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -317,7 +379,21 @@ export default function BookingDetail() {
   );
 }
 
-function Line({ label, value, sub, action, strike, strong }: { label: string; value: string; sub?: string; action?: React.ReactNode; strike?: boolean; strong?: boolean }) {
+function Line({
+  label,
+  value,
+  sub,
+  action,
+  strike,
+  strong,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  action?: React.ReactNode;
+  strike?: boolean;
+  strong?: boolean;
+}) {
   const { c } = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -325,7 +401,10 @@ function Line({ label, value, sub, action, strike, strong }: { label: string; va
         <T size={12} color={c.dim}>
           {label}
         </T>
-        <T weight={strong ? 'bold' : 'semibold'} selectable style={strike ? { textDecorationLine: 'line-through', color: c.dim } : undefined}>
+        <T
+          weight={strong ? 'bold' : 'semibold'}
+          selectable
+          style={strike ? { textDecorationLine: 'line-through', color: c.dim } : undefined}>
           {value}
         </T>
         {sub ? (
@@ -342,7 +421,11 @@ function Line({ label, value, sub, action, strike, strong }: { label: string; va
 function IconButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
   const { c } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
       {children}
     </Pressable>
   );

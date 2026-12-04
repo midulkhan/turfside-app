@@ -9,7 +9,7 @@ import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
 import { payoutAccountShort } from '@/lib/payout';
-import { Card, ErrorNote, Loading, T } from '@/ui/kit';
+import { Button, Card, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -67,9 +67,7 @@ export default function EarningsScreen() {
 
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
-        refreshControl={
-          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
-        }>
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         {/* Everything made in the period: app money (after commission) plus walk-ins. */}
         <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -134,9 +132,11 @@ export default function EarningsScreen() {
           <Tile label="Sales" value={e ? fromPoisha(e.sales.gross) : null} sub={e ? `${nb(e.sales.bookings, 'app booking')}` : ''} />
           <Tile
             lime
-            label="Total payout"
+            // Sales less the fee, cash collected at the turf for part payments included: what the
+            // turf earned, not what's paid out (that's the balance below).
+            label="Earned after fee"
             value={e ? fromPoisha(e.earnings) : null}
-            sub={e ? (e.cancelled.app.bookings ? 'after cancellations' : 'from app bookings') : ''}
+            sub={e ? (e.cancelled.app.bookings ? 'app bookings, after cancellations' : 'from app bookings') : ''}
           />
           <Tile
             label="Cancelled"
@@ -148,7 +148,7 @@ export default function EarningsScreen() {
             value={e ? String(e.walkins.bookings) : null}
             sub={
               e
-                ? `${fromPoisha(e.walkins.amount)} taken at the turf${e.cancelled.walkin.bookings ? ` (${e.cancelled.walkin.bookings} cancelled)` : ''}`
+                ? `${fromPoisha(e.walkins.amount)} in walk-in sales${e.cancelled.walkin.bookings ? ` (${e.cancelled.walkin.bookings} cancelled)` : ''}`
                 : ''
             }
           />
@@ -160,8 +160,24 @@ export default function EarningsScreen() {
           </T>
           {pending.isPending ? (
             <Loading />
+          ) : pending.error && !pending.data ? (
+            <ErrorNote error={pending.error} onRetry={() => void pending.refetch()} />
           ) : pending.data?.items.length ? (
-            pending.data.items.map((x, i) => <EntryLine key={x.id} x={x} last={i === pending.data!.items.length - 1} />)
+            <>
+              {pending.data.items.map((x, i) => (
+                <EntryLine key={x.id} x={x} last={i === pending.data!.items.length - 1 && !pending.hasNextPage} />
+              ))}
+              {pending.hasNextPage ? (
+                <Button
+                  small
+                  kind="outline"
+                  label="Show more"
+                  loading={pending.isFetchingNextPage}
+                  onPress={() => void pending.fetchNextPage()}
+                  style={{ alignSelf: 'center', marginVertical: 8 }}
+                />
+              ) : null}
+            </>
           ) : (
             <T size={13} color={c.dim} style={{ paddingVertical: 12 }}>
               Nothing waiting. New app bookings are added here.

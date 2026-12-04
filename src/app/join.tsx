@@ -99,13 +99,21 @@ export default function JoinSquad() {
     <View style={styles.headerBlock}>
       {/* Banner: your image, the live headline on top. */}
       <View style={styles.banner}>
-        <Image source={require('@/assets/banners/players-bg.webp')} style={styles.bannerImg} contentFit="cover" contentPosition="right center" transition={0} />
+        <Image
+          source={require('@/assets/banners/players-bg.webp')}
+          style={styles.bannerImg}
+          contentFit="cover"
+          contentPosition="right center"
+          transition={0}
+        />
         <View style={styles.bannerText}>
           <Text variant="h1" color="#FFFFFF" style={styles.bannerTitle} maxFontSizeMultiplier={1.1}>
             {headline}
           </Text>
           <Text variant="label" color="rgba(255,255,255,0.8)" style={styles.bannerSub}>
-            {opponents ? 'Challenge a team with a booked turf. Your team pays only when accepted.' : 'Join a game near you. Pay only when you’re accepted.'}
+            {opponents
+              ? 'Challenge a team with a booked turf. Your team pays only when accepted.'
+              : 'Join a game near you. Pay only when you’re accepted.'}
           </Text>
         </View>
       </View>
@@ -123,9 +131,14 @@ export default function JoinSquad() {
             setNearby((v) => !v);
           }}
         />
-        <Chip label={day ? dayLabel(day) : 'Today'} icon={CalendarDays} active={!!day} tone="dark" onPress={() => setPicking(true)} />
+        <Chip label={day ? dayLabel(day) : 'Any date'} icon={CalendarDays} active={!!day} tone="dark" onPress={() => setPicking(true)} />
         {day ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Any date" onPress={() => setDay(undefined)} hitSlop={8} style={styles.clear}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Any date"
+            onPress={() => setDay(undefined)}
+            hitSlop={8}
+            style={styles.clear}>
             <X size={16} color={colors.ink} strokeWidth={2.2} />
           </Pressable>
         ) : null}
@@ -190,7 +203,15 @@ export default function JoinSquad() {
               <View style={styles.empty}>
                 <EmptyState
                   icon={opponents ? Swords : UsersRound}
-                  title={day || nearby ? (opponents ? 'No teams match these filters' : 'No games match these filters') : opponents ? 'No teams looking right now' : 'No open games right now'}
+                  title={
+                    day || nearby
+                      ? opponents
+                        ? 'No teams match these filters'
+                        : 'No games match these filters'
+                      : opponents
+                        ? 'No teams looking right now'
+                        : 'No open games right now'
+                  }
                   body={
                     opponents
                       ? 'When a team posts its booking to find an opponent, it shows up here. Have a booking? Post it from Find players.'

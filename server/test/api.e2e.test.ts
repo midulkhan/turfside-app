@@ -334,6 +334,52 @@ d('TurfSides API', () => {
     // The next game on top is the ticket, whole.
     const open = (await call('GET', '/v1/me/bookings?filter=open&limit=10', undefined, u.accessToken)).json;
     expect(open.next).toMatchObject({ id: joined.id });
+
+    // Open/closed go by the time, not the date: part-way through (first times over, last to come) it
+    // stays open; once its last time has ended it's closed, even later the same day.
+    const shiftTo = async (endOfFirstBlockInMin: number) => {
+      const pg = await import('pg');
+      const db = new pg.default.Client({ connectionString: process.env.DATABASE_URL });
+      await db.connect();
+      try {
+        const rows = (
+          await db.query<{ id: string; s: string; e: string }>(
+            `select id, extract(epoch from lower(during)) * 1000 s, extract(epoch from upper(during)) * 1000 e from bookings
+              where order_id = (select order_id from bookings where id = $1) order by lower(during)`,
+            [joined.id],
+          )
+        ).rows;
+        expect(rows).toHaveLength(3);
+        const shift = Date.now() + endOfFirstBlockInMin * 60_000 - Number(rows[1]!.e);
+        for (const r of rows) {
+          const a = new Date(Number(r.s) + shift);
+          const b = new Date(Number(r.e) + shift);
+          const local = new Date(a.getTime() + 6 * 3600_000);
+          const start = local.getUTCHours() * 60 + local.getUTCMinutes();
+          await db.query('update bookings set day = $2, start_min = $3, end_min = $4, during = tstzrange($5, $6) where id = $1', [
+            r.id,
+            local.toISOString().slice(0, 10),
+            start,
+            start + Math.round((b.getTime() - a.getTime()) / 60_000),
+            a,
+            b,
+          ]);
+        }
+      } finally {
+        await db.end();
+      }
+    };
+    await shiftTo(-10);
+    const partWay = (await call('GET', '/v1/me/bookings?filter=open&limit=10', undefined, u.accessToken)).json;
+    expect(partWay.next).toMatchObject({ id: joined.id });
+    expect(partWay.items.map((x: Json) => x.id)).toEqual([joined.id]);
+    const lastEnd = s3.end - s2.end; // minutes from the first block's end to the last time's end
+    await shiftTo(-lastEnd - 5);
+    const over = (await call('GET', '/v1/me/bookings?filter=open&limit=10', undefined, u.accessToken)).json;
+    expect(over.next).toBeNull();
+    expect(over.items).toEqual([]);
+    const closed = (await call('GET', '/v1/me/bookings?filter=closed&limit=10', undefined, u.accessToken)).json;
+    expect(closed.items.map((x: Json) => x.id)).toEqual([joined.id]);
     // Others can't see it.
     expect((await call('GET', `/v1/bookings/${joined.id}`, undefined, a.accessToken)).status).toBe(404);
   });

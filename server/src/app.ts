@@ -37,7 +37,7 @@ import * as auth from './services/auth';
 import * as pwl from './services/passwordless';
 import type { Realm } from './services/auth';
 import * as bookings from './services/bookings';
-import { blockToAdmit, ticketSlots, timesOf } from './services/ticket-groups';
+import { blockToAdmit, ticketSlots, timesOf, tooEarly } from './services/ticket-groups';
 import * as owner from './services/owner';
 import * as matches from './services/matches';
 import * as reviews from './services/reviews';
@@ -1076,7 +1076,9 @@ export async function buildApp() {
     const money = w
       ? { total: Number(w.total), paid: Number(w.paid), partial: w.partial }
       : { total: Number(m?.total ?? b.total), paid: Number(m?.paid ?? b.total), partial: !!m?.partial };
-    return { b: { ...b, ...at, status, times, ...money }, admit, ticket: 'ticket' in pass ? pass.ticket : null };
+    // A pass for a later day (or later today) can't be used yet.
+    const early = admit.state === 'ok' ? tooEarly(admit.block) : null;
+    return { b: { ...b, ...at, status, times, ...money }, admit, early, ticket: 'ticket' in pass ? pass.ticket : null };
   };
   const passView = (b: { id: string; code: string; status: string; day: string; start_min: number; end_min: number; times: { day: string; start: number; end: number }[]; total: number; paid: number; partial: boolean; venue_id: string; name: string; phone: string }) => ({
     bookingId: b.id,
@@ -1099,18 +1101,21 @@ export async function buildApp() {
 
   // Scanning passes at the gate: turf owners only (owner sign-in).
   app.post('/v1/passes/verify', { preHandler: requireOwner }, async (req) => {
-    const { b, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
-    return { ok: b.status === 'confirmed', booking: passView(b), ticket };
+    const { b, early, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
+    // `early`: the ticket is good but not for now (ok stays false so no app offers a check-in).
+    return { ok: b.status === 'confirmed' && !early, booking: passView(b), ticket, ...(early ? { early } : {}) };
   });
 
   app.post('/v1/passes/check-in', { preHandler: requireOwner }, async (req) => {
-    const { b, admit, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
+    const { b, admit, early, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
+    if (early && b.status !== 'cancelled') throw new ApiError('conflict', early.message);
     // Admit the current time block only: the same QR works again for the booking's later times.
     const done = admit.ids.length && b.status !== 'cancelled'
       ? await one<{ n: number }>(
-          `with u as (update bookings set status = 'checked_in' where id = any($1::uuid[]) and status = 'confirmed' returning 1)
+          `with u as (update bookings set status = 'checked_in', checked_in_at = now() where id = any($1::uuid[]) and status = 'confirmed' returning id),
+                a as (insert into audit_log (actor_id, action, entity, entity_id) select $2, 'booking.check_in', 'booking', id from u returning 1)
            select count(*)::int n from u`,
-          [admit.ids],
+          [admit.ids, req.user!.userId],
         )
       : null;
     if (!done?.n)

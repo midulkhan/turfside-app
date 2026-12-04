@@ -1,5 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowRight, Banknote, CalendarDays, Check, ChevronRight, Clock3, Maximize2, MapPin, Ticket, UsersRound, X } from 'lucide-react-native';
+import {
+  ArrowRight,
+  Banknote,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Clock3,
+  Maximize2,
+  MapPin,
+  Ticket,
+  UsersRound,
+  X,
+} from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
@@ -24,7 +36,7 @@ import type { OtherTicket } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
 import { ticketTimes, timesText } from '@/lib/ticket-times';
-import { formatDuration, formatRange, weekday, dayOfMonth } from '@/lib/time';
+import { formatDuration, formatRange, onCalendar, weekday, dayOfMonth } from '@/lib/time';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -38,7 +50,7 @@ function OtherTickets({ tickets }: { tickets: OtherTicket[] }) {
   return (
     <View style={styles.others}>
       <Overline>Also in this payment</Overline>
-      {tickets.map((t) => (
+      {tickets.map(onCalendar).map((t) => (
         <PressableScale
           key={t.id}
           scaleTo={0.985}
@@ -70,6 +82,8 @@ export default function BookingTicket() {
   const { data: b, isError, error, refetch } = useBooking(id);
   // Every time on this ticket (one QR covers them all); older servers send only the one.
   const times = b ? ticketTimes(b) : [];
+  // The first time, on its real date (a 1:00 AM session listed under Friday is on Saturday).
+  const first = times[0];
   const justBooked = fresh === '1';
   const [finding, setFinding] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -97,7 +111,6 @@ export default function BookingTicket() {
         scrollEventThrottle={16}
         contentContainerStyle={[styles.content, { paddingTop: space[2], paddingBottom: insets.bottom + space[6] }]}
         showsVerticalScrollIndicator={false}>
-
         {justBooked ? (
           <Animated.View entering={FadeInDown.duration(320)} style={styles.hello}>
             <Animated.View entering={ZoomIn.delay(120).springify()} style={styles.check}>
@@ -115,165 +128,173 @@ export default function BookingTicket() {
         {b ? (
           // Everything arrives together: no icons, labels or buttons before the booking itself.
           <Animated.View entering={FadeIn.duration(260)} style={styles.stack}>
-          <Overline>{b?.status === 'cancelled' ? 'Booking cancelled' : b?.status === 'completed' ? 'Played' : 'Booking confirmed'}</Overline>
+            <Overline>
+              {b?.status === 'cancelled' ? 'Booking cancelled' : b?.status === 'completed' ? 'Played' : 'Booking confirmed'}
+            </Overline>
 
-          {/* Ticket */}
-          <View>
-            <TicketSurface fill={colors.surface} stroke={colors.border} radius={radius.lg} notch={13} style={styles.ticket}>
-              <Photo source={b.venue.photo} style={styles.photo} />
-              {b ? (
-                <View style={styles.formatBadge}>
-                  <Text variant="labelStrong" color={colors.textOnDark}>
-                    {b.venue.formats[0]}
-                  </Text>
-                </View>
-              ) : null}
-              <View style={styles.ticketBody}>
-                <View style={styles.titleRow}>
-                  <Text variant="h3" style={[styles.venueName, styles.flex]} numberOfLines={2}>
-                    {b?.venue.name ?? ' '}
-                  </Text>
-                  <IconButton icon={PinDrop} label="Directions" size={44} onPress={directions} />
-                </View>
-                <View style={styles.row}>
-                  <MapPin size={18} color={colors.ink} strokeWidth={1.8} />
-                  <Text variant="body" color={colors.textMuted}>
-                    {b ? `${b.venue.area}, ${b.venue.city}` : ''}
-                  </Text>
-                </View>
-                <View style={styles.when}>
-                  <View style={styles.whenCol}>
-                    <CalendarDays size={22} color={colors.ink} strokeWidth={1.7} />
-                    <View style={styles.whenText}>
-                      <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
-                        {b ? `${weekday(b.day).toUpperCase()}, ${dayOfMonth(b.day)} ${MONTHS[Number(b.day.slice(5, 7)) - 1]}` : ' '}
-                      </Text>
-                      <Text variant="label" color={colors.textMuted}>
-                        {b?.day.slice(0, 4)}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.vr} />
-                  <View style={styles.whenCol}>
-                    <Clock3 size={22} color={colors.ink} strokeWidth={1.7} />
-                    <View style={styles.whenText}>
-                      <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
-                        {b ? (times.length > 1 ? `${times.length} SESSIONS` : formatRange(b.start, b.end)) : ' '}
-                      </Text>
-                      <Text variant="label" color={colors.textMuted}>
-                        {b ? `${formatDuration(times.reduce((n, t) => n + (t.end - t.start), 0))}${times.length > 1 ? ' in total' : ''}` : ''}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-                {times.length > 1 ? <SessionList times={times} /> : null}
-              </View>
-              <TicketDivider />
-              <View style={styles.pass}>
-                <View style={styles.flex}>
-                  <View style={styles.passBadge}>
-                    <Text variant="caption" style={styles.passBadgeText}>
-                      YOUR ENTRY PASS
+            {/* Ticket */}
+            <View>
+              <TicketSurface fill={colors.surface} stroke={colors.border} radius={radius.lg} notch={13} style={styles.ticket}>
+                <Photo source={b.venue.photo} style={styles.photo} />
+                {b ? (
+                  <View style={styles.formatBadge}>
+                    <Text variant="labelStrong" color={colors.textOnDark}>
+                      {b.venue.formats[0]}
                     </Text>
                   </View>
-                  <Text variant="h2" color={colors.textOnDark} style={styles.code} adjustsFontSizeToFit numberOfLines={1}>
-                    {b?.code ?? ' '}
-                  </Text>
-                  <Text variant="label" color={colors.textOnDarkMuted}>
-                    Show this code at reception
-                  </Text>
-                </View>
-                <View style={styles.passRule} />
-                {b.passToken ? (
-                  <Pressable
-                    onPress={() => {
-                      haptic.select();
-                      setQrOpen(true);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Enlarge entry pass QR code"
-                    style={({ pressed }) => [styles.qrTap, pressed && styles.qrPressed]}>
-                    <QRCode value={b.passToken} size={84} />
-                    <View style={styles.qrExpand}>
-                      <Maximize2 size={12} color={colors.charcoal} strokeWidth={2.6} />
-                    </View>
-                  </Pressable>
-                ) : (
-                  // Cancelled or played: the pass is no longer valid, so no QR is shown.
-                  <View style={styles.noPass}>
-                    <X size={28} color={colors.textOnDarkMuted} />
+                ) : null}
+                <View style={styles.ticketBody}>
+                  <View style={styles.titleRow}>
+                    <Text variant="h3" style={[styles.venueName, styles.flex]} numberOfLines={2}>
+                      {b?.venue.name ?? ' '}
+                    </Text>
+                    <IconButton icon={PinDrop} label="Directions" size={44} onPress={directions} />
                   </View>
-                )}
-              </View>
-            </TicketSurface>
-          </View>
-
-          {b ? (
-            <View style={styles.paid}>
-              <Check size={20} color={colors.charcoal} strokeWidth={2.6} />
-              <Text variant="bodyStrong" color={colors.charcoal} style={styles.flex}>
-                Paid {formatTaka(b.amountPaid)}
-              </Text>
-              <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
-                via {b.method}
-              </Text>
-            </View>
-          ) : null}
-          {/* Partial payment: the rest is paid at the turf (not shown once cancelled). */}
-          {b && (b.dueAtVenue ?? 0) > 0 && b.status !== 'cancelled' ? (
-            <View style={styles.due}>
-              <Banknote size={20} color={colors.warningText} strokeWidth={2} />
-              <View style={styles.flex}>
-                <Text variant="bodyStrong" color={colors.warningText}>
-                  Pay {formatTaka(b.dueAtVenue!)} at the turf
-                </Text>
-                <Text variant="label" color={colors.textMuted}>
-                  {b.total ? `Booking total ${formatTaka(b.total)} · show this ticket at reception` : 'Show this ticket at reception'}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {b.otherTickets?.length ? <OtherTickets tickets={b.otherTickets} /> : null}
-
-          {/* Find players or an opponent for this booking (or manage the post already up). */}
-          {b.status === 'confirmed' || b.matchId ? (
-            <PressableScale
-              scaleTo={0.99}
-              accessibilityRole="button"
-              onPress={() => (b.matchId ? router.push({ pathname: '/match/[id]', params: { id: b.matchId } }) : setFinding(true))}>
-              <Card tone="lime" style={styles.tip}>
-                <View style={styles.teamIcon}>
-                  <UsersRound size={19} color={colors.lime} strokeWidth={2.4} />
+                  <View style={styles.row}>
+                    <MapPin size={18} color={colors.ink} strokeWidth={1.8} />
+                    <Text variant="body" color={colors.textMuted}>
+                      {b ? `${b.venue.area}, ${b.venue.city}` : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.when}>
+                    <View style={styles.whenCol}>
+                      <CalendarDays size={22} color={colors.ink} strokeWidth={1.7} />
+                      <View style={styles.whenText}>
+                        <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
+                          {first
+                            ? `${weekday(first.day).toUpperCase()}, ${dayOfMonth(first.day)} ${MONTHS[Number(first.day.slice(5, 7)) - 1]}`
+                            : ' '}
+                        </Text>
+                        <Text variant="label" color={colors.textMuted}>
+                          {first?.day.slice(0, 4)}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.vr} />
+                    <View style={styles.whenCol}>
+                      <Clock3 size={22} color={colors.ink} strokeWidth={1.7} />
+                      <View style={styles.whenText}>
+                        <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
+                          {b && first ? (times.length > 1 ? `${times.length} SESSIONS` : formatRange(first.start, first.end)) : ' '}
+                        </Text>
+                        <Text variant="label" color={colors.textMuted}>
+                          {b
+                            ? `${formatDuration(times.reduce((n, t) => n + (t.end - t.start), 0))}${times.length > 1 ? ' in total' : ''}`
+                            : ''}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                  {times.length > 1 ? <SessionList times={times} /> : null}
                 </View>
+                <TicketDivider />
+                <View style={styles.pass}>
+                  <View style={styles.flex}>
+                    <View style={styles.passBadge}>
+                      <Text variant="caption" style={styles.passBadgeText}>
+                        YOUR ENTRY PASS
+                      </Text>
+                    </View>
+                    <Text variant="h2" color={colors.textOnDark} style={styles.code} adjustsFontSizeToFit numberOfLines={1}>
+                      {b?.code ?? ' '}
+                    </Text>
+                    <Text variant="label" color={colors.textOnDarkMuted}>
+                      Show this code at reception
+                    </Text>
+                  </View>
+                  <View style={styles.passRule} />
+                  {b.passToken ? (
+                    <Pressable
+                      onPress={() => {
+                        haptic.select();
+                        setQrOpen(true);
+                      }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Enlarge entry pass QR code"
+                      style={({ pressed }) => [styles.qrTap, pressed && styles.qrPressed]}>
+                      <QRCode value={b.passToken} size={84} />
+                      <View style={styles.qrExpand}>
+                        <Maximize2 size={12} color={colors.charcoal} strokeWidth={2.6} />
+                      </View>
+                    </Pressable>
+                  ) : (
+                    // Cancelled or played: the pass is no longer valid, so no QR is shown.
+                    <View style={styles.noPass}>
+                      <X size={28} color={colors.textOnDarkMuted} />
+                    </View>
+                  )}
+                </View>
+              </TicketSurface>
+            </View>
+
+            {b ? (
+              <View style={styles.paid}>
+                <Check size={20} color={colors.charcoal} strokeWidth={2.6} />
+                <Text variant="bodyStrong" color={colors.charcoal} style={styles.flex}>
+                  Paid {formatTaka(b.amountPaid)}
+                </Text>
+                <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
+                  via {b.method}
+                </Text>
+              </View>
+            ) : null}
+            {/* Partial payment: the rest is paid at the turf (not shown once cancelled). */}
+            {b && (b.dueAtVenue ?? 0) > 0 && b.status !== 'cancelled' ? (
+              <View style={styles.due}>
+                <Banknote size={20} color={colors.warningText} strokeWidth={2} />
                 <View style={styles.flex}>
-                  <Text variant="bodyStrong" color={colors.charcoal}>
-                    {b.matchId ? 'Manage your post' : 'Need players or an opponent?'}
+                  <Text variant="bodyStrong" color={colors.warningText}>
+                    Pay {formatTaka(b.dueAtVenue!)} at the turf
                   </Text>
-                  <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
-                    {b.matchId ? 'See requests and who’s in' : 'Fill open spots, or challenge a team nearby'}
+                  <Text variant="label" color={colors.textMuted}>
+                    {b.total ? `Booking total ${formatTaka(b.total)} · show this ticket at reception` : 'Show this ticket at reception'}
                   </Text>
                 </View>
-                <View style={styles.darkArrow}>
-                  <ArrowRight size={18} color={colors.lime} strokeWidth={2.6} />
-                </View>
-              </Card>
-            </PressableScale>
-          ) : null}
+              </View>
+            ) : null}
 
-          <Pressable accessibilityRole="link" onPress={() => router.dismissTo('/explore')} style={styles.back}>
-            <Text variant="bodyStrong" style={styles.u}>
-              Back to explore
-            </Text>
-          </Pressable>
+            {b.otherTickets?.length ? <OtherTickets tickets={b.otherTickets} /> : null}
+
+            {/* Find players or an opponent for this booking (or manage the post already up). */}
+            {b.status === 'confirmed' || b.matchId ? (
+              <PressableScale
+                scaleTo={0.99}
+                accessibilityRole="button"
+                onPress={() => (b.matchId ? router.push({ pathname: '/match/[id]', params: { id: b.matchId } }) : setFinding(true))}>
+                <Card tone="lime" style={styles.tip}>
+                  <View style={styles.teamIcon}>
+                    <UsersRound size={19} color={colors.lime} strokeWidth={2.4} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text variant="bodyStrong" color={colors.charcoal}>
+                      {b.matchId ? 'Manage your post' : 'Need players or an opponent?'}
+                    </Text>
+                    <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
+                      {b.matchId ? 'See requests and who’s in' : 'Fill open spots, or challenge a team nearby'}
+                    </Text>
+                  </View>
+                  <View style={styles.darkArrow}>
+                    <ArrowRight size={18} color={colors.lime} strokeWidth={2.6} />
+                  </View>
+                </Card>
+              </PressableScale>
+            ) : null}
+
+            <Pressable accessibilityRole="link" onPress={() => router.dismissTo('/explore')} style={styles.back}>
+              <Text variant="bodyStrong" style={styles.u}>
+                Back to explore
+              </Text>
+            </Pressable>
           </Animated.View>
         ) : (
           <TicketSkeleton />
         )}
       </ScrollView>
       <CreateMatchSheet
-        booking={finding && b ? { id: b.id, amountPaid: b.total ?? b.amountPaid, format: b.venue.formats[0] ?? '5-a-side', start: b.start } : null}
+        booking={
+          finding && b ? { id: b.id, amountPaid: b.total ?? b.amountPaid, format: b.venue.formats[0] ?? '5-a-side', start: b.start } : null
+        }
         onClose={() => setFinding(false)}
       />
       {b?.passToken ? (

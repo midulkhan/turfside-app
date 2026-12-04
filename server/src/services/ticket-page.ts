@@ -109,7 +109,9 @@ export function ticketPage(t: (TicketView & { url: string }) | null) {
     ['Duration', esc(`${duration(total)}${t.times.length > 1 ? ' in all' : ''}`)],
     ['Pitch', esc([t.pitch, v.format].filter(Boolean).join(' · '))],
     ['Booked for', esc(t.name)],
-    [t.source === 'walkin' ? 'Amount' : 'Paid', `${taka(t.amount)}${t.source === 'walkin' ? '' : ' <span style="color:#8A9196;font-weight:400">via bKash</span>'}`],
+    [t.source === 'walkin' ? 'Amount' : 'Paid', `${taka(t.source === 'walkin' ? t.amount : t.paid)}${t.source === 'walkin' ? '' : ' <span style="color:#8A9196;font-weight:400">via bKash</span>'}`],
+    // Paid in part in the app: the rest is paid at the turf.
+    ...(t.source !== 'walkin' && t.due > 0 ? [['Due at the turf', `<b>${taka(t.due)}</b>`] as [string, string]] : []),
   ];
   const html = shell(
     `${t.code} · ${v.name} · TurfSides`,

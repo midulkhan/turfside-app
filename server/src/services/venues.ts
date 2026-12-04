@@ -319,7 +319,20 @@ async function queryTaken(day: string, pitchIds: string[] | null, closeMin: numb
   return byPitch;
 }
 
-const pitchTaken = async (v: VenueRow, day: string) => (await queryTaken(day, [v.pitch_id], v.close_min)).get(v.pitch_id) ?? [];
+/**
+ * The day's sessions start and end (minutes from that day's midnight). A weekday's own sessions or
+ * per-slot times can run past the usual opening hours (open_min/close_min come from the "all other
+ * days" set), so the window goes by the sessions themselves too: late bookings then show as booked.
+ */
+export function dayWindow(v: VenueRow, day: string) {
+  const sessions = sessionsFor(slotRules(v), day);
+  return {
+    from: Math.min(v.open_min, ...sessions.map((x) => x.start)),
+    to: Math.max(v.close_min, ...sessions.map((x) => x.end)),
+  };
+}
+
+const pitchTaken = async (v: VenueRow, day: string) => (await queryTaken(day, [v.pitch_id], dayWindow(v, day).to)).get(v.pitch_id) ?? [];
 
 /**
  * Kept so existing call sites (after holds, payments, cancellations) still compile. There is
@@ -391,7 +404,7 @@ export async function availabilityFor(rows: VenueRow[], day: string): Promise<Ma
     rows.forEach((v) => out.set(v.id, false));
     return out;
   }
-  const maxClose = rows.reduce((m, v) => Math.max(m, v.close_min), 0);
+  const maxClose = rows.reduce((m, v) => Math.max(m, dayWindow(v, day).to), 0);
   const taken = await queryTaken(day, null, maxClose);
   for (const v of rows) out.set(v.id, buildSlots(v, day, taken.get(v.pitch_id) ?? []).some((s) => s.status === 'available'));
   return out;

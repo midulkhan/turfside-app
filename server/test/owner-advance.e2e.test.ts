@@ -88,6 +88,11 @@ d('part payment per turf', () => {
     expect(st.status).toBe('confirmed');
     const b = (await call('GET', `/v1/bookings/${st.bookingId}`, undefined, u.accessToken)).json;
     expect(b).toMatchObject({ payMode: 'partial', amountPaid: 60_000, dueAtVenue: 180_000 });
+    // The ticket link shows what was paid in the app and the rest due at the turf, not the full price.
+    const t = (await call('GET', `/v1/owner/bookings/${st.bookingId}/ticket`, undefined, o.accessToken)).json;
+    const page = await (await fetch(t.url.replace(/^https:\/\/turfsides\.com/, API))).text();
+    expect(page).toMatch(/<span>Paid<\/span><span>৳600 /);
+    expect(page).toMatch(/<span>Due at the turf<\/span><span><b>৳1,800<\/b>/);
 
     // The payout is what TurfSides received (the advance) less its fee on the full price; the rest
     // was paid at the turf. Before, it paid the full price less the fee.

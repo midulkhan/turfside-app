@@ -25,7 +25,7 @@ import { qk, useBookingPages, useJoinedMatches } from '@/features/api/queries';
 import type { Booking, Match } from '@/features/api/types';
 import { formatTaka } from '@/lib/money';
 import { ticketTimes, timesText } from '@/lib/ticket-times';
-import { dhakaToday, formatDay, formatRange } from '@/lib/time';
+import { dhakaInstant, dhakaToday, formatDay, formatRange, onCalendar } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
@@ -40,8 +40,17 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'closed', label: 'Closed' },
 ];
 
-/** Open = a game still ahead of you (booked, today or later). Everything else (played, past, cancelled) is closed. */
-const isOpen = (b: Booking, today: string) => (b.status === 'confirmed' || b.status === 'checked_in') && b.day >= today;
+/**
+ * Open = a game still ahead of you or being played: its last time hasn't ended (a game that ended
+ * this morning is closed; a 1:00 AM game after midnight is still open). Everything else is closed.
+ */
+const isOpen = (b: Booking) => {
+  if (b.status !== 'confirmed' && b.status !== 'checked_in') return false;
+  const last = ticketTimes(b).at(-1)!;
+  return dhakaInstant(last.day, last.end) > Date.now();
+};
+/** A squad you joined: open until its game ends. */
+const squadOpen = (m: Match) => m.status !== 'cancelled' && dhakaInstant(m.day, m.end) > Date.now();
 
 const OPEN = () => ({ label: 'Open', bg: colors.limeSoft, fg: colors.limeText });
 const CLOSED = () => ({ label: 'Closed', bg: colors.surfaceMuted, fg: colors.textMuted });
@@ -145,8 +154,8 @@ function whenLines(times: { day: string; start: number; end: number }[]) {
   }));
 }
 
-const BookingRow = memo(function BookingRow({ b, today }: { b: Booking; today: string }) {
-  const live = isOpen(b, today);
+const BookingRow = memo(function BookingRow({ b }: { b: Booking; today: string }) {
+  const live = isOpen(b);
   const times = ticketTimes(b);
   return (
     <ListCard
@@ -162,15 +171,20 @@ const BookingRow = memo(function BookingRow({ b, today }: { b: Booking; today: s
       action={
         live
           ? { icon: QrCode, label: 'View ticket' }
-          : { icon: RotateCcw, label: 'Book again', a11y: `Book ${b.venue.name} again`, onPress: () => router.push({ pathname: '/venue/[id]', params: { id: b.venue.id } }) }
+          : {
+              icon: RotateCcw,
+              label: 'Book again',
+              a11y: `Book ${b.venue.name} again`,
+              onPress: () => router.push({ pathname: '/venue/[id]', params: { id: b.venue.id } }),
+            }
       }
     />
   );
 });
 
 /** A squad you joined (someone else's booking). Opens the match. */
-function SquadRow({ m, today }: { m: Match; today: string }) {
-  const live = m.status !== 'cancelled' && m.day >= today;
+function SquadRow({ m }: { m: Match; today: string }) {
+  const live = squadOpen(m);
   const spots = m.mySpots ?? 1;
   const kind = m.status === 'cancelled' ? 'Cancelled' : live ? (m.type === 'opponent' ? 'Team vs Team' : 'Squad') : 'Played';
   return (
@@ -223,15 +237,21 @@ function Bookings() {
   // Squads you paid into, split like bookings: still ahead (All/Open) or done (All/Closed).
   const squads = useMemo(() => {
     const all = joined.data ?? [];
-    const ahead = all.filter((m) => m.status !== 'cancelled' && m.day >= today).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
-    const done = all.filter((m) => !(m.status !== 'cancelled' && m.day >= today));
+    const ahead = all.filter(squadOpen).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
+    const done = all.filter((m) => !squadOpen(m));
     return filter === 'open' ? ahead : filter === 'closed' ? done : [...ahead, ...done];
-  }, [joined.data, filter, today]);
+  }, [joined.data, filter]);
   const qc = useQueryClient();
   // Warm the other two filters so switching is instant.
   useEffect(() => {
     (['all', 'open', 'closed'] as const).forEach((f) => {
-      if (f !== filter) void qc.prefetchInfiniteQuery({ queryKey: qk.bookingPages(f), initialPageParam: 0, queryFn: ({ signal }) => api.getBookingPage(f, 0, signal), staleTime: 30_000 });
+      if (f !== filter)
+        void qc.prefetchInfiniteQuery({
+          queryKey: qk.bookingPages(f),
+          initialPageParam: 0,
+          queryFn: ({ signal }) => api.getBookingPage(f, 0, signal),
+          staleTime: 30_000,
+        });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -258,13 +278,13 @@ function Bookings() {
                 <View style={styles.metaItem}>
                   <CalendarDays size={16} color={colors.textOnDarkMuted} />
                   <Text variant="label" color={colors.textOnDark}>
-                    {formatDay(next.day, { year: false })}
+                    {formatDay(onCalendar(next).day, { year: false })}
                   </Text>
                 </View>
                 <View style={styles.metaItem}>
                   <Clock3 size={16} color={colors.textOnDarkMuted} />
                   <Text variant="label" color={colors.textOnDark}>
-                    {formatRange(next.start, next.end)}
+                    {formatRange(onCalendar(next).start, onCalendar(next).end)}
                   </Text>
                 </View>
               </View>
@@ -339,7 +359,10 @@ function Bookings() {
               <Skeleton height={96} r={radius.lg} />
             </View>
           ) : failed ? (
-            <ErrorState message={(tab === 'bookings' ? error?.message : joined.error?.message) ?? 'Something went wrong.'} onRetry={tab === 'bookings' ? refetch : joined.refetch} />
+            <ErrorState
+              message={(tab === 'bookings' ? error?.message : joined.error?.message) ?? 'Something went wrong.'}
+              onRetry={tab === 'bookings' ? refetch : joined.refetch}
+            />
           ) : showNext ? null : tab === 'bookings' ? (
             <EmptyState
               icon={CalendarDays}

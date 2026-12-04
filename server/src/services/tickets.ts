@@ -45,6 +45,7 @@ type Row = {
   start_min: number;
   end_min: number;
   total: string;
+  paid_online: string | null;
   order_id: string | null;
   user_id: string | null;
   pitch_id: string;
@@ -68,7 +69,7 @@ type Row = {
   pitch: string | null;
 };
 const SELECT = `
-  select b.id, b.code, b.status, b.source, b.day::text, b.start_min, b.end_min, b.total, b.order_id, b.user_id, b.pitch_id,
+  select b.id, b.code, b.status, b.source, b.day::text, b.start_min, b.end_min, b.total, b.paid_online, b.order_id, b.user_id, b.pitch_id,
          b.ticket_token, b.guest_name, b.guest_phone, b.guest_email, u.name user_name, u.phone user_phone, u.email user_email,
          v.id venue_id, v.name venue, v.area, v.city, v.address, v.lat, v.lng, v.map_url, v.formats, v.owner_id,
          (select name from pitches pi where pi.id = b.pitch_id) pitch
@@ -107,6 +108,10 @@ async function view(r: Row) {
   const end = times[0]!.end;
   const last = times.at(-1)!;
   const amount = Math.round(run.reduce((n, x) => n + Number(x.total), 0) / 100);
+  // App bookings paid in part: what went through bKash, and the rest due at the turf (taka).
+  const walkinTicket = lead.source === 'walkin';
+  const paid = walkinTicket ? amount : Math.round(run.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0) / 100);
+  const due = Math.max(0, amount - paid);
   const endAt = instant(last.day, last.end).getTime();
   const status = run.length > 1 ? ticketStatus(run.map((x) => ({ status: x.status, day: x.day, end: x.end_min }))) : lead.status === 'confirmed' && endAt < Date.now() ? 'completed' : lead.status;
   const walkin = lead.source === 'walkin';
@@ -129,7 +134,7 @@ async function view(r: Row) {
           ...(times.length > 1 ? { slots: times.map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
           name,
           phone: maskPhone(phone),
-          paid: amount,
+          paid,
           via: walkin ? 'At the turf' : 'bKash',
           exp: Math.floor(endAt / 1000) + 6 * 3600,
         })
@@ -146,6 +151,9 @@ async function view(r: Row) {
     /** Every time on the ticket, in order (one entry per block of back-to-back slots). */
     times,
     amount,
+    /** Paid through the app (app bookings; a walk-in's is its amount), and what's left to pay at the turf. */
+    paid,
+    due,
     name,
     phone: phone ? `+880${phone}` : null,
     email,

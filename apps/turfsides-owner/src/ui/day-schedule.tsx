@@ -83,7 +83,11 @@ export function DaySchedule({
 
   const openCount = sheet?.sessions.filter((s) => s.status === 'available' && !s.past).length ?? 0;
   // A hold running out writes nothing (no realtime event): reload the day when the earliest one ends.
-  const nextHoldEnd = sheet?.sessions.reduce<number | null>((m, x) => (x.status === 'held' && x.heldUntil && (m === null || x.heldUntil < m) ? x.heldUntil : m), null) ?? null;
+  const nextHoldEnd =
+    sheet?.sessions.reduce<number | null>(
+      (m, x) => (x.status === 'held' && x.heldUntil && (m === null || x.heldUntil < m) ? x.heldUntil : m),
+      null,
+    ) ?? null;
   useEffect(() => {
     if (!nextHoldEnd) return;
     const t = setTimeout(() => void q.refetch(), Math.max(0, nextHoldEnd - Date.now() + 800));
@@ -100,34 +104,63 @@ export function DaySchedule({
         // The day strip: 3rd child, or 2nd when the button row is left out (the owner's Home).
         stickyHeaderIndices={[buttons ? 2 : 1]}
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-        refreshControl={
-          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />
-        }
-      >
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />}>
         <View>
           <AppHeader
             inset={false}
             lead={lead}
             allTurfs={false}
             eyebrow={longDay(day)}
-            title={day === today ? 'Today' : day === addDays(today, 1) ? 'Tomorrow' : day === addDays(today, -1) ? 'Yesterday' : longDay(day).split(',')[0]!}
+            title={
+              day === today
+                ? 'Today'
+                : day === addDays(today, 1)
+                  ? 'Tomorrow'
+                  : day === addDays(today, -1)
+                    ? 'Yesterday'
+                    : longDay(day).split(',')[0]!
+            }
             right={<LiveChip />}
           />
-          <View style={{ paddingHorizontal: 16 }}>
-            <MoneySplit sheet={sheet} label={day === today ? 'today' : 'this day'} />
-          </View>
+          {/* The day's takings are the owner's: staff see the schedule only. */}
+          {staff ? null : (
+            <View style={{ paddingHorizontal: 16 }}>
+              <MoneySplit sheet={sheet} label={day === today ? 'today' : 'this day'} />
+            </View>
+          )}
         </View>
 
         {/* Staff can add walk-ins but not close time (owner only). */}
         {!buttons ? null : quickActions || staff ? (
-        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
-          <Button small label="Walk-in" icon={(fg) => <Plus size={15} color={fg} />} style={{ flex: 1, minHeight: 36 }} disabled={!openCount} onPress={() => router.push({ pathname: '/walkin', params: { day } })} />
-        </View>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
+            <Button
+              small
+              label="Walk-in"
+              icon={(fg) => <Plus size={15} color={fg} />}
+              style={{ flex: 1, minHeight: 36 }}
+              disabled={!openCount}
+              onPress={() => router.push({ pathname: '/walkin', params: { day } })}
+            />
+          </View>
         ) : (
-        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
-          <Button small label="Walk-in" icon={(fg) => <Plus size={15} color={fg} />} style={{ flex: 1, minHeight: 36 }} disabled={!openCount} onPress={() => router.push({ pathname: '/walkin', params: { day } })} />
-          <Button small kind="outline" label="Close time" icon={<Lock size={14} color={c.text} />} style={{ flex: 1, minHeight: 36 }} onPress={() => router.push({ pathname: '/close-time', params: { day } })} />
-        </View>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
+            <Button
+              small
+              label="Walk-in"
+              icon={(fg) => <Plus size={15} color={fg} />}
+              style={{ flex: 1, minHeight: 36 }}
+              disabled={!openCount}
+              onPress={() => router.push({ pathname: '/walkin', params: { day } })}
+            />
+            <Button
+              small
+              kind="outline"
+              label="Close time"
+              icon={<Lock size={14} color={c.text} />}
+              style={{ flex: 1, minHeight: 36 }}
+              onPress={() => router.push({ pathname: '/close-time', params: { day } })}
+            />
+          </View>
         )}
 
         {/* Sticky: stays at the top while the sessions scroll under it. */}
@@ -167,7 +200,13 @@ export function HeroStat({ label, value, lime }: { label: string; value: string;
       <T size={11} color={lime ? '#3d4a00' : c.heroDim}>
         {label}
       </T>
-      <T size={lime ? 16 : 20} weight={lime ? 'bold' : 'semibold'} color={lime ? c.onLime : '#ffffff'} numberOfLines={1} adjustsFontSizeToFit style={{ marginTop: 4 }}>
+      <T
+        size={lime ? 16 : 20}
+        weight={lime ? 'bold' : 'semibold'}
+        color={lime ? c.onLime : '#ffffff'}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ marginTop: 4 }}>
         {value}
       </T>
     </View>

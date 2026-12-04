@@ -484,28 +484,30 @@ export async function listBookings(userId: string) {
  * The first page of all/open also carries `next`: the very next game, shown on top.
  */
 export async function pageBookings(userId: string, filter: 'all' | 'open' | 'closed', cursor: number, limit: number) {
-  const today = dhakaToday();
   const holder = await holderOf(userId);
-  const OPEN = "status in ('confirmed','checked_in') and day >= $2::date";
-  const OPEN_OUT = "status in ('confirmed','checked_in') and day::date >= $2::date"; // day is text in the outer select
+  // Open = a ticket with a time still to play (or being played): its last slot hasn't ended. A game
+  // that ended earlier today is closed, and a ticket part-way through stays open.
+  const OPEN = "status in ('confirmed','checked_in') and ends > now()";
   const where = filter === 'open' ? OPEN : filter === 'closed' ? `not (${OPEN})` : 'true';
   // One item per ticket: back-to-back slots bought together are one ticket (its first slot leads).
+  const tickets = `select * from (
+      select ${BOOKING_COLS},
+        row_number() over (partition by coalesce(order_id, id), (status = 'cancelled') order by day, start_min) rn,
+        max(upper(during)) over (partition by coalesce(order_id, id), (status = 'cancelled')) ends
+        from bookings where user_id = $1 and ${VISIBLE}
+    ) b where rn = 1`;
   const rows = await q<BookingRow>(
-    `${TICKET_ROWS(`user_id = $1 and ${VISIBLE} and ${where}`)}
-      order by (${OPEN_OUT}) desc,
-               case when ${OPEN_OUT} then day end asc, case when ${OPEN_OUT} then start_min end asc,
+    `select * from (${tickets}) t where ${where}
+      order by (${OPEN}) desc,
+               case when ${OPEN} then day end asc, case when ${OPEN} then start_min end asc,
                day desc, start_min desc, id
-      offset $3 limit $4`,
-    [userId, today, cursor, limit + 1],
+      offset $2 limit $3`,
+    [userId, cursor, limit + 1],
   );
   const page = rows.slice(0, limit);
   const next =
     cursor === 0 && filter !== 'closed'
-      ? await one<BookingRow>(
-          `select ${BOOKING_COLS}
-             from bookings where user_id = $1 and ${OPEN} order by day, start_min, id limit 1`,
-          [userId, today],
-        )
+      ? await one<BookingRow>(`select * from (${tickets}) t where ${OPEN} order by day, start_min, id limit 1`, [userId])
       : null;
   const runs = await runsFor(userId, next ? [...page, next] : page);
   return {
@@ -551,7 +553,7 @@ export async function cancelBooking(userId: string, id: string) {
     const first = run[0] ?? { day: b.day, start: b.start_min };
     if (instant(first.day, first.start).getTime() - Date.now() < CANCEL_BEFORE_MS) throw new ApiError('forbidden', 'Bookings can be cancelled up to 6 hours before kick-off.');
     await c.query("update bookings set status = 'cancelled', cancelled_at = now() where id = any($1::uuid[]) and status = 'confirmed'", [ids]);
-    await c.query("update payments set status = 'refund_required', updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed'", [ids]);
+    await c.query("update payments set status = 'refund_required', refund_amount = amount, updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed'", [ids]);
     for (const x of ids) await c.query("insert into audit_log(actor_id, action, entity, entity_id) values ($1, 'booking.cancel', 'booking', $2)", [userId, x]);
     return b;
   });

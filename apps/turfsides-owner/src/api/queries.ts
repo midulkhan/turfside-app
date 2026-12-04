@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import * as api from './client';
 import type {
@@ -92,17 +92,38 @@ export const useTicket = (id: string | undefined, enabled: boolean) =>
 const useOwnerOnly = () => useRole().data?.role === 'owner';
 export const useStats = (venueId: string | undefined, from: string, to: string) => {
   const owner = useOwnerOnly();
-  return useQuery({ queryKey: qk.stats(venueId, from, to), queryFn: ({ signal }) => api.stats({ venueId, from, to }, signal), staleTime: 30_000, enabled: owner });
+  return useQuery({
+    queryKey: qk.stats(venueId, from, to),
+    queryFn: ({ signal }) => api.stats({ venueId, from, to }, signal),
+    staleTime: 30_000,
+    enabled: owner,
+  });
 };
 
 export const useEarnings = (range: EarningsRange, venueId?: string) =>
   useQuery({ queryKey: qk.earnings(range, venueId), queryFn: ({ signal }) => api.earnings(range, venueId, signal), staleTime: 30_000 });
 
+/** Earning lines, 30 a page: `data.items` is every page loaded so far; `fetchNextPage` loads more. */
 export const useEntries = (status: 'pending' | 'paid' | undefined, payoutId?: string, enabled = true) =>
-  useQuery({ queryKey: qk.entries(status, payoutId), queryFn: ({ signal }) => api.earningEntries({ status, payoutId }, signal), enabled });
+  useInfiniteQuery({
+    queryKey: qk.entries(status, payoutId),
+    queryFn: ({ signal, pageParam }) => api.earningEntries({ status, payoutId, cursor: pageParam || undefined }, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (d) => ({ items: d.pages.flatMap((p) => p.items) }),
+    enabled,
+  });
 
+/** Payouts, 30 a page, like useEntries. */
 export const usePayouts = (enabled = true) =>
-  useQuery({ queryKey: qk.payouts, queryFn: ({ signal }) => api.payouts(undefined, signal), enabled });
+  useInfiniteQuery({
+    queryKey: qk.payouts,
+    queryFn: ({ signal, pageParam }) => api.payouts(pageParam || undefined, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (d) => ({ items: d.pages.flatMap((p) => p.items) }),
+    enabled,
+  });
 
 export const useBlocks = (venueId: string | undefined, from: string, to: string) =>
   useQuery({
@@ -124,7 +145,12 @@ export const useReviews = (venueId?: string) =>
   useQuery({ queryKey: qk.reviews(venueId), queryFn: ({ signal }) => api.reviews(venueId, undefined, signal), staleTime: 60_000 });
 export const useTournaments = (venueId?: string) => {
   const owner = useOwnerOnly();
-  return useQuery({ queryKey: qk.tournaments(venueId), queryFn: ({ signal }) => api.tournaments(venueId, signal), staleTime: 30_000, enabled: owner });
+  return useQuery({
+    queryKey: qk.tournaments(venueId),
+    queryFn: ({ signal }) => api.tournaments(venueId, signal),
+    staleTime: 30_000,
+    enabled: owner,
+  });
 };
 export const useVenueDetail = (id: string | undefined) =>
   useQuery({ queryKey: qk.venue(id ?? ''), queryFn: ({ signal }) => api.venue(id!, signal), enabled: !!id, staleTime: 60_000 });
@@ -205,7 +231,8 @@ export const useAddBlock = () =>
 export const useRemoveBlock = () => useLiveMutation((id: string) => api.removeBlock(id));
 export const useBookingPause = () =>
   useLiveMutation((a: { id: string; paused: boolean; notice?: string }) => api.setBookingPause(a.id, a.paused, a.notice), [qk.venues]);
-export const useAdvance = () => useLiveMutation((a: { id: string; enabled: boolean; perSlot: number }) => api.setAdvance(a.id, a.enabled, a.perSlot), [qk.venues]);
+export const useAdvance = () =>
+  useLiveMutation((a: { id: string; enabled: boolean; perSlot: number }) => api.setAdvance(a.id, a.enabled, a.perSlot), [qk.venues]);
 export const useResendTicket = () => useMutation({ mutationFn: (id: string) => api.resendTicket(id) });
 export const useMarkSeen = () => {
   const qc = useQueryClient();

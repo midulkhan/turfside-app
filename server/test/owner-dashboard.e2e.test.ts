@@ -35,6 +35,40 @@ async function newUser(role: 'player' | 'owner') {
   return (await call('POST', `${A}/signup/verify`, role === 'owner' ? { phone, code: s.json.devCode } : { ticket: s.json.ticket, code: s.json.devCode })).json as { accessToken: string; user: Json };
 }
 const dayIn = (n: number) => new Date(Date.now() + 6 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+/**
+ * Moves these slots (keeping their gaps) so the first starts in 30 minutes: check-in opens an hour
+ * before a game, so a pass for a later day can't be used yet.
+ */
+async function startSoon(ids: string[], inMin = 30) {
+  const pg = await import('pg');
+  const db = new pg.default.Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  try {
+    const rows = (
+      await db.query<{ id: string; s: string; e: string }>(
+        'select id, extract(epoch from lower(during)) * 1000 s, extract(epoch from upper(during)) * 1000 e from bookings where id = any($1::uuid[]) order by lower(during)',
+        [ids],
+      )
+    ).rows;
+    const shift = Date.now() + inMin * 60_000 - Number(rows[0]!.s);
+    for (const r of rows) {
+      const s = new Date(Number(r.s) + shift);
+      const e = new Date(Number(r.e) + shift);
+      const local = new Date(s.getTime() + 6 * 3600_000);
+      const start = local.getUTCHours() * 60 + local.getUTCMinutes();
+      await db.query('update bookings set day = $2, start_min = $3, end_min = $4, during = tstzrange($5, $6) where id = $1', [
+        r.id,
+        local.toISOString().slice(0, 10),
+        start,
+        start + Math.round((e.getTime() - s.getTime()) / 60_000),
+        s,
+        e,
+      ]);
+    }
+  } finally {
+    await db.end();
+  }
+}
 const dow = (day: string) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
 
 const base = {
@@ -215,10 +249,23 @@ d('owner dashboard', () => {
     const page = await (await fetch(t.url.replace(/^https:\/\/turfsides\.com/, API))).text();
     expect(page).toContain('Times');
     // Gate: shows the first time and both; check-in admits the first time only.
+    // Six days early: the pass is good but can't be used yet.
+    const early = (await call('POST', '/v1/passes/verify', { token: t.pass }, o.accessToken)).json;
+    expect(early).toMatchObject({ ok: false, booking: { status: 'confirmed', start: 420 }, early: { message: expect.stringMatching(/Check-in opens an hour before/) } });
+    const tooSoon = await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken);
+    expect(tooSoon.status).toBe(409);
+    expect(tooSoon.json.error.message).toMatch(/This ticket is for .+ 7:00 AM\. Check-in opens an hour before\./);
+    expect((await call('POST', `/v1/owner/bookings/${w.id}/check-in`, undefined, o.accessToken)).status).toBe(409);
+    // Half an hour before: open.
+    await startSoon(w.slotIds);
     const seen = (await call('POST', '/v1/passes/verify', { token: t.pass }, o.accessToken)).json;
-    expect(seen).toMatchObject({ ok: true, booking: { start: 420, end: 510 } });
+    expect(seen).toMatchObject({ ok: true, booking: { start: expect.any(Number) } });
+    expect(seen.early).toBeUndefined();
     expect(seen.booking.times).toHaveLength(2);
-    expect((await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken)).json).toMatchObject({ ok: true, booking: { start: 420 } });
+    const firstStart = seen.booking.start;
+    expect((await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken)).json).toMatchObject({ ok: true, booking: { start: firstStart } });
+    // The gate check-in is timed and recorded like the app's.
+    expect((await call('GET', `/v1/owner/bookings/${w.id}`, undefined, o.accessToken)).json.checkedInAt).toBeTruthy();
     const again = await call('POST', '/v1/passes/check-in', { token: t.pass }, o.accessToken);
     expect(again.status).toBe(409);
     expect(again.json.error.message).toMatch(/already used/);
@@ -391,6 +438,10 @@ d('owner dashboard', () => {
 
     // Check in a walk-in; cancel the app booking (refund flagged, player told).
     const w = walk.json.bookings[0];
+    const early = await call('POST', `/v1/owner/bookings/${w.id}/check-in`, undefined, o.accessToken);
+    expect(early.status).toBe(409);
+    expect(early.json.error.message).toMatch(/Check-in opens an hour before/);
+    await startSoon(w.slotIds);
     expect((await call('POST', `/v1/owner/bookings/${w.id}/check-in`, undefined, o.accessToken)).json.status).toBe('checked_in');
     const cancelled = await call('POST', `/v1/owner/bookings/${bookingId}/cancel`, { reason: 'Pitch flooded' }, o.accessToken);
     expect(cancelled.json.status).toBe('cancelled');
@@ -398,6 +449,7 @@ d('owner dashboard', () => {
     expect(mine.status).toBe('cancelled');
     const notes = (await call('GET', '/v1/me/notifications', undefined, p.accessToken)).json;
     expect(JSON.stringify(notes)).toMatch(/Pitch flooded/);
+    expect(JSON.stringify(notes)).toMatch(/A full refund is on its way/);
     expect(((await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[])[4].status).toBe('available');
 
     // Another owner sees none of it.
@@ -409,6 +461,38 @@ d('owner dashboard', () => {
       (await call('POST', '/v1/owner/bookings', { venueId: v.id, day, starts: [600], guestName: 'Intruder', guestPhone: '01711000002', guestEmail: 'x@walkin.test' }, x.accessToken)).status,
     ).toBe(404);
     expect((await call('GET', '/v1/owner/bookings', undefined, p.accessToken)).status).toBe(401);
+  });
+
+  it('a turf cancelling a ticket part-way through refunds only the cancelled time', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const p = await newUser('player');
+    const day = dayIn(4);
+    const slots = (await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[];
+    // Two back-to-back slots, one ticket, paid in full.
+    const { bookingId } = await payFor(p.accessToken, [slots[0].id, slots[1].id]);
+    const b = (await call('GET', `/v1/owner/bookings/${bookingId}`, undefined, o.accessToken)).json;
+    expect(b.slotIds).toHaveLength(2);
+    // The first slot is over, the second is being played.
+    await startSoon(b.slotIds, -100);
+    const cancelled = await call('POST', `/v1/owner/bookings/${bookingId}/cancel`, { reason: 'Floodlights failed' }, o.accessToken);
+    expect(cancelled.status, JSON.stringify(cancelled.json)).toBe(200);
+    const pg = await import('pg');
+    const db = new pg.default.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      const rows = (await db.query<{ id: string; status: string; paid: string }>('select id, status, coalesce(paid_online, total) paid from bookings where id = any($1::uuid[]) order by lower(during)', [b.slotIds])).rows;
+      expect(rows.map((r) => r.status)).toEqual(['confirmed', 'cancelled']);
+      const pay = (await db.query<{ status: string; amount: string; refund_amount: string }>('select status, amount, refund_amount from payments where booking_id = any($1::uuid[])', [b.slotIds])).rows[0]!;
+      expect(pay.status).toBe('refund_required');
+      expect(Number(pay.refund_amount)).toBe(Number(rows[1]!.paid));
+      expect(Number(pay.refund_amount)).toBeLessThan(Number(pay.amount));
+    } finally {
+      await db.end();
+    }
+    const notes = JSON.stringify((await call('GET', '/v1/me/notifications', undefined, p.accessToken)).json);
+    expect(notes).toMatch(/A refund of ৳[\d,]+ for the cancelled time is on its way/);
+    expect(notes).not.toMatch(/full refund/);
   });
 
   it('tournaments close the turf while published and list for players', async () => {

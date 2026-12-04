@@ -81,3 +81,23 @@ export function ticketStatus(slots: { status: string; day: string; end: number }
   if (live.some((s) => s.status === 'checked_in')) return 'checked_in';
   return 'completed';
 }
+
+/** The gate opens a time block this long before it starts (players arrive early to warm up). */
+export const CHECK_IN_EARLY_MS = 60 * 60_000;
+
+/**
+ * Too early to check this block in: null when it's fine, else what to tell the gate, e.g.
+ * "This ticket is for Sat 12 Dec, 8:00 PM. Check-in opens an hour before." Without it a pass for next
+ * week could be checked in today, and on the day the gate would say it was already used.
+ */
+export function tooEarly(block: Timed[], now = Date.now()) {
+  const first = block[0];
+  if (!first) return null;
+  const at = instant(first.day, first.start);
+  if (at.getTime() - now <= CHECK_IN_EARLY_MS) return null;
+  const local = new Date(at.getTime() + 6 * 3600_000); // Dhaka is UTC+6, no daylight saving
+  const day = local.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const h = local.getUTCHours();
+  const time = `${h % 12 || 12}:${String(local.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  return { opensAt: new Date(at.getTime() - CHECK_IN_EARLY_MS).toISOString(), message: `This ticket is for ${day}, ${time}. Check-in opens an hour before.` };
+}
