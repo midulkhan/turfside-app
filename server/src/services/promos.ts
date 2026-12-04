@@ -181,8 +181,8 @@ type CartAddon = { id: string; name: string; price: number; qty: number };
 /** Listed price of each slot in the cart, its add-ons, and the sum before any code. */
 async function cartParts(c: PoolClient, orderId: string) {
   const slots = (
-    await c.query<{ id: string; day: string; start_min: number; end_min: number; base: string }>(
-      `select id, day::text, start_min, end_min, coalesce(list_price, total - addon_amount + promo_discount) base
+    await c.query<{ id: string; day: string; start_min: number; end_min: number; base: string; offer_percent: number | null }>(
+      `select id, day::text, start_min, end_min, coalesce(list_price, total - addon_amount + promo_discount) base, offer_percent
          from bookings where order_id = $1 and status in ('held', 'pending') order by day, start_min`,
       [orderId],
     )
@@ -218,7 +218,9 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
     await c.query('update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1', [
       x.id, base[i], addonShare[i], off[i],
     ]);
-  const { lines, total } = priceOf(slots.map((x, i) => ({ day: x.day, start: x.start_min, end: x.end_min, price: base[i]! })));
+  const { lines, total } = priceOf(
+    slots.map((x, i) => ({ day: x.day, start: x.start_min, end: x.end_min, price: base[i]!, offer: x.offer_percent ? { percent: x.offer_percent } : null })),
+  );
   const fee = lines.filter((l) => l.label === 'Service fee');
   const all = [
     ...lines.filter((l) => l.label !== 'Service fee'),

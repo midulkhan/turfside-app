@@ -127,6 +127,8 @@ export type Booking = {
   /** App bookings: extras bought with it, and the promo code used (taka). */
   addons?: { name: string; qty: number; price: number }[];
   promo?: { code: string; discount: number } | null;
+  /** An automatic discount (offer) on it: the percent and the taka it took off. */
+  offer?: { percent: number; discount: number } | null;
   /** Walk-ins: the ticket's price, what's been paid at the counter, and what's still due (taka). */
   balance?: { total: number; paid: number; due: number } | null;
   earning?: {
@@ -481,3 +483,22 @@ export type MoneySummary = {
   byCategory: { category: ExpenseCategory; amount: number }[];
   days: { day: string; income: number; expenses: number; net: number }[];
 };
+
+/** An automatic discount (no code): percent off on chosen turfs, weekdays (0 = Sun), times and dates. */
+export type Offer = {
+  id: string;
+  name: string;
+  percent: number;
+  venueIds: string[] | null;
+  weekdays: number[] | null;
+  from: number | null;
+  to: number | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  active: boolean;
+  state: 'live' | 'scheduled' | 'ended' | 'off';
+  bookings: number;
+  discountGiven: number;
+  createdAt: string;
+};
+export type OfferInput = Pick<Offer, 'name' | 'percent' | 'venueIds' | 'weekdays' | 'from' | 'to' | 'startsOn' | 'endsOn'>;

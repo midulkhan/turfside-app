@@ -8,6 +8,7 @@ import type {
   CustomerTag,
   EarningsRange,
   PayoutAccountInput,
+  OfferInput,
   PromoInput,
   TeamInput,
   TournamentInput,
@@ -44,6 +45,7 @@ export const qk = {
   staff: ['me', 'staff'] as const,
   payoutAccount: ['me', 'payout-account'] as const,
   promos: ['live', 'promos'] as const,
+  offers: ['live', 'offers'] as const,
   summary: (venueId: string | undefined, from: string, to: string) => ['live', 'summary', venueId ?? 'all', from, to] as const,
   expenses: (venueId: string | undefined, from: string, to: string) => ['live', 'expenses', venueId ?? 'all', from, to] as const,
   walkinSettings: ['me', 'walkin-settings'] as const,
@@ -139,6 +141,11 @@ function useLiveMutation<A, R>(fn: (a: A) => Promise<R>, extra: readonly (readon
   });
 }
 
+export const useOffers = () => useQuery({ queryKey: qk.offers, queryFn: ({ signal }) => api.offers(signal), staleTime: 30_000 });
+export const useCreateOffer = () => useLiveMutation((b: OfferInput) => api.createOffer(b));
+export const useUpdateOffer = () =>
+  useLiveMutation((a: { id: string; active?: boolean; endsOn?: string | null }) => api.updateOffer(a.id, a));
+export const useDeleteOffer = () => useLiveMutation((id: string) => api.deleteOffer(id));
 export const useSummary = (venueId: string | undefined, from: string, to: string, enabled = true) =>
   useQuery({
     queryKey: qk.summary(venueId, from, to),

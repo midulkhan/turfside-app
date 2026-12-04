@@ -38,6 +38,8 @@ import type {
   Promo,
   Addon,
   Expense,
+  Offer,
+  OfferInput,
   ExpenseCategory,
   MoneySummary,
   PromoInput,
@@ -199,6 +201,11 @@ export const payoutAccount = (signal?: S) => request<{ account: PayoutAccount | 
 export const setPayoutAccount = (body: PayoutAccountInput) =>
   request<{ account: PayoutAccount }>('PUT', '/v1/owner/payout-account', { body });
 export const removePayoutAccount = () => request<{ account: null }>('DELETE', '/v1/owner/payout-account');
+export const offers = (signal?: S) => request<{ items: Offer[] }>('GET', '/v1/owner/offers', { signal });
+export const createOffer = (body: OfferInput) => request<Offer>('POST', '/v1/owner/offers', { body });
+export const updateOffer = (id: string, body: { active?: boolean; endsOn?: string | null }) =>
+  request<Offer>('PATCH', `/v1/owner/offers/${enc(id)}`, { body });
+export const deleteOffer = (id: string) => request<{ ok: boolean; switchedOff: boolean }>('DELETE', `/v1/owner/offers/${enc(id)}`);
 type Range = { venueId?: string; from: string; to?: string };
 export const summary = (q: Range, signal?: S) => request<MoneySummary>('GET', '/v1/owner/summary', { query: q, signal });
 export const expenses = (q: Range, signal?: S) =>

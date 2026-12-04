@@ -125,6 +125,8 @@ export const SlotTicket = memo(function SlotTicket({
   // Size by length so long ranges ("11:00 PM – 12:00 AM") fit identically on iOS, Android and web.
   const timeSize = range.length <= 15 ? 13.5 : range.length <= 17 ? 12.5 : 11.5;
   const minutes = slot.end - slot.start;
+  // An open (or picked) time on offer says so instead of its length.
+  const deal = !loading && (kind === 'available' || kind === 'selected') && slot.offer ? slot.offer : null;
   const status = (
     {
       selected: 'Selected',
@@ -152,7 +154,7 @@ export const SlotTicket = memo(function SlotTicket({
             : `${range}, booked, squad recruiting: ${spotsLabel(squad.spotsLeft)}. Tap to view.`
           : slot.status === 'booked' || slot.status === 'held'
             ? `${range}, ${status}. Tap to hear if it frees up.`
-            : `${range}, ${status}`
+            : `${range}, ${status}${deal ? `, ${deal.percent}% off` : ''}`
       }
       accessibilityState={{ disabled, selected: !!selected }}>
       <TicketSurface
@@ -189,9 +191,15 @@ export const SlotTicket = memo(function SlotTicket({
               <Check size={11} color={colors.lime} strokeWidth={3.5} />
             </View>
           ) : null}
-          <Text variant="label" color={tone.sub} numberOfLines={1}>
-            {status}
-          </Text>
+          {deal && kind === 'available' ? (
+            <Text variant="labelStrong" color={colors.limeText} numberOfLines={1}>
+              {deal.percent}% off
+            </Text>
+          ) : (
+            <Text variant="label" color={tone.sub} numberOfLines={1}>
+              {deal ? `${deal.percent}% off` : status}
+            </Text>
+          )}
         </Animated.View>
         )}
       </TicketSurface>

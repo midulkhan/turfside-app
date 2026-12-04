@@ -189,6 +189,7 @@ export default function BookingDetail() {
           {b.checkedInAt ? <Line label="Checked in" value={dhakaDateTime(b.checkedInAt)} /> : null}
           {b.cancelledAt ? <Line label="Cancelled" value={dhakaDateTime(b.cancelledAt)} /> : null}
           {b.addons?.length ? <Line label="Extras" value={b.addons.map((a) => (a.qty > 1 ? `${a.name} × ${a.qty}` : a.name)).join(', ')} sub={taka(b.addons.reduce((n, a) => n + a.price, 0))} /> : null}
+          {b.offer ? <Line label="Offer" value={`${b.offer.percent}% off`} sub={`${taka(b.offer.discount)} off your price`} /> : null}
           {b.promo ? <Line label="Promo code" value={b.promo.code} sub={`${taka(b.promo.discount)} off your price`} /> : null}
           {b.note ? <Line label="Note" value={b.note} /> : null}
           {b.series ? <Line label="Weekly booking" value={`Week ${b.series.week} of ${b.series.weeks}`} sub="Same time every week; each week has its own ticket" /> : null}

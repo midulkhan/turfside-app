@@ -16,6 +16,7 @@ import * as payoutAccount from '../services/owner-payout-account';
 import * as promos from '../services/promos';
 import * as addons from '../services/addons';
 import * as expenses from '../services/owner-expenses';
+import * as offers from '../services/offers';
 import * as reminders from '../services/walkin-reminders';
 
 /**
@@ -161,6 +162,12 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse 
     );
     return dash.listReviews(me(req), p.venueId, p.cursor);
   });
+
+  // Offers: automatic discounts, no code needed (owners only).
+  app.get('/v1/owner/offers', owner, async (req) => offers.listOffers(me(req)));
+  app.post('/v1/owner/offers', write, async (req) => offers.createOffer(me(req), parse(offers.offerInput, req.body)));
+  app.patch('/v1/owner/offers/:id', write, async (req) => offers.updateOffer(me(req), id(req), parse(offers.offerPatch, req.body ?? {})));
+  app.delete('/v1/owner/offers/:id', write, async (req) => offers.deleteOffer(me(req), id(req)));
 
   // Expenses (staff may add one) and the daily summary (owners only).
   app.get('/v1/owner/expenses', owner, async (req) => expenses.listExpenses(me(req), parse(expenses.rangeQuery, req.query)));

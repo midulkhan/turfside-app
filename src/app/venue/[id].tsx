@@ -231,7 +231,7 @@ export default function VenueScreen() {
       picked.flatMap((p) => {
         if (!slots.data || p.day !== slots.data.day || !checked) return [p]; // only drop on checked data
         const live = slots.data.slots.find((s) => s.id === p.id);
-        return live && (live.status === 'available' || live.status === 'mine') ? [{ ...p, price: live.price }] : [];
+        return live && (live.status === 'available' || live.status === 'mine') ? [{ ...p, price: live.price, offer: live.offer }] : [];
       }),
     [picked, slots.data, checked],
   );
@@ -660,7 +660,7 @@ export default function VenueScreen() {
   );
 }
 
-type BarContent = { key: string; summary: string; total: number; extra: string; cta: string };
+type BarContent = { key: string; summary: string; total: number; was: number; extra: string; cta: string };
 
 /**
  * Compact dark bar with your picks; hidden when nothing is picked.
@@ -687,13 +687,15 @@ function PriceBar({
         ? `${formatDay(one.day, { year: false })}  ·  ${formatRangeSpaced(one.start, one.end)}`
         : `${picks.length} slots  ·  ${days.length === 1 ? formatDay(days[0], { year: false }) : `${days.length} days`}`,
       total: picks.reduce((n, p) => n + p.price, 0),
+      // Before the turf's offer, shown struck through when there is one.
+      was: picks.reduce((n, p) => n + (p.offer?.was ?? p.price), 0),
       extra: formatDuration(picks.reduce((n, p) => n + (p.end - p.start), 0)),
       cta: 'Continue',
     };
   }
   const open = !!content;
   const [last, setLast] = useState<BarContent | null>(content);
-  if (content && (content.summary !== last?.summary || content.total !== last?.total || content.cta !== last?.cta)) setLast(content);
+  if (content && (content.summary !== last?.summary || content.total !== last?.total || content.was !== last?.was || content.cta !== last?.cta)) setLast(content);
   const shown = content ?? last;
   const visible = useSharedValue(open ? 1 : 0);
   useEffect(() => {
@@ -714,6 +716,11 @@ function PriceBar({
           </Text>
           <Text variant="h3" color={colors.textOnDark} style={styles.price}>
             {shown ? formatTaka(shown.total) : ''}
+            {shown && shown.was > shown.total ? (
+              <Text variant="caption" color={colors.textOnDarkMuted} style={styles.was}>
+                {`  ${formatTaka(shown.was)}`}
+              </Text>
+            ) : null}
             <Text variant="caption" color={colors.textOnDarkMuted}>
               {shown ? `   ${shown.extra}` : ''}
             </Text>
@@ -1279,5 +1286,6 @@ const styles = createStyles(() => ({
   },
   priceText: { flex: 1, gap: 3 },
   price: { fontSize: 18, lineHeight: 22 },
+  was: { textDecorationLine: 'line-through' },
   continue: { minWidth: 136, height: 52 },
 }));

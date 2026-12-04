@@ -2,7 +2,7 @@ import { cacheDel, cacheGet, cacheIncr, cacheSet, cached, MAX_TTL_S, sharedReada
 import { config } from '../config';
 import { one, q } from '../db';
 import { ApiError } from '../errors';
-import { addDays, dhakaToday, hourlyFor, instant, minutesNowInDhaka, priceFor, sessionsFor, type CustomSlot, type PriceBand, type PriceRules, type SessionSetRow, type SlotRules } from '../lib/time';
+import { addDays, dhakaToday, hourlyFor, instant, listPriceFor, minutesNowInDhaka, offerOn, priceFor, sessionsFor, type CustomSlot, type Offer, type PriceBand, type PriceRules, type SessionSetRow, type SlotRules } from '../lib/time';
 
 export type VenueRow = {
   id: string;
@@ -40,6 +40,8 @@ export type VenueRow = {
   map_url?: string | null;
   slot_sets?: SessionSetRow[] | null;
   booking_notice?: string | null;
+  /** Migration 048: the owner's running offers for this turf. Missing on older cached rows = none. */
+  offers?: Offer[] | null;
   photos: string[] | null;
   pitch_id: string;
 };
@@ -51,6 +53,11 @@ const VENUE_SELECT = `
          p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
          s.slot_mode, s.custom_slots, s.slot_sets, p.bands, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url,
          (select array_agg(url order by position) from venue_photos ph where ph.venue_id = v.id) as photos,
+         (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'percent', o.percent, 'weekdays', o.weekdays, 'from', o.start_min, 'to', o.end_min,
+                                                       'startsOn', o.starts_on, 'endsOn', o.ends_on)), '[]'::jsonb)
+            from turf_offers o
+           where o.owner_id = v.owner_id and o.active and (o.venue_ids is null or v.id = any(o.venue_ids))
+             and (o.ends_on is null or o.ends_on >= (now() at time zone 'Asia/Dhaka')::date)) as offers,
          (select id from pitches pi where pi.venue_id = v.id order by name limit 1) as pitch_id
   from venues v
   join venue_schedule s on s.venue_id = v.id
@@ -64,6 +71,7 @@ export const rules = (v: VenueRow): PriceRules & { bands: PriceBand[] } => ({
   specialDates: v.special_dates,
   bands: v.bands ?? [],
   per: v.price_per === 'slot' ? 'slot' : 'hour',
+  offers: v.offers ?? [],
 });
 /** The venue's sessions for any day (fixed lengths or the owner's custom list). */
 export const slotRules = (v: VenueRow): SlotRules => ({
@@ -233,7 +241,17 @@ export async function invalidateVenue(id?: string) {
 export type SlotStatus = 'available' | 'booked' | 'blocked' | 'held' | 'mine';
 /** `squad`: a booked slot whose organiser is recruiting: tapping it opens the squad. */
 export type SlotSquad = { id: string; spotsLeft: number; host?: boolean; opponent?: boolean };
-export type SlotOut = { id: string; start: number; end: number; price: number; status: SlotStatus; holdId?: string; squad?: SlotSquad };
+export type SlotOut = {
+  id: string;
+  start: number;
+  end: number;
+  price: number;
+  status: SlotStatus;
+  holdId?: string;
+  squad?: SlotSquad;
+  /** An automatic discount on this session: the percent and the price before it (poisha). */
+  offer?: { percent: number; was: number };
+};
 
 // ── Availability: what is booked / held / blocked, per pitch per day ─────────────────────
 /**
@@ -325,7 +343,14 @@ function buildSlots(v: VenueRow, day: string, taken: Taken[], viewerId?: string)
       const e = instant(day, end).getTime();
       // A hold that has run out since the copy was made is free again.
       const clash = taken.find((t) => t.s < e && t.e > s && !(t.kind === 'held' && t.until !== null && t.until < now));
-      const base = { id: `${v.id}:${day}:${start}`, start, end, price: priceFor(prices, day, session) };
+      const o = offerOn(prices, day, session);
+      const base = {
+        id: `${v.id}:${day}:${start}`,
+        start,
+        end,
+        price: priceFor(prices, day, session),
+        ...(o ? { offer: { percent: o.percent, was: listPriceFor(prices, day, session) } } : {}),
+      };
       // Paused by the owner: nothing new can be booked (older apps show these as unavailable too).
       // A checkout already in progress can still finish.
       if (v.booking_paused && !clash) return { ...base, status: 'blocked' as const };

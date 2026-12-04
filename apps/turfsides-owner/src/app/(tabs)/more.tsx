@@ -120,14 +120,9 @@ export default function More() {
               href="/reviews"
             />
             <Item icon={<ChartColumn size={18} color={c.text} />} label="Stats & reports" href="/stats" />
-            <Item
-              icon={<ReceiptText size={18} color={c.text} />}
-              label="Daily summary"
-              sub="Money in and out"
-              href="/money"
-            />
+            <Item icon={<ReceiptText size={18} color={c.text} />} label="Daily summary" sub="Money in and out" href="/money" />
             <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />
-            <Item icon={<TicketPercent size={18} color={c.text} />} label="Promo codes" sub="Discounts for players" href="/promos" />
+            <Item icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" href="/promos" />
             <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" />
             <Item icon={<Users size={18} color={c.text} />} label="Staff" sub="Gate and walk-ins" href="/staff" last />
           </Card>

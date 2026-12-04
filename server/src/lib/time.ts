@@ -42,7 +42,32 @@ export function generateSessions({ openMin, closeMin, lengthMin, breakMin }: Ses
  * length) or 'slot' (each rate is the price of one session, whatever its length). Missing = 'hour'.
  * The field names say "hourly" for history; they hold the rate in the turf's unit.
  */
-export type PriceRules = { standardHourly: number; weekdayHourly: Record<string, number>; specialDates: Record<string, number>; per?: 'hour' | 'slot' | string | null };
+export type PriceRules = {
+  standardHourly: number;
+  weekdayHourly: Record<string, number>;
+  specialDates: Record<string, number>;
+  per?: 'hour' | 'slot' | string | null;
+  /** Automatic discounts the owner runs (migration 048). Missing on older cached rows = none. */
+  offers?: Offer[] | null;
+};
+/** A percent off, no code needed. null fields = any (weekday, time, date). */
+export type Offer = { id: string; percent: number; weekdays: number[] | null; from: number | null; to: number | null; startsOn: string | null; endsOn: string | null };
+
+/** The best offer for a session on `day`, or null. A session counts when it starts inside the window. */
+export function offerOn(r: Pick<PriceRules, 'offers'>, day: string, s: { start: number }) {
+  let best: Offer | null = null;
+  const dow = dayOfWeek(day);
+  for (const o of r.offers ?? []) {
+    if (o.startsOn && day < o.startsOn) continue;
+    if (o.endsOn && day > o.endsOn) continue;
+    if (o.weekdays?.length && !o.weekdays.includes(dow)) continue;
+    if (o.from != null && o.to != null && !(s.start >= o.from && s.start < o.to)) continue;
+    if (!best || o.percent > best.percent) best = o;
+  }
+  return best;
+}
+/** `price` less `percent`, to the whole taka (poisha in, poisha out). */
+export const offerPrice = (price: number, percent: number) => Math.round((price * (100 - percent)) / 10_000) * 100;
 
 /** What one session of `lengthMin` costs at `rate` under these rules. */
 export const rateFor = (r: Pick<PriceRules, 'per'>, rate: number, lengthMin: number) => (r.per === 'slot' ? rate : sessionPrice(rate, lengthMin));
@@ -139,9 +164,17 @@ function withTimePrices(r: SlotRules, day: string): CustomSlot[] {
 
 /**
  * The price of one session on `day`. Precedence: special date → the slot's own price →
- * a time band covering its start → weekday rate → standard rate. Integer poisha.
+ * a time band covering its start → weekday rate → standard rate, then the best offer (if any)
+ * comes off. Integer poisha.
  */
 export function priceFor(r: PriceRules & { bands?: PriceBand[] | null }, day: string, s: CustomSlot) {
+  const list = listPriceFor(r, day, s);
+  const o = offerOn(r, day, s);
+  return o ? offerPrice(list, o.percent) : list;
+}
+
+/** The session's price before any offer (what the owner set). */
+export function listPriceFor(r: PriceRules & { bands?: PriceBand[] | null }, day: string, s: CustomSlot) {
   const len = s.end - s.start;
   const special = r.specialDates[day];
   if (special != null) return rateFor(r, special, len);

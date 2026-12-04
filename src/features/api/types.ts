@@ -75,7 +75,8 @@ export type SlotStatus = 'available' | 'booked' | 'blocked' | 'held' | 'mine';
 /** A booked slot whose organiser is recruiting players: `spotsLeft` free to request. */
 /** `opponent`: the organiser is looking for a whole opposing team (not single players). */
 export type SlotSquad = { id: string; spotsLeft: number; host?: boolean; opponent?: boolean };
-export type Slot = { id: string; start: number; end: number; price: Poisha; status: SlotStatus; holdId?: string; squad?: SlotSquad };
+/** `offer`: the turf's automatic discount on this time (price is already after it; `was` is before). */
+export type Slot = { id: string; start: number; end: number; price: Poisha; status: SlotStatus; holdId?: string; squad?: SlotSquad; offer?: { percent: number; was: Poisha } };
 /** `turfVersion`: the turf's current details version (see VenueDetail.version). */
 export type DaySlots = { venueId: string; day: DayKey; slots: Slot[]; fetchedAt: number; turfVersion?: number };
 

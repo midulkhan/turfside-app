@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useCreatePromo, useDeletePromo, usePromos, useUpdatePromo } from '@/api/queries';
+import { useCreatePromo, useDeletePromo, useOffers, usePromos, useUpdatePromo } from '@/api/queries';
 import type { Promo } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, shortDay, taka, todayDhaka } from '@/lib/format';
 import { RangeCalendar } from '@/ui/calendar';
 import { Badge, Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, Sheet, T } from '@/ui/kit';
+import { NewOffer, OffersTab } from '@/ui/offers';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
 
@@ -22,35 +23,61 @@ const STATE: Record<Promo['state'], { label: string; tone: 'success' | 'neutral'
 };
 const off = (p: Pick<Promo, 'kind' | 'value'>) => (p.kind === 'percent' ? `${p.value}% off` : `${taka(p.value)} off`);
 
-/** Promo codes: discounts players type at checkout. The discount comes off your price. */
+/**
+ * Discounts: offers (automatic, everyone gets them) and promo codes (players type them at
+ * checkout). Both come off your price.
+ */
 export default function Promos() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const list = usePromos();
+  const offers = useOffers();
+  const [tab, setTab] = useState<'offers' | 'codes'>('offers');
   const [adding, setAdding] = useState(false);
+  const [addingOffer, setAddingOffer] = useState(false);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Promo codes" subtitle="Discounts players type at checkout" />
+      <Header title="Discounts" subtitle="Offers and promo codes" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}>
-        <Button label="New promo code" icon={(fg) => <Plus size={17} color={fg} />} onPress={() => setAdding(true)} />
-        <T size={12} color={c.dim}>
-          The discount comes off your price, and the TurfSides fee is on what the player pays. Share the code on Facebook, WhatsApp or at
-          the counter.
-        </T>
-        {list.isPending ? (
-          <Loading />
-        ) : list.error ? (
-          <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
-        ) : list.data.items.length ? (
-          list.data.items.map((p) => <PromoCard key={p.id} p={p} />)
+        refreshControl={
+          <RefreshControl
+            refreshing={tab === 'offers' ? offers.isRefetching : list.isRefetching}
+            onRefresh={() => void (tab === 'offers' ? offers.refetch() : list.refetch())}
+          />
+        }>
+        <Segments
+          items={[
+            { key: 'offers', label: 'Offers · automatic' },
+            { key: 'codes', label: 'Promo codes' },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+        {tab === 'offers' ? (
+          <OffersTab onNew={() => setAddingOffer(true)} />
         ) : (
-          <Empty title="No promo codes yet" body="Make one for Eid, a slow weekday morning, or your regulars." />
+          <>
+            <Button label="New promo code" icon={(fg) => <Plus size={17} color={fg} />} onPress={() => setAdding(true)} />
+            <T size={12} color={c.dim}>
+              The discount comes off your price, and the TurfSides fee is on what the player pays. Share the code on Facebook, WhatsApp or
+              at the counter.
+            </T>
+            {list.isPending ? (
+              <Loading />
+            ) : list.error ? (
+              <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
+            ) : list.data.items.length ? (
+              list.data.items.map((p) => <PromoCard key={p.id} p={p} />)
+            ) : (
+              <Empty title="No promo codes yet" body="Make one for Eid, a slow weekday morning, or your regulars." />
+            )}
+          </>
         )}
       </ScrollView>
       <NewPromo visible={adding} onClose={() => setAdding(false)} />
+      <NewOffer visible={addingOffer} onClose={() => setAddingOffer(false)} />
     </View>
   );
 }

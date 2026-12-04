@@ -64,6 +64,8 @@ function daysBetween(from: string, to: string) {
 
 type BookingRow = {
   id: string;
+  offer_percent?: number | null;
+  offer_discount?: string | null;
   order_addons?: { name: string; price: number; qty: number }[] | null;
   order_promo?: string | null;
   promo_code?: string | null;
@@ -108,6 +110,7 @@ const BOOKING_SELECT = `
          u.name user_name, u.phone user_phone, b.guest_name, b.guest_phone, b.guest_email, b.note,
          es.gross e_gross, es.commission e_commission, es.net e_net, es.rate_bp e_rate, es.payout_id e_payout,
          (select paid_at from payouts p where p.id = es.payout_id) e_paid_at,
+         b.offer_percent, b.offer_discount,
          od.series_id, od.total order_total, od.paid_amount order_paid, od.addons order_addons, od.promo_discount order_promo,
          (select pc.code from promo_codes pc where pc.id = od.promo_id) promo_code,
          case when od.series_id is not null then
@@ -146,6 +149,8 @@ function bookingOut(b: BookingRow) {
     /** App bookings: extras bought with it, and the promo code used (taka). */
     addons: (b.order_addons ?? []).map((a) => ({ name: a.name, qty: a.qty, price: taka(a.price * a.qty) })),
     promo: b.promo_code ? { code: b.promo_code, discount: taka(b.order_promo ?? 0) } : null,
+    /** An automatic discount (offer) on this slot: the percent and the taka it took off. */
+    offer: b.offer_percent ? { percent: b.offer_percent, discount: taka(b.offer_discount ?? 0) } : null,
     balance:
       b.source === 'walkin' && b.order_total != null
         ? {

@@ -49,6 +49,7 @@ import m044 from '../db/migrations/044_walkin_balance_reminders.sql';
 import m045 from '../db/migrations/045_slot_waitlist.sql';
 import m046 from '../db/migrations/046_venue_addons.sql';
 import m047 from '../db/migrations/047_owner_expenses.sql';
+import m048 from '../db/migrations/048_turf_offers.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -98,6 +99,7 @@ const MIGRATIONS: [string, string][] = [
   ['045_slot_waitlist', m045],
   ['046_venue_addons', m046],
   ['047_owner_expenses', m047],
+  ['048_turf_offers', m048],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

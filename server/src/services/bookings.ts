@@ -6,7 +6,7 @@ import { config } from '../config';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { partialQuote } from '../lib/partial';
-import { addDays, dhakaToday, instant, isDayKey, minutesNowInDhaka, priceFor, sessionsFor } from '../lib/time';
+import { addDays, dhakaToday, instant, isDayKey, listPriceFor, minutesNowInDhaka, offerOn, priceFor, sessionsFor } from '../lib/time';
 import { signPass, signPass2 } from '../lib/tokens';
 
 import { onBookingCancelled } from './matches';
@@ -237,9 +237,12 @@ export async function createHold(userId: string, slotIds: string[]) {
       if (p.day === today && p.start <= minutesNowInDhaka()) throw new ApiError('slot_taken', 'That session has already started.');
       const session = sessionsFor(slotRulesV, p.day).find((s) => s.start === p.start);
       if (!session) throw new ApiError('invalid', 'Unknown slot.');
-      // Price is computed here, never taken from the app.
-      const price = priceFor(rules(v), p.day, session);
-      return { day: p.day, start: session.start, end: session.end, price, from: instant(p.day, session.start), to: instant(p.day, session.end) };
+      // Price is computed here, never taken from the app (after any offer the owner runs).
+      const r = rules(v);
+      const price = priceFor(r, p.day, session);
+      const o = offerOn(r, p.day, session);
+      const offer = o ? { id: o.id, percent: o.percent, discount: listPriceFor(r, p.day, session) - price } : null;
+      return { day: p.day, start: session.start, end: session.end, price, offer, from: instant(p.day, session.start), to: instant(p.day, session.end) };
     })
     .sort((a, b) => a.from.getTime() - b.from.getTime());
 
@@ -287,10 +290,12 @@ export async function createHold(userId: string, slotIds: string[]) {
       for (const p of picks) {
         const code = await newCode(c, p.day);
         await c.query(
-          `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, hold_expires_at, price_lines, total, order_id, list_price)
-           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13, $12)`,
+          `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, hold_expires_at, price_lines, total, order_id, list_price,
+                                 offer_id, offer_percent, offer_discount)
+           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13, $12, $14, $15, $16)`,
           [code, userId, v.id, v.pitch_id, p.day, p.start, p.end, p.from, p.to, order.hold_expires_at,
-            JSON.stringify([{ label: 'Turf booking', detail: duration(p.end - p.start), amount: p.price }]), p.price, order.id],
+            JSON.stringify([{ label: 'Turf booking', detail: duration(p.end - p.start), amount: p.price }]), p.price, order.id,
+            p.offer?.id ?? null, p.offer?.percent ?? null, p.offer?.discount ?? 0],
         );
       }
     } catch (e) {
@@ -310,9 +315,9 @@ export async function createHold(userId: string, slotIds: string[]) {
 }
 
 /** One price line per slot ("Sat 7 Nov · 9:00–10:30 AM"), plus the service fee only when there is one. */
-export function priceOf(slots: { day: string; start: number; end: number; price: number }[]) {
+export function priceOf(slots: { day: string; start: number; end: number; price: number; offer?: { percent: number } | null }[]) {
   const lines = [
-    ...slots.map((p) => ({ label: `${dayLabel(p.day)} · ${timeRange(p.start, p.end)}`, amount: p.price })),
+    ...slots.map((p) => ({ label: `${dayLabel(p.day)} · ${timeRange(p.start, p.end)}${p.offer ? ` · ${p.offer.percent}% off` : ''}`, amount: p.price })),
     ...(config.SERVICE_FEE_POISHA > 0 ? [{ label: 'Service fee', amount: config.SERVICE_FEE_POISHA }] : []),
   ];
   return { lines, total: slots.reduce((n, p) => n + p.price, 0) + config.SERVICE_FEE_POISHA };
