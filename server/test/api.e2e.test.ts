@@ -87,7 +87,9 @@ d('TurfSides API', () => {
     const wrong = await call('POST', '/v1/auth/email/verify', { ticket: start.json.ticket, code: wrongCode(start.json.devCode) });
     expect(wrong.status).toBe(400);
     expect(wrong.json.error.message).toMatch(/4 tries left/);
-    const forged = await call('POST', '/v1/auth/email/verify', { ticket: `${start.json.ticket.slice(0, -1)}A`, code: start.json.devCode });
+    // One character off (never the same one it already ends with, or the "forgery" is the real ticket).
+    const t: string = start.json.ticket;
+    const forged = await call('POST', '/v1/auth/email/verify', { ticket: `${t.slice(0, -1)}${t.endsWith('A') ? 'E' : 'A'}`, code: start.json.devCode });
     expect(forged.status).toBe(400);
     const ok = await call('POST', '/v1/auth/email/verify', { ticket: start.json.ticket, code: start.json.devCode });
     expect(ok.status, JSON.stringify(ok.json)).toBe(200);
