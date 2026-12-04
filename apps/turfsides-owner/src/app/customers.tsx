@@ -1,16 +1,19 @@
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Search, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useCustomers } from '@/api/queries';
+import * as api from '@/api/client';
+import { qk } from '@/api/queries';
 import type { CustomerFilter, CustomerSummary } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { CUSTOMER_TAGS } from '@/lib/customers';
 import { initials, relDay, taka } from '@/lib/format';
 import { Avatar, Badge, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
 import { font, useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 type Sort = NonNullable<CustomerFilter['sort']>;
 const SORTS: { key: Sort; label: string }[] = [
@@ -31,13 +34,25 @@ export default function Customers() {
     const t = setTimeout(() => setQ(text.trim()), 300);
     return () => clearTimeout(t);
   }, [text]);
-  const list = useCustomers({ venueId: filterId, q: q || undefined, sort, limit: 100 });
+  // Paged: 50 at a time, the next page as the list nears its end (an owner can have hundreds).
+  const filter: CustomerFilter = { venueId: filterId, q: q || undefined, sort, limit: 50 };
+  const list = useInfiniteQuery({
+    queryKey: [...qk.customers(filter), 'pages'],
+    queryFn: ({ pageParam, signal }) => api.customers({ ...filter, cursor: pageParam }, signal),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const pull = usePullToRefresh(list.refetch);
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const total = list.data?.pages[0]?.total;
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Header
         title="Customers"
-        subtitle={list.data ? `${list.data.total} ${list.data.total === 1 ? 'person' : 'people'} booked your turfs` : undefined}
+        subtitle={total != null ? `${total} ${total === 1 ? 'person' : 'people'} booked your turfs` : undefined}
       />
       <View style={{ paddingHorizontal: 16, gap: 10, paddingBottom: 10 }}>
         <View
@@ -71,17 +86,22 @@ export default function Customers() {
       </View>
       {list.isLoading ? (
         <Loading />
-      ) : list.error ? (
+      ) : list.error && !list.data ? (
         <View style={{ padding: 16 }}>
           <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
         </View>
       ) : (
         <FlatList
-          data={list.data?.items ?? []}
+          data={items}
           keyExtractor={(x) => x.key}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 8 }}
-          refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
           renderItem={({ item }) => <CustomerRow x={item} />}
+          onEndReached={() => {
+            if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={list.isFetchingNextPage ? <Loading /> : undefined}
           ListEmptyComponent={
             <Empty
               title={q ? 'No one found' : 'No customers yet'}

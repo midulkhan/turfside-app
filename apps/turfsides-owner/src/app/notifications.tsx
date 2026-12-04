@@ -3,11 +3,12 @@ import { useEffect } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useInbox, useMarkSeen } from '@/api/queries';
+import { useInbox, useIsStaff, useMarkSeen } from '@/api/queries';
 import type { OwnerNotification } from '@/api/types';
 import { ago, dhakaDayOf, todayDhaka } from '@/lib/format';
 import { Badge, Card, Empty, ErrorNote, Header, Loading, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 const KIND = {
   booking: { label: 'New booking', tone: 'lime' },
@@ -16,16 +17,19 @@ const KIND = {
   tournament: { label: 'Team', tone: 'orange' },
 } as const;
 
-function open(n: OwnerNotification) {
+function open(n: OwnerNotification, staff: boolean) {
   if ((n.kind === 'booking' || n.kind === 'cancel') && n.ref) router.push({ pathname: '/booking/[id]', params: { id: n.ref } });
   else if (n.kind === 'review') router.push('/reviews');
-  else if (n.kind === 'tournament') router.push('/tournaments');
+  // Tournaments are the owner's to manage (staff can't open them).
+  else if (n.kind === 'tournament' && !staff) router.push('/tournaments');
 }
 
 export default function Notifications() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const q = useInbox();
+  const staff = useIsStaff();
+  const pull = usePullToRefresh(q.refetch);
   const seen = useMarkSeen();
   const unread = q.data?.unread ?? 0;
   // Opening this page marks everything seen (the dots stay until the next visit).
@@ -46,7 +50,7 @@ export default function Notifications() {
       <Header title="Notifications" subtitle="Bookings, cancellations, reviews and team entries" right={unread ? <Badge label={`${unread} new`} tone="orange" /> : undefined} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 8 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       >
         {q.isPending ? (
           <Loading />
@@ -61,7 +65,7 @@ export default function Notifications() {
                 {g.title}
               </T>
               {g.items.map((n) => (
-                <Pressable key={n.id} accessibilityRole="button" onPress={() => open(n)}>
+                <Pressable key={n.id} accessibilityRole="button" onPress={() => open(n, staff)}>
                   <Card style={{ gap: 6 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {n.unread ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.orangeDot }} /> : null}

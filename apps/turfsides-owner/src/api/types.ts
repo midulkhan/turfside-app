@@ -151,6 +151,8 @@ export type BookingFilter = {
   status?: 'all' | 'upcoming' | 'confirmed' | 'checked_in' | 'completed' | 'cancelled';
   source?: 'all' | 'app' | 'walkin';
   q?: string;
+  /** One customer's bookings (their key from the customers list). */
+  customer?: string;
   sort?: 'day_asc' | 'day_desc' | 'created_desc';
   cursor?: number;
   limit?: number;
@@ -342,6 +344,10 @@ export type EarningEntry = {
   gross: number;
   commission: number;
   net: number;
+  /** What TurfSides received for it: less than gross on a part payment (the rest was paid at the turf). */
+  collected?: number;
+  /** What it adds to the payout: collected − commission (older servers: use net). */
+  payable?: number;
   ratePercent: number;
   occurredAt: string;
   payoutId: string | null;

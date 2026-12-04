@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { qk, useDevices, useTournaments } from '@/api/queries';
+import { qk, useDevices, useIsStaff, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import { uploadPhoto } from '@/api/uploads';
 import { useVenue } from '@/api/venue';
@@ -25,6 +25,8 @@ export default function Profile() {
   const { user, setUser } = useSession();
   const { venues } = useVenue();
   const tours = useTournaments();
+  // Staff work for an owner: the turfs and tournaments are the owner's to manage.
+  const staff = useIsStaff();
   const devices = useDevices();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const ok = (text: string) => setNote({ ok: true, text });
@@ -71,8 +73,10 @@ export default function Profile() {
   const [newPhone, setNewPhone] = useState('');
   const [code, setCode] = useState('');
   const [codeSent, setCodeSent] = useState<api.CodeTicket | null>(null);
-  const closePhone = () => (setPhoneSheet(false), setCodeSent(null), setCode(''));
-  const phoneStart = useMutation({ mutationFn: api.confirmStart, onSuccess: (r) => setCodeSent(r), onError: fail });
+  // Errors show inside the sheet (the page note is hidden behind it).
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const closePhone = () => (setPhoneSheet(false), setCodeSent(null), setCode(''), setSheetError(null));
+  const phoneStart = useMutation({ mutationFn: api.confirmStart, onMutate: () => setSheetError(null), onSuccess: (r) => setCodeSent(r), onError: (e) => setSheetError(e.message) });
   const phoneVerify = useMutation({
     mutationFn: () => api.changePhone(newPhone.trim(), codeSent!.ticket, code.trim()),
     onSuccess: (u) => {
@@ -80,16 +84,18 @@ export default function Profile() {
       closePhone();
       ok('Mobile number changed.');
     },
-    onError: fail,
+    onMutate: () => setSheetError(null),
+    onError: (e) => setSheetError(e.message),
   });
 
-  const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }) });
+  const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }), onError: fail });
   const signOutOthers = useMutation({
     mutationFn: api.signOutOthers,
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: qk.devices });
       ok(`${r.signedOut} other device${r.signedOut === 1 ? '' : 's'} signed out.`);
     },
+    onError: fail,
   });
 
   const live = venues.filter((v) => v.status === 'published').length;
@@ -126,7 +132,7 @@ export default function Profile() {
           <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch', marginTop: 6 }}>
             <Stat label="Turfs" value={String(venues.length)} sub={`${live} live`} />
             <Stat label="Rating" value={rating ? rating.toFixed(1) : '—'} sub={`${reviewCount} review${reviewCount === 1 ? '' : 's'}`} />
-            <Stat label="Tournaments" value={String(tours.data?.length ?? 0)} sub="hosted" />
+            {staff ? null : <Stat label="Tournaments" value={String(tours.data?.length ?? 0)} sub="hosted" />}
           </View>
         </Card>
 
@@ -194,31 +200,33 @@ export default function Profile() {
           ) : null}
         </Card>
 
-        <Card style={{ gap: 4 }}>
-          <View style={{ marginBottom: 6 }}>
-            <T weight="semibold">Your turfs</T>
-            <T size={12} color={c.dim}>
-              Listings on your account.
-            </T>
-          </View>
-          {venues.map((v) => (
-            <Pressable
-              key={v.id}
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/turf/[id]', params: { id: v.id } })}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}
-            >
-              <View style={{ flex: 1 }}>
-                <T weight="semibold">{v.name}</T>
-                <T size={12} color={c.dim}>
-                  {v.area}
-                </T>
-              </View>
-              <Badge label={v.status === 'published' ? 'Live' : v.status} tone={v.status === 'published' ? 'success' : v.status === 'draft' ? 'warning' : 'neutral'} />
-              <ChevronRight size={18} color={c.dim} />
-            </Pressable>
-          ))}
-        </Card>
+        {staff ? null : (
+          <Card style={{ gap: 4 }}>
+            <View style={{ marginBottom: 6 }}>
+              <T weight="semibold">Your turfs</T>
+              <T size={12} color={c.dim}>
+                Listings on your account.
+              </T>
+            </View>
+            {venues.map((v) => (
+              <Pressable
+                key={v.id}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/turf/[id]', params: { id: v.id } })}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 }}
+              >
+                <View style={{ flex: 1 }}>
+                  <T weight="semibold">{v.name}</T>
+                  <T size={12} color={c.dim}>
+                    {v.area}
+                  </T>
+                </View>
+                <Badge label={v.status === 'published' ? 'Live' : v.status} tone={v.status === 'published' ? 'success' : v.status === 'draft' ? 'warning' : 'neutral'} />
+                <ChevronRight size={18} color={c.dim} />
+              </Pressable>
+            ))}
+          </Card>
+        )}
       </ScrollView>
 
       <Sheet visible={phoneSheet} onClose={closePhone} title="Change mobile number">
@@ -236,6 +244,11 @@ export default function Profile() {
             <Button label="Change number" loading={phoneVerify.isPending} disabled={code.length !== 6} onPress={() => phoneVerify.mutate()} />
           </>
         )}
+        {sheetError ? (
+          <T size={13} color={c.danger}>
+            {sheetError}
+          </T>
+        ) : null}
       </Sheet>
     </KeyboardAvoidingView>
   );

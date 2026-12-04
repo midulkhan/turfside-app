@@ -7,6 +7,7 @@ import { useAddStaff, useRemoveStaff, useStaff } from '@/api/queries';
 import { ago, initials } from '@/lib/format';
 import { Avatar, Button, Card, ErrorNote, Field, Header, Loading, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /**
  * Staff: people who work the gate. They sign in to TurfSides Partner with their own email and can
@@ -17,6 +18,7 @@ export default function Staff() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const list = useStaff();
+  const pull = usePullToRefresh(list.refetch);
   const add = useAddStaff();
   const remove = useRemoveStaff();
   const [name, setName] = useState('');
@@ -44,7 +46,7 @@ export default function Staff() {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={() => void list.refetch()} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       >
         <Card style={{ gap: 6 }}>
           <T weight="semibold">What staff can do</T>
@@ -107,7 +109,7 @@ export default function Staff() {
                   onPress={() =>
                     Alert.alert(`Remove ${s.name}?`, 'They’re signed out at once and can’t open your turfs any more.', [
                       { text: 'Keep', style: 'cancel' },
-                      { text: 'Remove', style: 'destructive', onPress: () => remove.mutate(s.id) },
+                      { text: 'Remove', style: 'destructive', onPress: () => remove.mutate(s.id, { onError: (e) => Alert.alert('Couldn’t do that', e.message) }) },
                     ])
                   }
                 />

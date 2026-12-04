@@ -163,10 +163,27 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
           onPress={withdraw}
         />
       );
-    // No payment in the app: accepted (older servers) means the same as confirmed.
+    // No payment in the app: accepted (older servers) means the same as confirmed. Confirmed
+    // players and teams can still leave before kick-off (the spot reopens, the host is told).
     case 'accepted':
-    case 'paid':
-      return state(opp ? 'Game On' : "You're in the squad", true);
+    case 'paid': {
+      if (compact) return state('Game On', true);
+      const leaveGame = () =>
+        Alert.alert(
+          opp ? 'Pull your team out?' : 'Leave this game?',
+          opp ? 'The host is told and the game opens for another team.' : 'The host is told and your spot opens for someone else.',
+          [
+            { text: 'Stay in', style: 'cancel' },
+            { text: opp ? 'Pull out' : 'Leave', style: 'destructive', onPress: () => leave.mutate(m.id, { onError: (e) => Alert.alert('Could not leave', e.message) }) },
+          ],
+        );
+      return (
+        <View style={[styles.inRow, fill && styles.flex]}>
+          {state('Game On', true)}
+          <Button small label={opp ? 'Pull out' : 'Leave'} variant="outline" loading={leave.isPending} onPress={leaveGame} />
+        </View>
+      );
+    }
     default: {
       if (full) return state(opp ? 'An opponent was found' : 'This game is full');
       if (m.status !== 'open') return state(opp ? 'Challenges are paused' : 'Requests are paused');
@@ -507,12 +524,12 @@ function PhoneConsent({
         <Text variant="labelStrong">Share my phone number</Text>
         <Text variant="caption" color={colors.textMuted} style={styles.consentBody}>
           {role === 'host'
-            ? 'Players who pay to join this game will see your number, so they can reach you. Players who only ask to join won’t.'
+            ? 'Players you accept into this game will see your number, so they can reach you. Players who only ask to join won’t.'
             : role === 'opponentHost'
-              ? 'The captain of the team that pays to play you will see your number. Teams that only challenge won’t.'
+              ? 'The captain of the team you accept will see your number. Teams that only challenge won’t.'
               : role === 'captain'
-                ? 'Once your team has paid, the host sees your number and you see theirs. Nobody else does.'
-                : 'Once you’ve paid, the organiser sees your number and you see theirs. Other players in the squad never see it.'}
+                ? 'Once the host accepts your team, they see your number and you see theirs. Nobody else does.'
+                : 'Once the organiser accepts you, they see your number and you see theirs. Other players in the squad never see it.'}
         </Text>
       </Checkbox>
       {checked ? children : null}
@@ -782,6 +799,7 @@ function TypeChoice({ icon: Icon, title, body, onPress }: { icon: typeof Swords;
 export const clockLabel = (ms: number) => formatClock(Math.floor(ms / 60_000 + 6 * 60) % 1440); // Dhaka is UTC+6, no DST
 
 const styles = createStyles(() => ({
+  inRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   flex: { flex: 1 },
   card: { borderRadius: radius.xl, overflow: 'hidden' },
   top: { flexDirection: 'row', gap: space[3], padding: space[3] },

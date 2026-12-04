@@ -62,12 +62,13 @@ d('partner payout account', () => {
     // A code works once.
     expect((await call('PUT', '/v1/owner/payout-account', { ...BANK, ...c1 }, o.accessToken)).status).toBe(400);
 
-    // Renaming only: no code, no email, but it's in the history.
+    // Renaming only: no code, but the owner is told, and it's in the history.
     const rn = await call('PUT', '/v1/owner/payout-account', { ...BKASH, accountName: 'Payout O.' }, o.accessToken);
     expect(rn.status, JSON.stringify(rn.json)).toBe(200);
-    expect(await notices(o.email)).toHaveLength(1);
+    expect(await notices(o.email)).toHaveLength(2);
     // Same account again: nothing new anywhere.
     await call('PUT', '/v1/owner/payout-account', { ...BKASH, accountName: 'Payout O.' }, o.accessToken);
+    expect(await notices(o.email)).toHaveLength(2);
 
     // Another owner's code can't confirm this owner's change.
     const o2 = await newOwner();
@@ -78,10 +79,10 @@ d('partner payout account', () => {
     expect(b.status, JSON.stringify(b.json)).toBe(200);
     expect(b.json.account).toMatchObject({ method: 'bank', accountNumber: '123456789012', bankName: 'BRAC Bank', branch: 'Savar', routing: '060270001' });
     const sent = await notices(o.email);
-    expect(sent).toHaveLength(2);
-    expect(sent[1].subject).toContain('changed');
-    expect(sent[1].text).toContain('Bank ending 9012');
-    expect(sent[1].text).toContain('bKash ending 0000');
+    expect(sent).toHaveLength(3);
+    expect(sent[2].subject).toContain('changed');
+    expect(sent[2].text).toContain('Bank ending 9012');
+    expect(sent[2].text).toContain('bKash ending 0000');
 
     // A new branch is a new destination too.
     expect((await call('PUT', '/v1/owner/payout-account', { ...BANK, branch: 'Uttara' }, o.accessToken)).status).toBe(400);
@@ -94,6 +95,10 @@ d('partner payout account', () => {
 
     expect((await call('DELETE', '/v1/owner/payout-account', undefined, o.accessToken)).json).toEqual({ account: null });
     expect((await call('DELETE', '/v1/owner/payout-account', undefined, o.accessToken)).status).toBe(404);
+    // Removing it is emailed too (payouts stop until a new one is added).
+    const last = (await notices(o.email)).at(-1)!;
+    expect(last.subject).toContain('removed');
+    expect(last.text).toContain('Bank ending 9012');
 
     // History: newest first, every change, last 4 digits only.
     const h = await history(o.accessToken);

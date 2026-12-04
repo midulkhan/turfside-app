@@ -37,7 +37,9 @@ function Form({ b }: { b: Booking }) {
   const [day, setDay] = useState(b.day);
   const [start, setStart] = useState(b.start);
   const [error, setError] = useState<string | null>(null);
-  const canMove = b.status !== 'checked_in';
+  // A ticket with more than one time moves as a new walk-in instead (cancel this one first).
+  const several = (b.slotIds?.length ?? 1) > 1;
+  const canMove = b.status !== 'checked_in' && !several;
 
   // Free sessions on the chosen day; the booking's own session counts as free (it's being moved).
   const sheet = useDaySheet(b.venue.id, day);
@@ -65,8 +67,8 @@ function Form({ b }: { b: Booking }) {
       ? 'Enter the customer’s name.'
       : !validBdPhone(phone)
         ? 'Enter a Bangladesh mobile number, like 01712345678.'
-        : email.trim() && !validEmail(email)
-          ? 'Enter a valid email address.'
+        : !validEmail(email.trim())
+          ? 'Enter the customer’s email. Their ticket goes there.'
           : !Number.isFinite(amountNum) || amountNum < 0
             ? 'Enter the amount in taka.'
             : null;
@@ -96,7 +98,7 @@ function Form({ b }: { b: Booking }) {
         <Field label="Customer name" value={name} onChangeText={setName} autoCapitalize="words" />
         <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
         <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Their ticket (QR code) is emailed here." />
-        <Field label="Amount charged" value={amount} onChangeText={setAmount} keyboardType="number-pad" hint="This is what counts in your revenue." />
+        <Field label="Amount charged" value={amount} onChangeText={setAmount} keyboardType="number-pad" hint={several ? 'For the whole ticket (every time on it). This is what counts in your revenue.' : 'This is what counts in your revenue.'} />
         <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
 
         <View style={{ gap: 8 }}>
@@ -106,7 +108,9 @@ function Form({ b }: { b: Booking }) {
           {!canMove ? (
             <Card tone="muted">
               <T size={13} color={c.dim}>
-                Checked in, so it can’t be moved.
+                {several
+                  ? 'This ticket has more than one time, so it can’t be moved. To change the times, cancel it and add a new walk-in.'
+                  : 'Checked in, so it can’t be moved.'}
               </T>
             </Card>
           ) : (
@@ -136,7 +140,9 @@ function Form({ b }: { b: Booking }) {
                   );
                 })}
               </ScrollView>
-              {sheet.isPending ? (
+              {sheet.error && !sheet.data ? (
+                <ErrorNote error={sheet.error} onRetry={() => sheet.refetch()} />
+              ) : !sheet.data ? (
                 <Loading />
               ) : choices.length === 0 ? (
                 <T size={13} color={c.dim}>

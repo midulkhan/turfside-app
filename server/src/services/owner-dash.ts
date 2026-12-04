@@ -276,6 +276,14 @@ async function withTickets(items: OwnerBooking[], whole = false) {
   });
 }
 
+/**
+ * SQL: a booking's customer key (bookings b, users u): the last 10 digits of their phone, so the
+ * same person in the app and at the counter is one customer; else their email, account or booking.
+ */
+export const CUSTOMER_KEY = `coalesce(
+  nullif(right(regexp_replace(coalesce(case when b.source = 'walkin' then b.guest_phone end, u.phone, b.guest_phone, ''), '[^0-9]', '', 'g'), 10), ''),
+  lower(b.guest_email), b.user_id::text, b.id::text)`;
+
 export const bookingQuery = z.object({
   venueId: z.string().max(60).optional(),
   from: dayKey.optional(),
@@ -283,6 +291,8 @@ export const bookingQuery = z.object({
   status: z.enum(['all', 'upcoming', 'confirmed', 'checked_in', 'completed', 'cancelled']).default('all'),
   source: z.enum(['all', 'app', 'walkin']).default('all'),
   q: z.string().trim().max(60).optional(),
+  /** One customer's bookings: their key from /v1/owner/customers. */
+  customer: z.string().trim().max(300).optional(),
   sort: z.enum(['day_asc', 'day_desc', 'created_desc']).default('day_desc'),
   cursor: z.coerce.number().int().min(0).max(100_000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30),
@@ -308,6 +318,7 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
   else if (f.status === 'completed')
     where.push(`(b.status = 'completed' or (b.status in ('confirmed','checked_in') and ${endTs} < now()))`);
   else if (f.status !== 'all') where.push(`b.status = ${arg(f.status)}`);
+  if (f.customer) where.push(`${CUSTOMER_KEY} = ${arg(f.customer)}`);
   if (f.source === 'walkin') where.push(`b.source = 'walkin'`);
   else if (f.source === 'app') where.push(`b.source <> 'walkin'`);
   if (f.q) {
@@ -505,14 +516,15 @@ export const walkinInput = z.object({
 });
 
 /**
- * The TurfSides player this walk-in is for, if they have an account: matched by phone number first
- * (verified on sign-up), then by email. Null = a guest; they still get the ticket by email.
+ * The TurfSides player this walk-in is for, if they have an account: matched by email only. Sign-up
+ * proves the email with a code; a player's phone isn't verified, so matching on it could hand a
+ * walk-in (and its QR pass) to whoever typed that number (the same rule as claimWalkins). Null = a
+ * guest; they still get the ticket by email, and it joins their account if they sign up with it.
  */
-async function playerFor(c: PoolClient | null, phone: string | null, email: string | null) {
-  const sql = `select id from users where deleted_at is null and (
-                 ($1::text is not null and phone = $1) or ($2::text is not null and email_canonical = ts_canonical_email($2)))
-               order by (phone = $1) desc nulls last limit 1`;
-  const args = [phone ? phone.replace(/^\+880/, '') : null, email ? email.toLowerCase() : null];
+async function playerFor(c: PoolClient | null, _phone: string | null, email: string | null) {
+  if (!email) return null;
+  const sql = 'select id from users where deleted_at is null and email_canonical = ts_canonical_email($1) limit 1';
+  const args = [email.toLowerCase()];
   const r = c ? (await c.query<{ id: string }>(sql, args)).rows[0] : await one<{ id: string }>(sql, args);
   return r?.id ?? null;
 }
@@ -674,6 +686,11 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
   const moving = e.day !== undefined && (e.day !== b.day || e.start !== b.start);
   if (moving && b.status === 'checked_in') throw new ApiError('conflict', 'This booking is checked in, so its time can’t change.');
 
+  // A ticket can hold several slots (one QR). The amount is the whole ticket's; a ticket with more
+  // than one time can't be moved as one piece here (cancel it and add a new walk-in instead).
+  const ticket = await ticketBookingIds(id);
+  if (moving && ticket.length > 1)
+    throw new ApiError('invalid', 'This ticket has more than one time, so it can’t be moved. Cancel it and add a new walk-in.');
   const v = await getOwnedVenueRow(ownerId, b.venue.id);
   // A new phone or email: the booking follows whichever TurfSides account they now belong to.
   const contactChanged =
@@ -708,15 +725,13 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
         `update bookings b set
             guest_name  = coalesce($3, guest_name),
             guest_phone = case when $4::boolean then nullif($5, '') else guest_phone end,
-            guest_email = case when $14::boolean then $15 else guest_email end,
-            user_id     = case when $16::boolean then $17::uuid else b.user_id end,
+            guest_email = case when $13::boolean then $14 else guest_email end,
+            user_id     = case when $15::boolean then $16::uuid else b.user_id end,
             note        = case when $6::boolean then nullif($7, '') else note end,
-            total       = coalesce($8::int, total),
-            price_lines = case when $8::int is null then price_lines else jsonb_build_array(jsonb_build_object('label', 'Walk-in booking', 'amount', $8::int)) end,
-            day         = coalesce($9::date, day),
-            start_min   = coalesce($10::int, start_min),
-            end_min     = coalesce($11::int, end_min),
-            during      = case when $12::timestamptz is null then during else tstzrange($12, $13) end
+            day         = coalesce($8::date, day),
+            start_min   = coalesce($9::int, start_min),
+            end_min     = coalesce($10::int, end_min),
+            during      = case when $11::timestamptz is null then during else tstzrange($11, $12) end
           from venues v
          where v.id = b.venue_id and v.owner_id = $2 and b.id = $1 and b.source = 'walkin' and b.status <> 'cancelled'`,
         [
@@ -727,7 +742,6 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
           e.guestPhone ?? null,
           e.note !== undefined,
           e.note ?? null,
-          amount,
           slot ? e.day : null,
           slot?.start ?? null,
           slot?.end ?? null,
@@ -740,6 +754,16 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
         ],
       );
       if (!r.rowCount) throw new ApiError('conflict', 'This booking can no longer be edited.');
+      // Contact details are the ticket's: every slot on it follows.
+      if (ticket.length > 1 && (e.guestName !== undefined || e.guestPhone !== undefined || e.guestEmail !== undefined || e.note !== undefined))
+        await c.query(
+          `update bookings o set guest_name = b.guest_name, guest_phone = b.guest_phone, guest_email = b.guest_email, user_id = b.user_id, note = b.note
+             from bookings b where b.id = $1 and o.id = any($2::uuid[]) and o.id <> $1 and o.status <> 'cancelled'`,
+          [id, ticket],
+        );
+      if (contactChanged && b.orderId)
+        await c.query("update orders set user_id = (select user_id from bookings where id = $1) where id = $2 and source = 'walkin'", [id, b.orderId]);
+      if (amount !== null) await repriceTicket(c, b.orderId, ticket, amount);
     } catch (err) {
       if ((err as { code?: string }).code === '23P01')
         throw new ApiError('slot_taken', 'That time is already booked. Pick another session.');
@@ -753,18 +777,55 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
   return getBooking(ownerId, id);
 }
 
+/**
+ * A new amount for a whole walk-in ticket (poisha): spread over its slots like a discount (last
+ * slot takes the rounding), and the order's total with it, so the balance, the gate and the daily
+ * summary agree. What was paid stays paid: more than the new amount = paid in full; a ticket that
+ * was paid in full and now costs more owes the difference.
+ */
+async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[], amount: number) {
+  const slots = (
+    await c.query<{ id: string; total: string }>(
+      "select id, total from bookings where id = any($1::uuid[]) and status <> 'cancelled' order by day, start_min",
+      [ids],
+    )
+  ).rows;
+  if (!slots.length) return;
+  const was = slots.reduce((n, x) => n + Number(x.total), 0);
+  const shares = slots.map((x) => (was ? Math.floor((Number(x.total) * amount) / was) : Math.floor(amount / slots.length)));
+  shares[shares.length - 1]! += amount - shares.reduce((n, x) => n + x, 0);
+  for (const [i, x] of slots.entries())
+    await c.query(
+      "update bookings set total = $2, price_lines = jsonb_build_array(jsonb_build_object('label', 'Walk-in booking', 'amount', $2::bigint)) where id = $1",
+      [x.id, shares[i]],
+    );
+  if (!orderId) return;
+  await c.query(
+    `update orders set
+        paid_amount = case
+          when coalesce(paid_amount, total) >= $2 then null
+          else coalesce(paid_amount, total) end,
+        total = $2,
+        price_lines = jsonb_build_array(jsonb_build_object('label', 'Walk-in booking', 'amount', $2::bigint))
+      where id = $1 and source = 'walkin'`,
+    [orderId, amount],
+  );
+}
+
 // ── Cancel / check in ────────────────────────────────────────────────────────────────────
 
 export async function cancelBooking(ownerId: string, id: string, reason: string) {
   const b = await getBooking(ownerId, id);
   if (b.status !== 'confirmed')
     throw new ApiError('conflict', b.status === 'cancelled' ? 'Already cancelled.' : 'Only upcoming bookings can be cancelled.');
-  // A booking is one ticket: all its slots are cancelled together, like a player cancel.
+  // A booking is one ticket: its slots are cancelled together, like a player cancel. Slots that are
+  // already over (played, just not checked in) stay as they are.
   const ids = await ticketBookingIds(id);
   const res = await tx(async (c) => {
     const done = await c.query<{ id: string; user_id: string | null; venue_id: string; day: string }>(
       `update bookings b set status = 'cancelled', cancelled_at = now()
          from venues v where v.id = b.venue_id and v.owner_id = $2 and b.id = any($1::uuid[]) and b.status = 'confirmed'
+          and upper(b.during) > now()
        returning b.id, b.user_id, b.venue_id, b.day::text`,
       [ids, ownerId],
     );
@@ -1491,9 +1552,10 @@ export async function publicTournaments(venueId: string) {
 
 // ── Notifications (owner inbox) ──────────────────────────────────────────────────────────
 
-export async function notifications(ownerId: string, limit = 40) {
+/** `viewerId`: who is reading (the owner, or one of their staff); each has their own "seen". */
+export async function notifications(ownerId: string, limit = 40, viewerId = ownerId) {
   const venues = await venueScope(ownerId);
-  const seen = (await one<{ seen_at: Date }>('select seen_at from owner_inbox where user_id = $1', [ownerId]))?.seen_at ?? new Date(0);
+  const seen = (await one<{ seen_at: Date }>('select seen_at from owner_inbox where user_id = $1', [viewerId]))?.seen_at ?? new Date(0);
   const rows = await q<{
     id: string;
     kind: string;
@@ -1553,8 +1615,9 @@ export async function notifications(ownerId: string, limit = 40) {
   };
 }
 
-export async function markNotificationsSeen(ownerId: string) {
-  await q('insert into owner_inbox (user_id, seen_at) values ($1, now()) on conflict (user_id) do update set seen_at = now()', [ownerId]);
+/** Marks the feed read for whoever is signed in (owner or staff), not for everyone on the account. */
+export async function markNotificationsSeen(viewerId: string) {
+  await q('insert into owner_inbox (user_id, seen_at) values ($1, now()) on conflict (user_id) do update set seen_at = now()', [viewerId]);
   return { ok: true };
 }
 

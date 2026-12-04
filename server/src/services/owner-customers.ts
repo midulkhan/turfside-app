@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { one, q } from '../db';
 import { ApiError } from '../errors';
-import { venueScope } from './owner-dash';
+import { CUSTOMER_KEY, venueScope } from './owner-dash';
 
 /**
  * Customers on the TurfSides Partner app: everyone who has booked the owner's turfs (app players
@@ -11,9 +11,7 @@ import { venueScope } from './owner-dash';
  * and at the counter is one customer.
  */
 
-const KEY = `coalesce(
-  nullif(right(regexp_replace(coalesce(case when b.source = 'walkin' then b.guest_phone end, u.phone, b.guest_phone, ''), '[^0-9]', '', 'g'), 10), ''),
-  lower(b.guest_email), b.user_id::text, b.id::text)`;
+const KEY = CUSTOMER_KEY;
 
 /** One row per ticket, with who booked it. */
 const TICKETS = `

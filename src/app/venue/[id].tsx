@@ -79,7 +79,7 @@ import * as api from '@/features/api/client';
 import { haversineKm } from '@/lib/places';
 import { ReviewsTab } from '@/components/venue/reviews';
 import { markSlots, qk, useReviews, useSlots, useToggleSaved, useVenue } from '@/features/api/queries';
-import { useLiveSlots } from '@/features/api/realtime';
+import { useAppConfig, useLiveSlots } from '@/features/api/realtime';
 import { pageStatusBar } from '@/theme/theme-provider';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useTransitionSettled } from '@/lib/use-transition-settled';
@@ -107,7 +107,7 @@ import {
 import { colors, font, gutter, radius, shadow, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
-const DAYS_AHEAD = 60; // booking horizon (server config in production)
+const DAYS_AHEAD = 60; // booking horizon until the server's config loads (it sets the real one)
 const PARTS: { key: DayPart; label: string; icon: LucideIcon }[] = [
   { key: 'morning', label: 'Morning', icon: Sunrise },
   { key: 'afternoon', label: 'Afternoon', icon: Sun },
@@ -133,7 +133,8 @@ type Tab = 'book' | 'details' | 'reviews';
 const FIRST_BATCH = 8;
 
 export default function VenueScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `day`: open on that date (e.g. from a "slot is free" notification), if it's today or later.
+  const { id, day: dayParam } = useLocalSearchParams<{ id: string; day?: string }>();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { place } = useSession();
@@ -141,9 +142,12 @@ export default function VenueScreen() {
   const qc = useQueryClient();
   const today = dhakaToday();
 
-  const [day, setDay] = useState<DayKey>(today);
+  const [day, setDay] = useState<DayKey>(() =>
+    dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) && dayParam >= today ? (dayParam as DayKey) : today,
+  );
   const [viewAt, setViewAt] = useState(() => Date.now()); // when this day came into view
-  const days = useMemo(() => Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(today, i)), [today]);
+  const horizon = useAppConfig().data?.horizonDays ?? DAYS_AHEAD;
+  const days = useMemo(() => Array.from({ length: Math.max(1, horizon) }, (_, i) => addDays(today, i)), [today, horizon]);
   // Picked slots, kept across day changes (one order can span days at this turf).
   const [picked, setPicked] = useState<Picked[]>([]);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -324,8 +328,10 @@ export default function VenueScreen() {
     onError: (e) => {
       holdKey.current = null;
       haptic.error();
-      Alert.alert(e instanceof ApiError && e.code === 'slot_taken' ? 'Slot just got taken' : 'Could not hold these slots', e.message);
-      setPicked([]);
+      const taken = e instanceof ApiError && e.code === 'slot_taken';
+      Alert.alert(taken ? 'Slot just got taken' : 'Could not hold these slots', e.message);
+      // Keep the picks for a retry (no signal, too many tries…); only a taken slot starts over.
+      if (taken) setPicked([]);
       slots.refetch();
     },
   });

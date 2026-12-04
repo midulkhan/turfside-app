@@ -17,7 +17,7 @@ import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
 import { VenueCard } from '@/components/venue/venue-card';
 import { VenueCardSkeleton } from '@/components/venue/venue-card-skeleton';
-import { useExploreFeed } from '@/features/api/queries';
+import { useExploreFeed, useHasUnread } from '@/features/api/queries';
 import { useLiveExplore } from '@/features/api/realtime';
 import type { VenueSummary } from '@/features/api/types';
 import { useAuthGate } from '@/features/session/auth-gate';
@@ -39,6 +39,7 @@ export default function Explore() {
   useScrollToTop(listRef as never); // tap the active tab again → back to top
   const bottom = useTabBarSpace();
   const { place, radiusKm, setRadiusKm, user } = useSession(); // distance is remembered (tabs, restarts)
+  const unread = useHasUnread(!!user);
   const { requireAuth } = useAuthGate();
   const day = dhakaToday(); // Explore shows today's availability; the turf page picks other days
   const [sheet, setSheet] = useState<null | 'menu' | 'distance'>(null);
@@ -146,7 +147,7 @@ export default function Explore() {
             <IconButton
               icon={Bell}
               label="Notifications"
-              badge={!!user}
+              badge={unread}
               size={HEADER_BTN}
               onPress={() => requireAuth('Sign in to see your notifications', () => router.push('/notifications'))}
             />

@@ -8,6 +8,7 @@ import { useVenue } from '@/api/venue';
 import { addDays, shortDay, timeRange, todayDhaka } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Header, Loading, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
+import { tournamentClosure } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
 
 const KIND: Record<string, string> = { closed: 'Closed', maintenance: 'Maintenance', event: 'Event', private: 'Private / corporate' };
@@ -21,8 +22,8 @@ export default function Closures() {
   const q = useBlocks(venue?.id, today, addDays(today, 120));
   const remove = useRemoveBlock();
 
-  const ask = (id: string, label: string, tournament: boolean) => {
-    if (tournament) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
+  const ask = (id: string, label: string, tournamentId: string | null) => {
+    if (tournamentId) return tournamentClosure(tournamentId);
     Alert.alert('Open this time again?', `${label} becomes bookable in the app at once.`, [
       { text: 'Keep closed', style: 'cancel' },
       { text: 'Open again', onPress: () => remove.mutate(id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },
@@ -56,7 +57,7 @@ export default function Closures() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove closure ${label}`}
-                  onPress={() => ask(b.id, label, !!b.tournamentId)}
+                  onPress={() => ask(b.id, label, b.tournamentId ?? null)}
                   style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}
                 >
                   <Trash2 size={16} color={c.dim} />

@@ -21,12 +21,19 @@ const KIND: Record<string, string> = {
   tournament: 'Tournament',
 };
 
+/** A closure a tournament made: it opens again when the tournament's dates change, not here. */
+export const tournamentClosure = (tournamentId: string) =>
+  Alert.alert('Closed for a tournament', 'This time is closed for a tournament. Change the tournament’s dates or cancel it to open the time again.', [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open tournament', onPress: () => router.push({ pathname: '/tournament/[id]', params: { id: tournamentId } }) },
+  ]);
+
 /** Open a closed time again (after asking) or close an open one: shared by the home page and the day sheet. */
 export function useSessionActions(day: string) {
   const remove = useRemoveBlock();
   const reopen = (s: DaySession) => {
     if (!s.block) return;
-    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
+    if (s.block.tournamentId) return tournamentClosure(s.block.tournamentId);
     Alert.alert('Open this time again?', `${timeRange(s.start, s.end)} becomes bookable in the app at once.`, [
       { text: 'Keep closed', style: 'cancel' },
       { text: 'Open again', onPress: () => remove.mutate(s.block!.id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },
@@ -36,7 +43,7 @@ export function useSessionActions(day: string) {
   /** Open a closed time again without asking (the action sheet already asked). */
   const reopenNow = (s: DaySession) => {
     if (!s.block) return;
-    if (s.block.tournamentId) return Alert.alert('Tournament closure', 'Change the tournament on the Partner dashboard to remove it.');
+    if (s.block.tournamentId) return tournamentClosure(s.block.tournamentId);
     remove.mutate(s.block.id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) });
   };
   return { reopen, closeOne, reopenNow };
@@ -465,15 +472,15 @@ export function SessionTimeline({
           !picked
             ? []
             : closed
-              ? [
+              ? (onReopen ? [
                   {
                     label: 'Open again',
                     sub: 'Players can book this time in the app at once.',
                     tone: 'lime',
                     icon: <LockOpen size={20} color={c.onLime} />,
-                    onPress: () => onReopen?.(picked),
-                  },
-                ]
+                    onPress: () => onReopen(picked),
+                  } as const,
+                ] : [])
               : [
                   {
                     label: 'Add a walk-in',
@@ -482,13 +489,18 @@ export function SessionTimeline({
                     icon: <Plus size={20} color={c.onLime} />,
                     onPress: () => router.push({ pathname: '/walkin', params: { day, start: String(picked.start) } }),
                   },
-                  {
-                    label: 'Close this time',
-                    sub: 'Players can’t book it (maintenance, event, rain…).',
-                    tone: 'danger',
-                    icon: <Lock size={19} color={c.danger} />,
-                    onPress: () => onClose?.(picked),
-                  },
+                  // Owners only (staff get no onClose).
+                  ...(onClose
+                    ? [
+                        {
+                          label: 'Close this time',
+                          sub: 'Players can’t book it (maintenance, event, rain…).',
+                          tone: 'danger' as const,
+                          icon: <Lock size={19} color={c.danger} />,
+                          onPress: () => onClose(picked),
+                        },
+                      ]
+                    : []),
                 ]
         }
       />

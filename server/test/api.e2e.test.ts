@@ -290,6 +290,12 @@ d('TurfSides API', () => {
     // Appears in my bookings + a notification was created.
     expect((await call('GET', '/v1/me/bookings', undefined, b.accessToken)).json.map((x: Json) => x.id)).toContain(st.json.bookingId);
     expect((await call('GET', '/v1/me/notifications', undefined, b.accessToken)).json[0].title).toBe('Payment received');
+    // Opening the list marks them read; only the player's own.
+    expect((await call('GET', '/v1/me/notifications', undefined, b.accessToken)).json.some((n: Json) => !n.read)).toBe(true);
+    expect((await call('POST', '/v1/me/notifications/read', {}, b.accessToken)).json.ok).toBe(true);
+    expect((await call('GET', '/v1/me/notifications', undefined, b.accessToken)).json.every((n: Json) => n.read)).toBe(true);
+    expect((await call('POST', '/v1/me/notifications/read', {}, b.accessToken)).json.marked).toBe(0);
+    expect((await call('POST', '/v1/me/notifications/read', {})).status).toBe(401);
   });
 
   it('every slot in one payment is one ticket with one QR, gaps and all', async () => {

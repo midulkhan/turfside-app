@@ -6,22 +6,23 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { useTournaments } from '@/api/queries';
+import { useIsStaff, useTournaments } from '@/api/queries';
 import { useVenue } from '@/api/venue';
 import { Empty, Loading, T } from '@/ui/kit';
 import { BookingRow } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 
 /** Pages you can jump to, found by name or by related words (like the website's search). */
-const PAGES: { label: string; href: Href; words: string }[] = [
-  { label: 'Add a turf', href: { pathname: '/turf/[id]', params: { id: 'new' } }, words: 'new turf listing create' },
-  { label: 'Turfs, sessions & prices', href: '/turfs', words: 'turf prices sessions photos facilities rules edit' },
-  { label: 'New tournament', href: '/tournament/edit', words: 'tournament cup league create' },
-  { label: 'Closures', href: '/closures', words: 'close closed maintenance holiday block' },
-  { label: 'Close time', href: '/close-time', words: 'close closed block maintenance' },
+/** owner: true = owner only (staff can't use it, so Search doesn't offer it to them). */
+const PAGES: { label: string; href: Href; words: string; owner?: boolean }[] = [
+  { label: 'Add a turf', href: { pathname: '/turf/[id]', params: { id: 'new' } }, words: 'new turf listing create', owner: true },
+  { label: 'Turfs, sessions & prices', href: '/turfs', words: 'turf prices sessions photos facilities rules edit', owner: true },
+  { label: 'New tournament', href: '/tournament/edit', words: 'tournament cup league create', owner: true },
+  { label: 'Closures', href: '/closures', words: 'close closed maintenance holiday block', owner: true },
+  { label: 'Close time', href: '/close-time', words: 'close closed block maintenance', owner: true },
   { label: 'Walk-in booking', href: '/walkin', words: 'walk-in phone booking counter' },
   { label: 'Day sheet', href: '/today', words: 'schedule today day sheet sessions' },
-  { label: 'Payout history', href: '/payouts', words: 'payouts money earnings paid' },
+  { label: 'Payout history', href: '/payouts', words: 'payouts money earnings paid', owner: true },
   { label: 'Reviews', href: '/reviews', words: 'reviews rating stars' },
   { label: 'Notifications', href: '/notifications', words: 'notifications inbox alerts' },
   { label: 'Profile & security', href: '/profile', words: 'profile security phone photo devices account sign in' },
@@ -33,6 +34,8 @@ export default function Search() {
   const insets = useSafeAreaInsets();
   const { venues, filterId } = useVenue();
   const tours = useTournaments();
+  const staff = useIsStaff();
+  const mine = useMemo(() => PAGES.filter((p) => !(staff && p.owner)), [staff]);
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -48,7 +51,7 @@ export default function Search() {
   const lc = q.toLowerCase();
   const turfs = useMemo(() => (lc ? venues.filter((v) => `${v.name} ${v.area} ${v.ref ?? ''}`.toLowerCase().includes(lc)) : []), [venues, lc]);
   const cups = useMemo(() => (lc ? (tours.data ?? []).filter((t) => t.title.toLowerCase().includes(lc)) : []), [tours.data, lc]);
-  const pages = useMemo(() => (lc ? PAGES.filter((p) => `${p.label} ${p.words}`.toLowerCase().includes(lc)) : PAGES.slice(0, 6)), [lc]);
+  const pages = useMemo(() => (lc ? mine.filter((p) => `${p.label} ${p.words}`.toLowerCase().includes(lc)) : mine.slice(0, 6)), [lc, mine]);
   const nothing = q.length >= 2 && !bookings.isPending && !bookings.data?.items.length && !turfs.length && !cups.length && !pages.length;
 
   return (

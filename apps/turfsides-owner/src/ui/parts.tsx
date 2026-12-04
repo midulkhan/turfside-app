@@ -259,6 +259,8 @@ export function BookingRow({ b, showDay, showVenue }: { b: Booking; showDay?: bo
 export function EntryLine({ x, last }: { x: EarningEntry; last?: boolean }) {
   const { c } = useTheme();
   const reversal = x.kind === 'reversal';
+  // Part payments: the player paid the rest at the turf, so the payout carries only the advance less the fee.
+  const atTurf = !reversal && x.collected != null ? x.gross - x.collected : 0;
   return (
     <Pressable
       accessibilityRole="button"
@@ -274,9 +276,14 @@ export function EntryLine({ x, last }: { x: EarningEntry; last?: boolean }) {
           {x.booking.customer ? ` · ${x.booking.customer}` : ''}
           {reversal ? ' · Cancelled · refunded' : ''}
         </T>
+        {atTurf > 0 ? (
+          <T size={12} color={c.dim} numberOfLines={1}>
+            Part paid: {fromPoisha(atTurf)} paid to you at the turf
+          </T>
+        ) : null}
       </View>
       <T weight="semibold" color={reversal ? c.danger : c.text}>
-        {fromPoisha(x.net)}
+        {fromPoisha(x.payable ?? x.net)}
       </T>
     </Pressable>
   );

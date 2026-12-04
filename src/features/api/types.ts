@@ -166,7 +166,7 @@ export type NotificationItem = {
   kind: 'booking' | 'payment' | 'promo' | 'match';
   read: boolean;
   /** Where tapping it should go (e.g. { type: 'match_accepted', matchId }). */
-  data?: { type?: string; matchId?: string };
+  data?: { type?: string; matchId?: string; kind?: string; venueId?: string; day?: string };
   /** Paging position: pass the last item's cursor as `before` to get the next page. */
   cursor?: string;
 };

@@ -41,10 +41,18 @@ export async function currentRate(ownerId: string | null) {
   return n((await one<{ bp: number }>('select commission_bp($1, now()) bp', [ownerId]))?.bp);
 }
 
+/**
+ * What TurfSides owes the owner for one earning: the money it actually received, less its fee.
+ * Full payments: collected = gross, so this equals net. Part payments (migration 032): the player
+ * paid only the advance online and the rest at the turf, so TurfSides pays advance − fee (the
+ * fee is on the full price). Reversals carry the same amounts negative.
+ */
+const PAYABLE = '(coalesce(collected, gross) - commission)';
+
 type Balance = { pending: number; pendingEntries: number; paid: number; payouts: number };
 async function balanceOf(ownerId: string): Promise<Balance> {
   const r = await one<{ pending: string; pending_entries: string; paid: string; payouts: string }>(
-    `select (select coalesce(sum(net), 0) from owner_earnings where owner_id = $1 and payout_id is null) pending,
+    `select (select coalesce(sum(${PAYABLE}), 0) from owner_earnings where owner_id = $1 and payout_id is null) pending,
             (select count(*) from owner_earnings where owner_id = $1 and payout_id is null) pending_entries,
             (select coalesce(sum(amount), 0) from payouts where owner_id = $1 and status = 'paid') paid,
             (select count(*) from payouts where owner_id = $1 and status = 'paid') payouts`,
@@ -94,6 +102,7 @@ type EntryRow = {
   gross: string;
   commission: string;
   net: string;
+  collected: string | null;
   rate_bp: number;
   occurred_at: Date;
   payout_id: string | null;
@@ -107,7 +116,7 @@ type EntryRow = {
   customer: string | null;
 };
 const ENTRY_SELECT = `
-  select e.id, e.kind, e.gross, e.commission, e.net, e.rate_bp, e.occurred_at, e.payout_id, e.booking_id,
+  select e.id, e.kind, e.gross, e.commission, e.net, e.collected, e.rate_bp, e.occurred_at, e.payout_id, e.booking_id,
          b.code, b.day::text, b.start_min, b.end_min, e.venue_id, v.name venue_name, u.name customer
     from owner_earnings e join bookings b on b.id = e.booking_id join venues v on v.id = e.venue_id
     left join users u on u.id = b.user_id`;
@@ -119,6 +128,10 @@ const entryOut = (e: EntryRow) => ({
   gross: n(e.gross),
   commission: n(e.commission),
   net: n(e.net),
+  /** What TurfSides received for it (less than gross on a part payment; the rest was paid at the turf). */
+  collected: n(e.collected ?? e.gross),
+  /** What this entry adds to the payout: collected − commission. */
+  payable: n(e.collected ?? e.gross) - n(e.commission),
   ratePercent: e.rate_bp / 100,
   occurredAt: e.occurred_at,
   payoutId: e.payout_id,
@@ -261,11 +274,11 @@ const cutoffOf = (s?: string | Date) => {
 /** Each owner's unpaid earnings before `cutoff`: what a settlement would pay. */
 async function dueBefore(c: PoolClient | null, cutoff: Date, ownerId?: string) {
   const sql = `select e.owner_id, o.name, o.phone, o.email, count(*)::int entries,
-                      sum(e.gross) gross, sum(e.commission) commission, sum(e.net) amount
+                      sum(e.gross) gross, sum(e.commission) commission, sum(coalesce(e.collected, e.gross) - e.commission) amount
                  from owner_earnings e join owners o on o.id = e.owner_id
                 where e.payout_id is null and e.occurred_at < $1 and ($2::uuid is null or e.owner_id = $2)
                 group by e.owner_id, o.name, o.phone, o.email
-                order by sum(e.net) desc`;
+                order by 8 desc`;
   const args = [cutoff, ownerId ?? null];
   type Due = { owner_id: string; name: string; phone: string | null; email: string | null; entries: number; gross: string; commission: string; amount: string };
   const rows = c ? (await c.query<Due>(sql, args)).rows : await q<Due>(sql, args);
@@ -320,7 +333,7 @@ export async function settle(s: z.infer<typeof settleInput>, actor: string, clie
     if (!owner) throw new ApiError('not_found', 'Owner not found.');
     const lines = (
       await c.query<{ id: string; gross: string; commission: string; net: string }>(
-        'select id, gross, commission, net from owner_earnings where owner_id = $1 and payout_id is null and occurred_at < $2 order by id for update',
+        `select id, gross, commission, ${PAYABLE} net from owner_earnings where owner_id = $1 and payout_id is null and occurred_at < $2 order by id for update`,
         [s.ownerId, cutoff],
       )
     ).rows;
@@ -473,7 +486,7 @@ export async function adminSummary(f: z.infer<typeof summaryQuery>) {
     "select count(*) n, coalesce(sum(amount), 0) amount from payouts where status = 'paid' and paid_at >= $1 and paid_at < $2",
     [from, to],
   );
-  const owed = await one<{ amount: string }>('select coalesce(sum(net), 0) amount from owner_earnings where payout_id is null');
+  const owed = await one<{ amount: string }>(`select coalesce(sum(${PAYABLE}), 0) amount from owner_earnings where payout_id is null`);
   return {
     unit: 'poisha' as const,
     from,

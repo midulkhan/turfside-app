@@ -102,6 +102,11 @@ d('partner staff', () => {
     expect(seen.json.earning).toBeUndefined(); // no owner money for staff
     expect(((await call('GET', `/v1/owner/bookings?venueId=${v.id}`, undefined, s.accessToken)).json.items as Json[]).every((b) => b.earning === undefined)).toBe(true);
     expect((await call('GET', `/v1/owner/bookings/${bid}`, undefined, o.accessToken)).json.earning).toBeDefined();
+    // The day sheet doesn't carry it either; the owner's day sheet does.
+    const sheetOf = async (token: string) =>
+      ((await call('GET', `/v1/owner/venues/${v.id}/day?day=${day}`, undefined, token)).json.sessions as Json[]).filter((x) => x.booking);
+    expect((await sheetOf(s.accessToken)).every((x) => x.booking.earning === undefined)).toBe(true);
+    expect((await sheetOf(o.accessToken)).some((x) => x.booking.earning !== undefined)).toBe(true);
     const t = (await call('GET', `/v1/owner/bookings/${bid}/ticket`, undefined, s.accessToken)).json;
     expect((await call('POST', '/v1/passes/verify', { token: t.pass }, s.accessToken)).json).toMatchObject({ ok: true });
 

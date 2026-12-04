@@ -66,6 +66,9 @@ d('walk-in balance and reminders', () => {
     expect(w.status, JSON.stringify(w.json)).toBe(200);
     const id = w.json.bookings[0].id;
     expect(w.json.bookings[0].balance).toEqual({ total: 2000, paid: 500, due: 1500 });
+    // The gate shows what's still to collect (poisha).
+    const pass = (await call('GET', `/v1/owner/bookings/${id}/ticket`, undefined, o.accessToken)).json.pass;
+    expect((await call('POST', '/v1/passes/verify', { token: pass }, o.accessToken)).json.booking).toMatchObject({ total: 200_000, paid: 50_000, dueAtVenue: 150_000, payMode: 'partial' });
 
     const c1 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 1000 }, o.accessToken);
     expect(c1.status, JSON.stringify(c1.json)).toBe(200);
@@ -86,6 +89,54 @@ d('walk-in balance and reminders', () => {
     // Another owner can't collect on it.
     const o2 = await newOwner();
     expect((await call('POST', `/v1/owner/bookings/${id}/collect`, {}, o2.accessToken)).status).toBe(404);
+  });
+
+  it('a retried walk-in (same Idempotency-Key) gets the booking it already made', async () => {
+    const o = await newOwner();
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const day = new Date(Date.now() + DHAKA + 5 * 86400_000).toISOString().slice(0, 10);
+    const key = randomUUID();
+    const body = { venueId: v.id, day, starts: [600], guestName: 'Rafi Ahmed', guestPhone: '01711000111', guestEmail: email() };
+    const a = await call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': key });
+    expect(a.status, JSON.stringify(a.json)).toBe(200);
+    const b = await call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': key });
+    expect(b.status, JSON.stringify(b.json)).toBe(200);
+    expect(b.json.bookings[0].id).toBe(a.json.bookings[0].id);
+    // A new key for the same time: taken.
+    expect((await call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': randomUUID() })).status).toBe(409);
+  });
+
+  it('a new amount is the whole ticket’s, and the balance follows it', async () => {
+    const o = await newOwner();
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const day = new Date(Date.now() + DHAKA + 4 * 86400_000).toISOString().slice(0, 10);
+    const w = await call(
+      'POST',
+      '/v1/owner/bookings',
+      { venueId: v.id, day, starts: [600, 660], guestName: 'Rafi Ahmed', guestPhone: '01711000111', guestEmail: email(), amount: 2000, paid: 500 },
+      o.accessToken,
+      { 'Idempotency-Key': randomUUID() },
+    );
+    const id = w.json.bookings[0].id;
+    // Down to 1,500: both slots share it, and 1,000 is still due.
+    const e = await call('PATCH', `/v1/owner/bookings/${id}`, { amount: 1500 }, o.accessToken);
+    expect(e.status, JSON.stringify(e.json)).toBe(200);
+    expect(e.json.amount).toBe(1500);
+    expect(e.json.balance).toEqual({ total: 1500, paid: 500, due: 1000 });
+    // Below what was paid: paid in full.
+    expect((await call('PATCH', `/v1/owner/bookings/${id}`, { amount: 400 }, o.accessToken)).json.balance).toEqual({ total: 400, paid: 400, due: 0 });
+    // Paid in full, then raised: the difference is due.
+    expect((await call('PATCH', `/v1/owner/bookings/${id}`, { amount: 1000 }, o.accessToken)).json.balance).toEqual({ total: 1000, paid: 400, due: 600 });
+    // Collecting takes the new due, not the old total.
+    expect((await call('POST', `/v1/owner/bookings/${id}/collect`, {}, o.accessToken)).json.balance).toEqual({ total: 1000, paid: 1000, due: 0 });
+    // A ticket with two times can't be moved as one piece; a new name reaches both slots.
+    const mv = await call('PATCH', `/v1/owner/bookings/${id}`, { day, start: 780 }, o.accessToken);
+    expect(mv.status).toBe(400);
+    expect((await call('PATCH', `/v1/owner/bookings/${id}`, { guestName: 'Rafi Hasan' }, o.accessToken)).status).toBe(200);
+    const list = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&from=${day}&to=${day}`, undefined, o.accessToken)).json;
+    const items = (list.items ?? list) as Json[];
+    expect(items.filter((b) => b.customer?.name === 'Rafi Hasan').length).toBeGreaterThan(0);
+    expect(items.some((b) => b.customer?.name === 'Rafi Ahmed')).toBe(false);
   });
 
   it('reminds each walk-in once, about a day before; owners can turn it off', async () => {

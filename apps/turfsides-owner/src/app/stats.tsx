@@ -9,9 +9,10 @@ import type { Stats } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { shareCsv } from '@/lib/csv';
 import { addDays, taka, takaShort, todayDhaka, weekStart } from '@/lib/format';
-import { Button, Card, Header, Loading, Segments, T } from '@/ui/kit';
+import { Button, Card, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /** The website's Overview analytics, on one phone screen ("Stats & reports"). */
 type Period = 'week' | 'month' | 'year';
@@ -47,6 +48,7 @@ export default function StatsScreen() {
   const [offset, setOffset] = useState(0);
   const r = rangeFor(period, offset, today);
   const q = useStats(filterId, r.from, r.to);
+  const pull = usePullToRefresh(q.refetch);
   const s = q.data?.range.from === r.from && q.data.range.to === r.to ? q.data : undefined;
 
   const exportCsv = () => {
@@ -76,7 +78,7 @@ export default function StatsScreen() {
       <Header title="Stats & reports" subtitle="How your turfs are doing" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       >
         {venues.length > 1 ? (
           <View style={{ flexDirection: 'row' }}>
@@ -98,7 +100,9 @@ export default function StatsScreen() {
           <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
         </View>
 
-        {!s ? (
+        {!s && q.error && !q.isFetching ? (
+          <ErrorNote error={q.error} onRetry={() => q.refetch()} />
+        ) : !s ? (
           <Loading />
         ) : (
           <>

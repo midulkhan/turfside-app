@@ -68,6 +68,12 @@ d('partner customers', () => {
     expect(karim.key).toBe(phone.slice(-10));
     expect(list.json.items[1]).toMatchObject({ name: 'Rahim', bookings: 0, cancelled: 1, spent: 0 });
 
+    // Their bookings, by their key (three slots: two on one ticket, one on another).
+    const theirs = (await call('GET', `/v1/owner/bookings?customer=${encodeURIComponent(karim.key)}`, undefined, o.accessToken)).json;
+    expect(theirs.total).toBe(3);
+    expect((theirs.items as { customer: { name: string } }[]).every((b) => b.customer.name === 'Karim Uddin')).toBe(true);
+    expect((await call('GET', `/v1/owner/bookings?customer=${encodeURIComponent(karim.key)}`, undefined, (await newOwner()).accessToken)).json.total ?? 0).toBe(0);
+
     // Search by name or phone.
     expect((await call('GET', `/v1/owner/customers?q=${phone.slice(-6)}`, undefined, o.accessToken)).json.items).toHaveLength(1);
     expect((await call('GET', '/v1/owner/customers?q=rahim', undefined, o.accessToken)).json.items[0].name).toBe('Rahim');

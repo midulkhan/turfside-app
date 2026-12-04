@@ -11,6 +11,7 @@ import { clock, initials, shortDay, taka } from '@/lib/format';
 import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, T } from '@/ui/kit';
 import { BookingRow } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /** One customer: how often they book and spend, a private note and tag, and their bookings. */
 export default function CustomerDetail() {
@@ -19,8 +20,9 @@ export default function CustomerDetail() {
   const { key } = useLocalSearchParams<{ key: string }>();
   const cu = useCustomer(key);
   const x = cu.data;
-  // Their bookings: the key is their phone's last 10 digits (or email), which booking search matches.
-  const bookings = useBookings({ q: key, sort: 'day_desc', limit: 30 }, !!key);
+  // Their bookings, by the same customer key the list uses (phone's last 10 digits, else email…).
+  const bookings = useBookings({ customer: key, sort: 'day_desc', limit: 30 }, !!key);
+  const pull = usePullToRefresh(() => Promise.all([cu.refetch(), bookings.refetch()]));
   const save = useSetCustomerNote();
   // What the owner is typing; null = showing what's saved.
   const [draft, setDraft] = useState<{ note: string; tag: CustomerTag | null } | null>(null);
@@ -56,13 +58,7 @@ export default function CustomerDetail() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 12 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl
-            refreshing={cu.isRefetching}
-            onRefresh={() => {
-              void cu.refetch();
-              void bookings.refetch();
-            }}
-          />
+          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <Avatar text={initials(x.name)} size={56} tone={x.tag === 'blocked' ? 'orange' : 'lime'} />
@@ -201,6 +197,8 @@ export default function CustomerDetail() {
         </T>
         {bookings.isLoading ? (
           <Loading />
+        ) : bookings.error && !bookings.data ? (
+          <ErrorNote error={bookings.error} onRetry={() => void bookings.refetch()} />
         ) : bookings.data?.items.length ? (
           <View style={{ gap: 8 }}>
             {bookings.data.items.map((b) => (

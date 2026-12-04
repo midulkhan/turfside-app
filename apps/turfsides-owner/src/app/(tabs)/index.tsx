@@ -33,7 +33,7 @@ export default function Home() {
       <View style={{ flex: 1, paddingTop: insets.top + 40, backgroundColor: c.bg }}>
         <Empty
           title="List your first turf"
-          body="Add your turf with its address, opening hours and price. Add photos and more prices on the Partner dashboard later."
+          body="Add your turf with its address, opening hours and price. You can add photos and more prices later in Turfs."
           action={<Button label="Add a turf" icon={(fg) => <Plus size={18} color={fg} />} onPress={() => router.push({ pathname: '/turf/[id]', params: { id: 'new' } })} />}
         />
       </View>

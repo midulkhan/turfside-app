@@ -23,7 +23,7 @@ import type { MatchManage, MatchPerson } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
-import { formatPhone } from '@/components/match/contact-row';
+import { formatPhone, telLink } from '@/components/match/contact-row';
 import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -55,7 +55,7 @@ export default function ManageMatch() {
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.ink} />}
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[8] }]}
           showsVerticalScrollIndicator={false}>
-          {m ? <Body m={m} onEditTitle={() => setEditing(true)} pausing={update.isPending} onPause={(p) => update.mutate({ paused: p })} /> : <Loading />}
+          {m ? <Body m={m} onEditTitle={() => setEditing(true)} pausing={update.isPending} onPause={(p) => update.mutate({ paused: p }, { onError: (e) => Alert.alert(p ? 'Could not pause it' : 'Could not open it again', e.message) })} /> : <Loading />}
         </ScrollView>
       )}
       <TitleSheet
@@ -314,7 +314,7 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
                     accessibilityRole="button"
                     accessibilityLabel={`Call ${p.name}`}
                     hitSlop={8}
-                    onPress={() => Linking.openURL(`tel:${p.phone}`)}
+                    onPress={() => Linking.openURL(telLink(p.phone!))}
                     style={({ pressed }) => [styles.call, pressed && styles.callPressed]}>
                     <Phone size={14} color={colors.ink} strokeWidth={2} />
                     <Text variant="label" numberOfLines={1}>

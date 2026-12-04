@@ -352,7 +352,7 @@ function Bookings() {
             <EmptyState
               icon={UsersRound}
               title={filter === 'closed' ? 'No past squads' : 'No squads yet'}
-              body="Squads you pay to join show up here, with your entry pass."
+              body="Games you join show up here once the host accepts you, with your entry pass."
               action="Join a squad"
               onAction={() => router.push('/join')}
             />

@@ -144,7 +144,8 @@ export async function setPayoutAccount(ownerId: string, a: z.infer<typeof payout
   const after = out(r);
   if (!before) await record(ownerId, 'set', null, after, moves, ctx);
   else if (moves || before.accountName !== after.accountName) await record(ownerId, 'changed', before, after, moves, ctx);
-  if (moves) await changedEmail(ownerId, before, after).catch(() => {}); // saving works even if the email doesn't go
+  // Every change is emailed (a new name on the same account too); saving works even if the email doesn't go.
+  if (moves || before?.accountName !== after.accountName) await changedEmail(ownerId, before, after).catch(() => {});
   return { account: after };
 }
 
@@ -153,6 +154,7 @@ export async function removePayoutAccount(ownerId: string, ctx: Ctx) {
   const r = await one('delete from owner_payout_accounts where owner_id = $1 returning owner_id', [ownerId]);
   if (!r || !before) throw new ApiError('not_found', 'No payout account to remove.');
   await record(ownerId, 'removed', before, null, false, ctx);
+  await changedEmail(ownerId, before, null).catch(() => {});
   return { account: null };
 }
 
@@ -181,22 +183,26 @@ export async function payoutAccountHistory(ownerId: string) {
 /** Test servers: the change notices that would have gone out. */
 export const payoutAccountEmailsForTests: { to: string; subject: string; text: string }[] = [];
 
-async function changedEmail(ownerId: string, before: ReturnType<typeof out> | null, after: ReturnType<typeof out>) {
+/** Emails the owner about every change: a new destination, a new name on it, or removal. */
+async function changedEmail(ownerId: string, before: ReturnType<typeof out> | null, after: ReturnType<typeof out> | null) {
   const o = await one<{ name: string; email: string | null }>('select name, email from owners where id = $1', [ownerId]);
   if (!o?.email) return;
-  const subject = before ? 'Your TurfSides payout account was changed' : 'Your TurfSides payout account is set';
-  const text =
-    `Hi ${o.name},\n\nPayouts for your turfs will now go to ${accountShort(after)} (${after.accountName}).` +
-    (before ? ` Before, they went to ${accountShort(before)}.` : '') +
-    `\n\nIf you didn’t make this change, reply to this email or call TurfSides support straight away.`;
+  const removed = !after;
+  const subject = removed ? 'Your TurfSides payout account was removed' : before ? 'Your TurfSides payout account was changed' : 'Your TurfSides payout account is set';
+  const lead = removed
+    ? `Your payout account ${accountShort(before!)} (${before!.accountName}) was removed. Payouts are on hold until you add one again in the Partner app.`
+    : `Payouts for your turfs will now go to ${accountShort(after)} (${after.accountName}).` + (before ? ` Before, they went to ${accountShort(before)} (${before.accountName}).` : '');
+  const text = `Hi ${o.name},\n\n${lead}\n\nIf you didn’t make this change, reply to this email or call TurfSides support straight away.`;
   if (config.EMAIL_DRY_RUN) return void payoutAccountEmailsForTests.push({ to: o.email, subject, text });
   const html = brandEmail({
-    preheader: `Payouts will now go to ${accountShort(after)}.`,
-    title: before ? 'Payout account changed' : 'Payout account set',
-    sub: `Hi ${o.name.trim().split(/\s+/)[0]}, payouts for your turfs will now go to this account.`,
+    preheader: removed ? 'Payouts are on hold until you add an account.' : `Payouts will now go to ${accountShort(after)}.`,
+    title: removed ? 'Payout account removed' : before ? 'Payout account changed' : 'Payout account set',
+    sub: removed
+      ? `Hi ${o.name.trim().split(/\s+/)[0]}, payouts are on hold until you add a payout account again.`
+      : `Hi ${o.name.trim().split(/\s+/)[0]}, payouts for your turfs will now go to this account.`,
     rows: [
-      ['Now', `${accountShort(after)} (${after.accountName})`],
-      ...(before ? ([['Before', `${accountShort(before)} (${before.accountName})`]] as [string, string][]) : []),
+      ...(after ? ([['Now', `${accountShort(after)} (${after.accountName})`]] as [string, string][]) : []),
+      ...(before ? ([[removed ? 'Removed' : 'Before', `${accountShort(before)} (${before.accountName})`]] as [string, string][]) : []),
     ],
     note: 'If you didn’t make this change, reply to this email or call TurfSides support straight away.',
     footer: 'You got this because your TurfSides payout account changed.',

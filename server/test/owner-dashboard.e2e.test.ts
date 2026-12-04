@@ -377,6 +377,15 @@ d('owner dashboard', () => {
     const inbox = (await call('GET', '/v1/owner/notifications', undefined, o.accessToken)).json;
     expect(inbox.unread).toBe(1);
     expect(inbox.items[0]).toMatchObject({ kind: 'booking', title: 'New booking', ref: bookingId });
+    // Staff reading it doesn't clear it for the owner: each has their own "seen".
+    const staffEmail = `st${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@test.turfsides.dev`;
+    expect((await call('POST', '/v1/owner/staff', { name: 'Gate Staff', email: staffEmail }, o.accessToken)).status).toBe(200);
+    const ss = await call('POST', '/v1/owner/auth/email/start', { email: staffEmail });
+    const st0 = (await call('POST', '/v1/owner/auth/email/verify', { ticket: ss.json.ticket, code: ss.json.devCode })).json as { accessToken: string };
+    expect((await call('GET', '/v1/owner/notifications', undefined, st0.accessToken)).json.unread).toBe(1);
+    await call('POST', '/v1/owner/notifications/seen', undefined, st0.accessToken);
+    expect((await call('GET', '/v1/owner/notifications', undefined, st0.accessToken)).json.unread).toBe(0);
+    expect((await call('GET', '/v1/owner/notifications', undefined, o.accessToken)).json.unread).toBe(1);
     await call('POST', '/v1/owner/notifications/seen', undefined, o.accessToken);
     expect((await call('GET', '/v1/owner/notifications', undefined, o.accessToken)).json.unread).toBe(0);
 

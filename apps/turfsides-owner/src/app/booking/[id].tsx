@@ -9,18 +9,30 @@ import { SvgXml } from 'react-native-svg';
 import { useBooking, useCancelBooking, useCancelSeries, useCheckIn, useCollectPayment, useIsStaff, useResendTicket, useTicket } from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { localPhone } from '@/lib/customers';
-import { dhakaDateTime, nowMinutesDhaka, taka, todayDhaka } from '@/lib/format';
+import { dhakaDateTime, taka } from '@/lib/format';
 import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
 import { statusLabel, statusTone, TimesList } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
-const isUpcoming = (b: Booking) => (b.status === 'confirmed' || b.status === 'checked_in') && (b.day > todayDhaka() || (b.day === todayDhaka() && b.end > nowMinutesDhaka()));
+/** Dhaka time as an instant: `end` can pass 1440 (a late session after midnight). */
+const endsAt = (day: string, end: number) => Date.parse(`${day}T00:00:00+06:00`) + end * 60_000;
+/**
+ * Not over yet: the ticket's last time hasn't ended. A ticket can hold gaps (6–7 PM and 9–10 PM),
+ * so it's still upcoming at 8 PM; the booking's own day/end are only its first block.
+ */
+const isUpcoming = (b: Booking) => {
+  if (b.status !== 'confirmed' && b.status !== 'checked_in') return false;
+  const last = b.times?.length ? b.times[b.times.length - 1]! : { day: b.day, end: b.end };
+  return endsAt(last.day, last.end) > Date.now();
+};
 
 export default function BookingDetail() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useBooking(id);
+  const pull = usePullToRefresh(q.refetch);
   const b = q.data;
   const hasTicket = !!b && (b.status === 'confirmed' || b.status === 'checked_in' || b.status === 'completed');
   const t = useTicket(id, hasTicket);
@@ -56,7 +68,7 @@ export default function BookingDetail() {
       <Header title="Booking details" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 28, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
       >
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -231,7 +243,7 @@ export default function BookingDetail() {
                 />
               ) : (
                 <T size={12} color={c.dim} align="center">
-                  Add the customer’s email on the Partner dashboard to send them the ticket.
+                  {staff ? 'No email for this customer, so the ticket can’t be emailed. Ask the owner to add it.' : 'Tap Edit below to add the customer’s email, then send them the ticket.'}
                 </T>
               )
             ) : null}

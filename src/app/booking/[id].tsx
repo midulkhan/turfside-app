@@ -252,7 +252,7 @@ export default function BookingTicket() {
                     {b.matchId ? 'Manage your post' : 'Need players or an opponent?'}
                   </Text>
                   <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
-                    {b.matchId ? 'See requests and who has paid' : 'Fill open spots, or challenge a team nearby'}
+                    {b.matchId ? 'See requests and who’s in' : 'Fill open spots, or challenge a team nearby'}
                   </Text>
                 </View>
                 <View style={styles.darkArrow}>
@@ -273,7 +273,7 @@ export default function BookingTicket() {
         )}
       </ScrollView>
       <CreateMatchSheet
-        booking={finding && b ? { id: b.id, amountPaid: b.amountPaid, format: b.venue.formats[0] ?? '5-a-side', start: b.start } : null}
+        booking={finding && b ? { id: b.id, amountPaid: b.total ?? b.amountPaid, format: b.venue.formats[0] ?? '5-a-side', start: b.start } : null}
         onClose={() => setFinding(false)}
       />
       {b?.passToken ? (

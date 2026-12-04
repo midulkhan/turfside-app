@@ -91,7 +91,7 @@ export default function Addons() {
                     {a.active ? '' : ' · not for sale'}
                   </T>
                 </View>
-                <Switch value={a.active} onValueChange={(active) => update.mutate({ id: a.id, active })} accessibilityLabel={`${a.name} for sale`} />
+                <Switch value={a.active} onValueChange={(active) => update.mutate({ id: a.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })} accessibilityLabel={`${a.name} for sale`} />
                 <Button
                   small
                   kind="ghost"
@@ -99,7 +99,7 @@ export default function Addons() {
                   onPress={() =>
                     Alert.alert(`Delete ${a.name}?`, 'Bookings that already have it keep it.', [
                       { text: 'Keep', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => del.mutate(a.id) },
+                      { text: 'Delete', style: 'destructive', onPress: () => del.mutate(a.id, { onError: (e) => Alert.alert('Couldn’t do that', e.message) }) },
                     ])
                   }
                 />

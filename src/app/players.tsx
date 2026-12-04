@@ -164,7 +164,7 @@ function BookingRow({ b, onOpen }: { b: Booking; onOpen: () => void }) {
             </Text>
           </View>
           <Text variant="caption" color={colors.textMuted}>
-            {b.format} · paid {formatTaka(b.amountPaid)}
+            {b.format} · {formatTaka(b.amountPaid)} booking
           </Text>
         </View>
       </View>

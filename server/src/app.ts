@@ -800,6 +800,14 @@ export async function buildApp() {
       cursor: n.cursor,
     }));
   });
+  // Opening the notifications list marks everything in it read (the bell's dot goes).
+  app.post('/v1/me/notifications/read', { preHandler: requireUser }, async (req) => {
+    const r = await q<{ n: number }>(
+      'with u as (update notifications set read_at = now() where user_id = $1 and read_at is null returning 1) select count(*)::int n from u',
+      [req.user!.userId],
+    );
+    return { ok: true, marked: r[0]?.n ?? 0 };
+  });
   app.get('/v1/me/requests', { preHandler: requireUser }, async (req) => {
     const rows = await q<{ id: string; kind: string; venue_name: string; area: string; day: string; start_min: number; end_min: number; spots_total: number; spots_filled: number; share: number; status: string }>(
       `select r.id, 'posted' kind, v.name venue_name, v.area, b.day::text, b.start_min, b.end_min, r.spots_total, r.spots_filled, r.share, r.status
@@ -1059,7 +1067,15 @@ export async function buildApp() {
          from bookings where id = any($1::uuid[])`,
       [ids],
     );
-    const money = { total: Number(m?.total ?? b.total), paid: Number(m?.paid ?? b.total), partial: !!m?.partial };
+    // Walk-ins are paid at the counter: an advance, then the rest (orders.paid_amount; null = all).
+    const w = await one<{ total: string; paid: string; partial: boolean }>(
+      `select o.total, coalesce(o.paid_amount, o.total) paid, o.paid_amount is not null partial
+         from bookings b join orders o on o.id = b.order_id where b.id = $1 and b.source = 'walkin'`,
+      [b.id],
+    );
+    const money = w
+      ? { total: Number(w.total), paid: Number(w.paid), partial: w.partial }
+      : { total: Number(m?.total ?? b.total), paid: Number(m?.paid ?? b.total), partial: !!m?.partial };
     return { b: { ...b, ...at, status, times, ...money }, admit, ticket: 'ticket' in pass ? pass.ticket : null };
   };
   const passView = (b: { id: string; code: string; status: string; day: string; start_min: number; end_min: number; times: { day: string; start: number; end: number }[]; total: number; paid: number; partial: boolean; venue_id: string; name: string; phone: string }) => ({

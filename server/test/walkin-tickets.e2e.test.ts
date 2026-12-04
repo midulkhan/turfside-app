@@ -1,5 +1,5 @@
 /**
- * Walk-in tickets: phone and email required; the booking joins a matching player's account; the
+ * Walk-in tickets: phone and email required; the booking joins the player's account with that email; the
  * customer is emailed the ticket PDF; the ticket link (23-character token) and its PDF; the QR on
  * the owner's dashboard; resend; cancellations.
  */
@@ -138,25 +138,29 @@ d('walk-in tickets', () => {
     expect((await call('POST', `/v1/owner/bookings/${gb.id}/ticket/send`, {}, o.accessToken)).json).toMatchObject({ sent: true });
     expect((await emails()).slice(n).filter((m) => m.kind === 'walkin')).toHaveLength(1);
 
-    // 2) A player's phone number: the booking lands in their app; they can't cancel it there.
+    // 2) A player's phone number alone doesn't link: phones aren't verified, so anyone could claim
+    //    someone else's number and get their walk-ins (and QR passes).
     const p = await newUser('player');
     const m1 = await walk({ starts: [480], guestPhone: `0${p.phone}`, guestEmail: `other.${rand()}@example.com` });
     expect(m1.status, JSON.stringify(m1.json)).toBe(200);
-    expect(m1.json.bookings[0].customer).toMatchObject({ name: 'Rahim Uddin', guest: false });
-    const mine = (await call('GET', '/v1/me/bookings', undefined, p.accessToken)).json as Json[];
-    const got = mine.find((b) => b.id === m1.json.bookings[0].id);
-    expect(got).toMatchObject({ code: m1.json.bookings[0].code, method: 'the turf', status: 'confirmed' });
-    expect(got!.passToken).toMatch(/^TSP2\./);
-    expect((await call('POST', `/v1/bookings/${got!.id}/cancel`, {}, p.accessToken)).status).toBe(403);
+    expect(m1.json.bookings[0].customer).toMatchObject({ name: 'Rahim Uddin', guest: true });
+    expect(((await call('GET', '/v1/me/bookings', undefined, p.accessToken)).json as Json[]).some((b) => b.id === m1.json.bookings[0].id)).toBe(false);
 
-    // 3) A player's email (any phone): theirs too.
+    // 3) A player's email (any phone): the booking lands in their app; they can't cancel it there.
     const q2 = await newUser('player');
     const m2 = await walk({ starts: [540], guestPhone: '01999000222', guestEmail: q2.email.toUpperCase() });
-    expect(m2.json.bookings[0].customer.guest).toBe(false);
-    expect(((await call('GET', '/v1/me/bookings', undefined, q2.accessToken)).json as Json[]).some((b) => b.id === m2.json.bookings[0].id)).toBe(true);
+    expect(m2.json.bookings[0].customer).toMatchObject({ name: 'Rahim Uddin', guest: false });
+    const mine = (await call('GET', '/v1/me/bookings', undefined, q2.accessToken)).json as Json[];
+    const got = mine.find((b) => b.id === m2.json.bookings[0].id);
+    expect(got).toMatchObject({ code: m2.json.bookings[0].code, method: 'the turf', status: 'confirmed' });
+    expect(got!.passToken).toMatch(/^TSP2\./);
+    expect((await call('POST', `/v1/bookings/${got!.id}/cancel`, {}, q2.accessToken)).status).toBe(403);
 
-    // Editing the guest's phone to a player's: the booking moves to that account.
-    const e = await call('PATCH', `/v1/owner/bookings/${gb.id}`, { guestPhone: p.phone }, o.accessToken);
+    // Editing the guest's phone to a player's: still a guest. Editing the email to theirs: it moves.
+    const e0 = await call('PATCH', `/v1/owner/bookings/${gb.id}`, { guestPhone: p.phone }, o.accessToken);
+    expect(e0.status, JSON.stringify(e0.json)).toBe(200);
+    expect(e0.json.customer.guest).toBe(true);
+    const e = await call('PATCH', `/v1/owner/bookings/${gb.id}`, { guestEmail: p.email }, o.accessToken);
     expect(e.status, JSON.stringify(e.json)).toBe(200);
     expect(e.json.customer.guest).toBe(false);
     expect(((await call('GET', '/v1/me/bookings', undefined, p.accessToken)).json as Json[]).some((b) => b.id === gb.id)).toBe(true);

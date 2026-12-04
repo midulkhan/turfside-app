@@ -12,6 +12,7 @@ import { payoutAccountShort } from '@/lib/payout';
 import { Card, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 const RANGES: { key: EarningsRange; label: string; span: string }[] = [
   { key: '24h', label: '24 hours', span: 'last 24 hours' },
@@ -31,6 +32,7 @@ export default function EarningsScreen() {
   const [range, setRange] = useState<EarningsRange>('7d');
   const q = useEarnings(range, filterId);
   const pending = useEntries('pending');
+  const pull = usePullToRefresh(() => Promise.all([q.refetch(), pending.refetch(), qc.invalidateQueries({ queryKey: qk.payoutAccount })]));
   // While a new range loads, show nothing rather than the last range's numbers.
   const e = q.data?.range === range ? q.data : undefined;
   const nb = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -66,14 +68,7 @@ export default function EarningsScreen() {
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}
         refreshControl={
-          <RefreshControl
-            refreshing={q.isRefetching}
-            onRefresh={() => {
-              void q.refetch();
-              void pending.refetch();
-              void qc.invalidateQueries({ queryKey: qk.payoutAccount });
-            }}
-          />
+          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }>
         {/* Everything made in the period: app money (after commission) plus walk-ins. */}
         <View style={{ backgroundColor: c.hero, borderRadius: 22, padding: 18, gap: 6 }}>

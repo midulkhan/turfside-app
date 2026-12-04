@@ -174,8 +174,13 @@ export function useBooking(id: string) {
   });
 }
 
-export function useNotifications() {
-  return useQuery({ queryKey: qk.notifications, queryFn: ({ signal }) => api.getNotifications(signal), staleTime: 60_000 });
+export function useNotifications(enabled = true) {
+  return useQuery({ queryKey: qk.notifications, queryFn: ({ signal }) => api.getNotifications(signal), staleTime: 60_000, enabled });
+}
+
+/** The bell's dot: any notification not read yet (signed-in players only). */
+export function useHasUnread(signedIn: boolean) {
+  return useNotifications(signedIn).data?.some((n) => !n.read) ?? false;
 }
 
 /** The notifications screen: 10 at a time, more as you scroll. Lives under qk.notifications, so the

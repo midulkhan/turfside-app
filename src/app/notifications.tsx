@@ -1,6 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
 import { BellRing, CreditCard, Megaphone, UsersRound } from 'lucide-react-native';
-import { useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 import { RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,7 +13,8 @@ import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
-import { useNotificationPages } from '@/features/api/queries';
+import * as api from '@/features/api/client';
+import { qk, useNotificationPages } from '@/features/api/queries';
 import type { NotificationItem } from '@/features/api/types';
 import { notificationTarget } from '@/features/notifications/open';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -39,6 +41,17 @@ export default function Notifications() {
   const insets = useSafeAreaInsets();
   // 10 at a time; the next 10 load as you near the bottom.
   const { data, isPending, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useNotificationPages();
+  // Seen: mark them read on the server once the list shows (new ones stay highlighted on this
+  // visit), and clear the bell's dot.
+  const qc = useQueryClient();
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded) return;
+    void api
+      .markNotificationsRead()
+      .then(() => qc.invalidateQueries({ queryKey: qk.notifications, exact: true }))
+      .catch(() => {});
+  }, [loaded, qc]);
   const items = useMemo(() => data?.pages.flat() ?? [], [data]);
   const pull = usePullToRefresh(refetch);
   const scrolled = useScrolled();

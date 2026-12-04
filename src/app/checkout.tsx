@@ -258,6 +258,19 @@ export default function Checkout() {
     if (!h || expired) return;
     setPaying(true);
     try {
+      // Part payment: check the turf's amount is still what this screen shows before paying.
+      if (partial && !isShare) {
+        const fresh = (await hold.refetch()).data?.partial;
+        if (!fresh?.available || fresh.now !== part!.now) {
+          setMode(fresh?.available ? 'partial' : 'full');
+          payKey.current = newIdempotencyKey();
+          Alert.alert(
+            'The turf changed part payment',
+            fresh?.available ? `You now pay ${formatTaka(fresh.now)} to book. Check the amount and pay again.` : 'This turf now takes full payment only. Check the amount and pay again.',
+          );
+          return;
+        }
+      }
       const returnUrl = Linking.createURL('payment-return');
       const { paymentId, checkoutUrl } = isShare
         ? await api.startSharePayment(matchId!, payKey.current, returnUrl)
@@ -319,6 +332,13 @@ export default function Checkout() {
       if (e instanceof ApiError && e.code === 'hold_expired') {
         if (hold.data) qc.invalidateQueries({ queryKey: ['hold', hold.data.holdId] });
         if (isShare) qc.invalidateQueries({ queryKey: qk.match(matchId!) });
+      }
+      // The turf changed part payment while you were here (switched off, or a new amount): reload
+      // the quote so the screen shows what bKash will really be asked for, and start on full.
+      if (partial && e instanceof ApiError && e.code === 'invalid' && hold.data) {
+        setMode('full');
+        payKey.current = newIdempotencyKey();
+        qc.invalidateQueries({ queryKey: ['hold', hold.data.holdId] });
       }
     } finally {
       setPaying(false);
@@ -442,7 +462,7 @@ export default function Checkout() {
               </Text>
             </View>
             <View style={styles.vrTall} />
-            <Pressable accessibilityRole="button" onPress={() => router.push('/profile')} style={styles.edit} hitSlop={8}>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/edit-profile')} style={styles.edit} hitSlop={8}>
               <Pencil size={15} color={colors.ink} strokeWidth={1.7} />
               <Text variant="label">Edit</Text>
             </Pressable>

@@ -10,12 +10,14 @@ import { taka, todayDhaka } from '@/lib/format';
 import { Badge, Button, Card, Empty, ErrorNote, Header, Loading, T } from '@/ui/kit';
 import { dayRange, editTournamentHref, STATUS, tournamentHref } from '@/ui/tournament/meta';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 export default function Tournaments() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { filterId } = useVenue();
   const q = useTournaments(filterId);
+  const pull = usePullToRefresh(q.refetch);
   const today = todayDhaka();
   const list = q.data ?? [];
   const current = list.filter((t) => t.endsOn >= today && t.status !== 'cancelled' && t.status !== 'completed');
@@ -32,7 +34,7 @@ export default function Tournaments() {
       />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}>
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         <T size={13} color={c.dim} style={{ paddingHorizontal: 4 }}>
           Host tournaments at your turf: entry fees, teams, prizes and rules in one place.
         </T>

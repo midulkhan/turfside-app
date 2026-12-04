@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, RefreshControl, SectionList, TextInput, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { useBookings, useStats } from '@/api/queries';
+import { useBookings, useIsStaff, useStats } from '@/api/queries';
 import type { Booking, BookingFilter } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { shareCsv } from '@/lib/csv';
@@ -130,7 +130,9 @@ export default function Bookings() {
 
   const base = filterFor(period, range);
   // A status choice narrows the period's list (Upcoming already means "not played yet").
-  const filter: BookingFilter = { ...base, status: status === 'all' ? base.status : status, venueId: filterId, source, q: q || undefined, limit: 30 };
+  // With Upcoming, another status (Checked in, Cancelled…) keeps to today on, not every past one.
+  const narrowed = period === 'upcoming' && status !== 'all' && status !== 'upcoming' ? { from: today } : {};
+  const filter: BookingFilter = { ...base, ...narrowed, status: status === 'all' ? base.status : status, venueId: filterId, source, q: q || undefined, limit: 30 };
   const list = useInfiniteQuery({
     queryKey: ['live', 'bookings', 'list', filter],
     queryFn: ({ pageParam, signal }) => api.bookings({ ...filter, cursor: pageParam }, signal),
@@ -173,6 +175,8 @@ export default function Bookings() {
   const todayQ = useBookings({ venueId: filterId, from: today, to: today, limit: 1 });
   const upQ = useBookings({ venueId: filterId, status: 'upcoming', limit: 1 });
   const week = useStats(filterId, mon, addDays(mon, 6));
+  // Staff don't see revenue (owner only): their panel counts bookings.
+  const staff = useIsStaff();
   const num = (n: number | undefined) => (n == null ? '–' : String(n));
 
   const upChip = (
@@ -211,15 +215,19 @@ export default function Bookings() {
         title="Bookings"
       />
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
-        <SummaryCard
-          label="Revenue this week"
-          value={week.data ? taka(week.data.current.revenue) : '–'}
-          side={{ value: num(upQ.data?.total), label: 'upcoming' }}
-          chips={[
-            { label: `${num(todayQ.data?.total)} today`, tone: 'lime' },
-            { label: `${num(week.data?.current.bookings)} this week` },
-          ]}
-        />
+        {staff ? (
+          <SummaryCard label="Bookings today" value={num(todayQ.data?.total)} side={{ value: num(upQ.data?.total), label: 'upcoming' }} chips={[]} />
+        ) : (
+          <SummaryCard
+            label="Revenue this week"
+            value={week.data ? taka(week.data.current.revenue) : '–'}
+            side={{ value: num(upQ.data?.total), label: 'upcoming' }}
+            chips={[
+              { label: `${num(todayQ.data?.total)} today`, tone: 'lime' },
+              { label: `${num(week.data?.current.bookings)} this week` },
+            ]}
+          />
+        )}
         {/* Search, with the filter button beside it (filters live in a side panel, not a wall of pills). */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 46, borderRadius: 23, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, paddingHorizontal: 14 }}>
@@ -341,7 +349,7 @@ export default function Bookings() {
             tintColor={c.dim}
             onRefresh={() => {
               setPulling(true);
-              void Promise.all([list.refetch(), todayQ.refetch(), upQ.refetch(), week.refetch()]).finally(() => setPulling(false));
+              void Promise.all([list.refetch(), todayQ.refetch(), upQ.refetch(), staff ? null : week.refetch()]).finally(() => setPulling(false));
             }}
           />
         }

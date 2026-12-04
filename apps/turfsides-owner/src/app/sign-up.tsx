@@ -172,9 +172,15 @@ export default function SignUp() {
               <PrimaryButton label="Create account" onPress={() => void submit()} loading={busy} disabled={code.length !== 6} />
               <Resend
                 onResend={async () => {
-                  const r = await api.codeResend(ticket);
-                  setTicket(r.ticket);
-                  setDevCode(r.devCode);
+                  setError(null);
+                  try {
+                    const r = await api.codeResend(ticket);
+                    setTicket(r.ticket);
+                    setDevCode(r.devCode);
+                  } catch (e) {
+                    setError(message(e));
+                    throw e; // keeps the Resend timer from restarting
+                  }
                 }}
               />
             </View>

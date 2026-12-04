@@ -10,6 +10,7 @@ import { addDays, monthTitle, rangeLabel, relDay, shortDay, taka, todayDhaka, we
 import { Card, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /**
  * Daily summary: bookings, what came in and what's still owed, for a day, a week or a month.
@@ -43,6 +44,7 @@ export default function Money() {
   const [offset, setOffset] = useState(0);
   const r = rangeFor(period, offset, today);
   const sum = useSummary(filterId, r.from, r.to, !staff);
+  const pull = usePullToRefresh(sum.refetch);
 
   if (staff) {
     return (
@@ -59,7 +61,7 @@ export default function Money() {
       <Header title="Daily summary" subtitle="Bookings and money in" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={sum.isRefetching} onRefresh={() => void sum.refetch()} />}>
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         {venues.length > 1 ? (
           <View style={{ flexDirection: 'row' }}>
             <TurfPicker />

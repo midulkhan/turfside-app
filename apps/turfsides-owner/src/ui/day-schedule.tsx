@@ -13,6 +13,7 @@ import { WeekStrip } from '@/ui/week-strip';
 import { SessionTimeline, useSessionActions } from '@/ui/session-row';
 import { setQuickDay } from '@/ui/quick-actions';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /**
  * The day sheet of one turf (design: "Today"): the light header with the day's numbers, Walk-in
@@ -40,6 +41,7 @@ export function DaySchedule({
   const [day, setDay] = useState(initialDay && /^\d{4}-\d{2}-\d{2}$/.test(initialDay) ? initialDay : today);
   const { venue } = useVenue();
   const q = useDaySheet(venue?.id, day);
+  const pull = usePullToRefresh(() => (onRefresh?.(), q.refetch()));
   const staff = useIsStaff();
   const buttons = !quickActions || staff;
   useFocusEffect(
@@ -99,14 +101,7 @@ export function DaySchedule({
         stickyHeaderIndices={[buttons ? 2 : 1]}
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         refreshControl={
-          <RefreshControl
-            refreshing={q.isRefetching}
-            onRefresh={() => {
-              void q.refetch();
-              onRefresh?.();
-            }}
-            tintColor={c.dim}
-          />
+          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />
         }
       >
         <View>
@@ -123,7 +118,8 @@ export function DaySchedule({
           </View>
         </View>
 
-        {!buttons ? null : quickActions ? (
+        {/* Staff can add walk-ins but not close time (owner only). */}
+        {!buttons ? null : quickActions || staff ? (
         <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
           <Button small label="Walk-in" icon={(fg) => <Plus size={15} color={fg} />} style={{ flex: 1, minHeight: 36 }} disabled={!openCount} onPress={() => router.push({ pathname: '/walkin', params: { day } })} />
         </View>
@@ -152,8 +148,8 @@ export function DaySchedule({
             <SessionTimeline
               sessions={sheet.sessions}
               day={day}
-              onReopen={reopenNow}
-              onClose={closeOne}
+              onReopen={staff ? undefined : reopenNow}
+              onClose={staff ? undefined : closeOne}
               mark={firstUpcoming > 0 ? { index: firstUpcoming, ref: upcomingRef, onLayout: scrollToUpcoming } : undefined}
             />
           )}

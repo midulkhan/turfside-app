@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ApiError } from '../errors';
 import { sendWalkinTicket } from '../services/booking-emails';
+import { remembered } from '../services/bookings';
 import * as dash from '../services/owner-dash';
 import * as payouts from '../services/payouts';
 import { ticketForOwner } from '../services/tickets';
@@ -105,15 +106,20 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   });
   app.get('/v1/owner/bookings/:id', owner, async (req) => forStaff(req, await dash.getBooking(me(req), id(req))));
   app.post('/v1/owner/bookings', write, async (req) => {
-    const r = await dash.createWalkin(me(req), parse(dash.walkinInput, req.body));
+    // The app sends an Idempotency-Key: a retry after a timeout gets the walk-in it already made.
+    const key = req.headers['idempotency-key'];
+    const body = parse(dash.walkinInput, req.body);
+    const r = await remembered(typeof key === 'string' ? key : undefined, req.user!.userId, 'owner-walkin', () => dash.createWalkin(me(req), body));
     return { ...r, bookings: r.bookings.map((b) => forStaff(req, b)) };
   });
   // Edit a booking the owner added (walk-in / phone). App bookings can't be edited.
-  app.patch('/v1/owner/bookings/:id', write, async (req) => dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body)));
+  app.patch('/v1/owner/bookings/:id', write, async (req) =>
+    forStaff(req, await dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body))),
+  );
   app.post('/v1/owner/bookings/:id/cancel', write, async (req) =>
     dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason),
   );
-  app.post('/v1/owner/bookings/:id/check-in', write, async (req) => dash.checkIn(me(req), id(req)));
+  app.post('/v1/owner/bookings/:id/check-in', write, async (req) => forStaff(req, await dash.checkIn(me(req), id(req))));
   // Walk-in reminders (email, and SMS when set up) about a day before each game: on or off.
   app.get('/v1/owner/walkin-settings', owner, async (req) => reminders.getReminderSetting(me(req)));
   app.put('/v1/owner/walkin-settings', write, async (req) =>
@@ -138,7 +144,8 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   // A day's sessions with who has them (never cached: live, like player slots)
   app.get('/v1/owner/venues/:id/day', owner, async (req) => {
     const v = parse(venueParam, req.params).id;
-    return dash.daySheet(me(req), v, parse(z.object({ day: dash.dayKey }), req.query).day);
+    const sheet = await dash.daySheet(me(req), v, parse(z.object({ day: dash.dayKey }), req.query).day);
+    return req.user!.staff ? { ...sheet, sessions: sheet.sessions.map((s) => ({ ...s, booking: s.booking && forStaff(req, s.booking) })) } : sheet;
   });
 
   // Closures
@@ -219,8 +226,8 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   });
 
   // Inbox
-  app.get('/v1/owner/notifications', owner, async (req) => dash.notifications(me(req)));
-  app.post('/v1/owner/notifications/seen', write, async (req) => dash.markNotificationsSeen(me(req)));
+  app.get('/v1/owner/notifications', owner, async (req) => dash.notifications(me(req), 40, self(req)));
+  app.post('/v1/owner/notifications/seen', write, async (req) => dash.markNotificationsSeen(self(req)));
 
   // Public: a turf's upcoming tournaments (players; the app can show them later).
   app.get('/v1/venues/:id/tournaments', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) =>

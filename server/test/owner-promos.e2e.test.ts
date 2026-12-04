@@ -138,6 +138,16 @@ d('promo codes', () => {
     await call('DELETE', `/v1/holds/${h3.json.holdId}`, undefined, p2.accessToken);
     expect((await call('PATCH', `/v1/owner/promos/${id}`, { active: true }, o2.accessToken)).status).toBe(404);
     expect((await call('GET', '/v1/owner/promos', undefined, o2.accessToken)).json.items).toHaveLength(1);
+
+    // An amount off bigger than the cart takes at most 90%: never a free (unpayable) cart.
+    await call('POST', '/v1/owner/promos', { code: 'HUGE', kind: 'amount', value: 50_000 }, o.accessToken);
+    const p3 = await newUser('player');
+    const h4 = await call('POST', '/v1/holds', { slotIds: [slots[9].id] }, p3.accessToken, { 'Idempotency-Key': randomUUID() });
+    const huge = await call('PUT', `/v1/holds/${h4.json.holdId}/promo`, { code: 'HUGE' }, p3.accessToken);
+    expect(huge.status, JSON.stringify(huge.json)).toBe(200);
+    expect(huge.json.total).toBe(12000);
+    expect(huge.json.promo).toEqual({ code: 'HUGE', discount: 108000 });
+    await call('DELETE', `/v1/holds/${h4.json.holdId}`, undefined, p3.accessToken);
   });
 
   it('a special-day price beats the usual price on that date', async () => {

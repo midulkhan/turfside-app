@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_URL } from '@/api/http';
@@ -48,7 +48,7 @@ export default function Settings() {
                 About a day before each game, by email{walkin.data.sms ? ' and SMS' : ''}, with their ticket. Weekly bookings get one each week.
               </T>
             </View>
-            <Switch value={walkin.data.reminders} onValueChange={(on) => setWalkin.mutate(on)} accessibilityLabel="Remind walk-in customers" />
+            <Switch value={walkin.data.reminders} onValueChange={(on) => setWalkin.mutate(on, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })} accessibilityLabel="Remind walk-in customers" />
           </Card>
         ) : null}
 

@@ -132,7 +132,7 @@ function OfferCard({ o }: { o: Offer }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Switch
             value={o.active}
-            onValueChange={(active) => update.mutate({ id: o.id, active })}
+            onValueChange={(active) => update.mutate({ id: o.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })}
             accessibilityLabel={`Turn ${o.name} ${o.active ? 'off' : 'on'}`}
           />
           <T size={13}>{o.active ? 'On' : 'Off'}</T>
@@ -149,7 +149,7 @@ function OfferCard({ o }: { o: Offer }) {
                 : 'Prices go back to normal straight away.',
               [
                 { text: 'Keep', style: 'cancel' },
-                { text: o.bookings ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(o.id) },
+                { text: o.bookings ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(o.id, { onError: (e) => Alert.alert('Couldn’t do that', e.message) }) },
               ],
             )
           }

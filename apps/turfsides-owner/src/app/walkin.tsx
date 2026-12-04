@@ -20,7 +20,7 @@ import type { Booking, SeriesResult } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
 import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
-import { Button, Card, Empty, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
 import { TimesList } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
@@ -117,6 +117,9 @@ export default function Walkin() {
     );
   };
 
+  const upcoming = (sheet.data?.sessions ?? []).filter((s) => !s.past);
+  const overCount = (sheet.data?.sessions.length ?? 0) - upcoming.length;
+
   if (done) return <Done bookings={done.bookings} series={done.series} />;
 
   return (
@@ -134,20 +137,32 @@ export default function Walkin() {
           onLayout={(e) => {
             at.current.sessions = e.nativeEvent.layout.y;
           }}>
-          <T size={13} weight="semibold" color={c.dim}>
-            {open.length ? 'Pick one or more open sessions' : 'Nothing open this day: every session is booked, closed or over'}
-          </T>
-          {sheet.isPending ? (
+          {sheet.data ? (
+            <T size={13} weight="semibold" color={c.dim}>
+              {open.length ? 'Pick one or more open sessions' : 'Nothing open this day: every session is booked, closed or over'}
+            </T>
+          ) : null}
+          {sheet.error && !sheet.data ? (
+            <ErrorNote error={sheet.error} onRetry={() => sheet.refetch()} />
+          ) : !sheet.data ? (
             <Loading />
-          ) : !sheet.data?.sessions.length ? (
+          ) : !sheet.data.sessions.length ? (
             <Empty title="No sessions this day" body="This day has no sessions set." />
           ) : (
-            <SessionTimeline
-              sessions={sheet.data?.sessions ?? []}
-              day={day}
-              grouped={false}
-              select={{ picked, onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }}
-            />
+            <>
+              {/* Sessions that are over can't take a walk-in: leave them out so the open ones come first. */}
+              {overCount ? (
+                <T size={12.5} color={c.dim}>
+                  {overCount} earlier {overCount === 1 ? 'session is' : 'sessions are'} over
+                </T>
+              ) : null}
+              <SessionTimeline
+                sessions={upcoming}
+                day={day}
+                grouped={false}
+                select={{ picked, onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }}
+              />
+            </>
           )}
           {tried && problems.sessions ? (
             <T size={12} color={c.danger}>
@@ -240,7 +255,7 @@ export default function Walkin() {
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <T size={12} color={c.dim}>
-              Listed price {taka(listed)}.{custom ? '' : ' Change the amount for a discount.'}
+              {chosen.length ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}` : 'Pick a session to see its price.'}
             </T>
             {custom && amountNum !== listed ? (
               <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAmount(null)}>

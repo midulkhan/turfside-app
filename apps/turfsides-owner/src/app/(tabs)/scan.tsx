@@ -29,9 +29,7 @@ const errorText = (e: unknown) =>
       ? 'This QR isn’t a valid TurfSides ticket, or it has expired.'
       : e.code === 'forbidden'
         ? 'This ticket is for a turf that isn’t yours.'
-        : e.code === 'conflict'
-          ? 'This pass was already used.'
-          : e.message
+        : e.message // conflict: the server says why (already used, cancelled, over)
     : 'Couldn’t check this ticket. Try again.';
 
 /** Scan a player's ticket QR at the gate: show it at once, confirm with the server, then admit. */

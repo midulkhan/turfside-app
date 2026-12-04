@@ -14,6 +14,7 @@ import { Badge, Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments
 import { NewOffer, OffersTab } from '@/ui/offers';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 const STATE: Record<Promo['state'], { label: string; tone: 'success' | 'neutral' | 'info' | 'warning' }> = {
   live: { label: 'Live', tone: 'success' },
@@ -36,6 +37,7 @@ export default function Promos() {
   // From the floating +: open straight on a new offer.
   const { new: start } = useLocalSearchParams<{ new?: string }>();
   const [tab, setTab] = useState<'offers' | 'codes'>('offers');
+  const pull = usePullToRefresh(() => (tab === 'offers' ? offers.refetch() : list.refetch()));
   const [adding, setAdding] = useState(false);
   const [addingOffer, setAddingOffer] = useState(start === 'offer');
 
@@ -45,10 +47,7 @@ export default function Promos() {
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
         refreshControl={
-          <RefreshControl
-            refreshing={tab === 'offers' ? offers.isRefetching : list.isRefetching}
-            onRefresh={() => void (tab === 'offers' ? offers.refetch() : list.refetch())}
-          />
+          <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />
         }>
         <Segments
           items={[
@@ -163,7 +162,7 @@ function PromoCard({ p }: { p: Promo }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Switch
             value={p.active}
-            onValueChange={(active) => update.mutate({ id: p.id, active })}
+            onValueChange={(active) => update.mutate({ id: p.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })}
             accessibilityLabel={`Turn ${p.code} ${p.active ? 'off' : 'on'}`}
           />
           <T size={13}>{p.active ? 'On' : 'Off'}</T>
@@ -180,7 +179,7 @@ function PromoCard({ p }: { p: Promo }) {
                 : 'Players can’t use it any more.',
               [
                 { text: 'Keep', style: 'cancel' },
-                { text: p.uses ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(p.id) },
+                { text: p.uses ? 'Switch off' : 'Delete', style: 'destructive', onPress: () => del.mutate(p.id, { onError: (e) => Alert.alert('Couldn’t do that', e.message) }) },
               ],
             )
           }

@@ -12,6 +12,7 @@ import { PitchIcon } from '@/ui/auth';
 import { Button, Card, Empty, ErrorNote, Header, Loading, Sheet, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { StatusBadge } from '@/ui/turf/top';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 const open = (id: string) => router.push(`/turf/${id}` as Href);
 
@@ -20,6 +21,7 @@ export default function Turfs() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const q = useVenues();
+  const pull = usePullToRefresh(q.refetch);
   const list = q.data ?? [];
 
   return (
@@ -31,7 +33,7 @@ export default function Turfs() {
       />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={c.dim} />}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />}
       >
         {q.isPending ? (
           <Loading label="Loading turfs…" />

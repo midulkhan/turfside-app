@@ -59,8 +59,10 @@ export default function Reviews() {
             {q.data?.items.length ? (
               q.data.items.map((r) => (
                 <Card key={r.id} style={{ gap: 4 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <T weight="semibold">{r.author}</T>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <T weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
+                      {r.author}
+                    </T>
                     <T color={c.limeText}>{'★'.repeat(r.rating)}</T>
                   </View>
                   <T size={12} color={c.dim}>

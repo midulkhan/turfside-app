@@ -88,8 +88,12 @@ export const useTicket = (id: string | undefined, enabled: boolean) =>
     staleTime: 60_000,
   });
 
-export const useStats = (venueId: string | undefined, from: string, to: string) =>
-  useQuery({ queryKey: qk.stats(venueId, from, to), queryFn: ({ signal }) => api.stats({ venueId, from, to }, signal), staleTime: 30_000 });
+/** Owner only (staff get 403): waits for the role, and never runs for staff. */
+const useOwnerOnly = () => useRole().data?.role === 'owner';
+export const useStats = (venueId: string | undefined, from: string, to: string) => {
+  const owner = useOwnerOnly();
+  return useQuery({ queryKey: qk.stats(venueId, from, to), queryFn: ({ signal }) => api.stats({ venueId, from, to }, signal), staleTime: 30_000, enabled: owner });
+};
 
 export const useEarnings = (range: EarningsRange, venueId?: string) =>
   useQuery({ queryKey: qk.earnings(range, venueId), queryFn: ({ signal }) => api.earnings(range, venueId, signal), staleTime: 30_000 });
@@ -118,8 +122,10 @@ export const useInbox = () =>
 
 export const useReviews = (venueId?: string) =>
   useQuery({ queryKey: qk.reviews(venueId), queryFn: ({ signal }) => api.reviews(venueId, undefined, signal), staleTime: 60_000 });
-export const useTournaments = (venueId?: string) =>
-  useQuery({ queryKey: qk.tournaments(venueId), queryFn: ({ signal }) => api.tournaments(venueId, signal), staleTime: 30_000 });
+export const useTournaments = (venueId?: string) => {
+  const owner = useOwnerOnly();
+  return useQuery({ queryKey: qk.tournaments(venueId), queryFn: ({ signal }) => api.tournaments(venueId, signal), staleTime: 30_000, enabled: owner });
+};
 export const useVenueDetail = (id: string | undefined) =>
   useQuery({ queryKey: qk.venue(id ?? ''), queryFn: ({ signal }) => api.venue(id!, signal), enabled: !!id, staleTime: 60_000 });
 export const useTournament = (id: string | undefined) =>

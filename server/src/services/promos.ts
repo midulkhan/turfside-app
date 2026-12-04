@@ -212,7 +212,9 @@ function split(amount: number, weights: number[]) {
 async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
   const { slots, base, addons, extras, subtotal } = await cartParts(c, orderId);
   const addonShare = split(extras, base);
-  const discount = !promo ? 0 : promo.kind === 'percent' ? Math.floor((subtotal * promo.value) / 100) : Math.min(promo.value, subtotal);
+  // An amount off never takes more than 90% (the most a percent code can): a free cart can't go
+  // through bKash, and the turf still gets something for the slot.
+  const discount = !promo ? 0 : promo.kind === 'percent' ? Math.floor((subtotal * promo.value) / 100) : Math.min(promo.value, Math.floor((subtotal * 90) / 100));
   const off = split(discount, base.map((b, i) => b + addonShare[i]!));
   for (const [i, x] of slots.entries())
     await c.query('update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1', [

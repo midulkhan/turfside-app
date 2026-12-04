@@ -245,6 +245,8 @@ export const cancelBooking = (id: string) => request<{ ok: true }>('POST', `/v1/
 
 export const getNotifications = (signal?: AbortSignal) =>
   request<NotificationItem[]>('GET', '/v1/me/notifications', { auth: 'required', signal });
+/** Marks every notification read (when the list is opened). */
+export const markNotificationsRead = () => request<{ ok: true; marked: number }>('POST', '/v1/me/notifications/read', { auth: 'required', body: {} });
 
 /** Notifications a page at a time, newest first. `before`: the last item's cursor from the previous page. */
 export const NOTIFICATION_PAGE = 10;

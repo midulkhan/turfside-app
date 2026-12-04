@@ -88,5 +88,16 @@ d('part payment per turf', () => {
     expect(st.status).toBe('confirmed');
     const b = (await call('GET', `/v1/bookings/${st.bookingId}`, undefined, u.accessToken)).json;
     expect(b).toMatchObject({ payMode: 'partial', amountPaid: 60_000, dueAtVenue: 180_000 });
+
+    // The payout is what TurfSides received (the advance) less its fee on the full price; the rest
+    // was paid at the turf. Before, it paid the full price less the fee.
+    const e = (await call('GET', '/v1/owner/earnings?range=7d', undefined, o.accessToken)).json;
+    const fee = Math.floor((240_000 * e.commissionPercent * 100 + 5000) / 10000);
+    expect(e.balance.pending).toBe(60_000 - fee);
+    expect(e.balance.nextPayout).toBe(60_000 - fee);
+    const entries = (await call('GET', '/v1/owner/earnings/entries', undefined, o.accessToken)).json.items as Json[];
+    expect(entries.reduce((t, x) => t + x.gross, 0)).toBe(240_000);
+    expect(entries.reduce((t, x) => t + x.collected, 0)).toBe(60_000);
+    expect(entries.reduce((t, x) => t + x.payable, 0)).toBe(60_000 - fee);
   });
 });

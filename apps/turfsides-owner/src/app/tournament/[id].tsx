@@ -12,12 +12,14 @@ import { Badge, Button, Card, ErrorNote, Header, Loading, SectionTitle, T, goBac
 import { dayRange, editTournamentHref, hours, sportLabel, STATUS } from '@/ui/tournament/meta';
 import { TeamSheet, teamBody } from '@/ui/tournament/team-sheet';
 import { useTheme } from '@/ui/theme';
+import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 export default function TournamentDetail() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useTournament(id);
+  const pull = usePullToRefresh(q.refetch);
   const del = useDeleteTournament();
   const [sheet, setSheet] = useState<{ team: Team | null } | null>(null);
   const t = q.data;
@@ -66,7 +68,7 @@ export default function TournamentDetail() {
       />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}>
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         {t.coverUrl ? (
           <Image
             source={{ uri: t.coverUrl }}
