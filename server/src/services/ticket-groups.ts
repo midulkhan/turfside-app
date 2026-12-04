@@ -14,6 +14,16 @@ import { instant } from '../lib/time';
 type Timed = { day: string; start: number; end: number };
 export type TicketSlot = Timed & { id: string; status: string };
 
+/**
+ * What's still owed on a walk-in at the turf (poisha): the order's price less what the turf took
+ * (orders.paid_amount; null = paid in full). 0 for app bookings and older walk-ins without an order.
+ */
+export async function walkinDue(orderId: string | null | undefined, source: string | null | undefined) {
+  if (source !== 'walkin' || !orderId) return 0;
+  const o = await one<{ due: string }>('select greatest(0, total - coalesce(paid_amount, total)) due from orders where id = $1', [orderId]);
+  return Number(o?.due ?? 0);
+}
+
 const SHOWN = "status in ('confirmed','checked_in','completed','cancelled')";
 const isCancelled = (s: { status: string }) => s.status === 'cancelled';
 

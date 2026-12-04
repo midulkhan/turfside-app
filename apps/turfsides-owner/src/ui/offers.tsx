@@ -202,13 +202,15 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
 
   const n = Number(percent);
   const pctOk = Number.isInteger(n) && n >= 1 && n <= 90;
-  const timesOk = !hours || (isTime(from) && isTime(to) && toMin(to) > toMin(from));
+  // An end at or before the start runs past midnight (11:00 PM – 2:00 AM); sent as minutes past 24:00.
+  const timesOk = !hours || (isTime(from) && isTime(to) && toMin(to) !== toMin(from));
+  const endMin = (f: string, t: string) => (toMin(t) > toMin(f) ? toMin(t) : toMin(t) + 1440);
   const ok = name.trim().length >= 2 && pctOk && days.length > 0 && timesOk && (!only || only.length > 0);
   const weekdays = days.length === 7 ? null : days;
   const preview = offerRules({
     weekdays,
     from: hours && timesOk ? toMin(from) : null,
-    to: hours && timesOk ? toMin(to) : null,
+    to: hours && timesOk ? endMin(from, to) : null,
     startsOn: dates ? range.from : null,
     endsOn: dates ? range.to || range.from : null,
   });
@@ -230,7 +232,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
         venueIds: only && only.length < venues.length ? only : null,
         weekdays,
         from: hours ? toMin(from) : null,
-        to: hours ? toMin(to) : null,
+        to: hours ? endMin(from, to) : null,
         startsOn: dates ? range.from : null,
         endsOn: dates ? range.to || range.from : null,
       },
@@ -243,7 +245,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
     );
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="New offer">
+    <Sheet visible={visible} onClose={onClose} title="New offer" scrolls={false}>
       <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={{ flex: 2 }}>
@@ -290,8 +292,8 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
             </View>
             <T size={12} color={timesOk ? c.dim : c.danger}>
               {timesOk
-                ? 'Sessions that start in this window get it. 24-hour time, e.g. 07:00 to 12:00.'
-                : 'The end time must be after the start.'}
+                ? 'Sessions that start in this window get it. 24-hour time, e.g. 07:00 to 12:00, or 23:00 to 02:00 past midnight.'
+                : 'Use two different times.'}
             </T>
           </View>
         ) : null}

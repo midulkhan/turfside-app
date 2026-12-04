@@ -37,6 +37,9 @@ async function call(method: string, path: string, body?: unknown, token?: string
 }
 
 const day0 = (slotId: string) => slotId.split(':')[1];
+// The calendar date people read: a session past midnight (start ≥ 1440) is on the next day.
+const calendarDay = (slot: { id: string; start: number }) =>
+  slot.start >= 1440 ? new Date(Date.parse(`${day0(slot.id)}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10) : day0(slot.id);
 const phone = () => `17${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 
 async function newUser(name = 'Test Player', email = freshEmail()) {
@@ -53,7 +56,7 @@ async function freeSlot(venueId = 'v_bashundhara', offset = 1) {
   const r = await call('GET', `/v1/venues/${venueId}/slots?day=${day}`);
   const slot = r.json.slots.find((s: Json) => s.status === 'available');
   expect(slot).toBeTruthy();
-  return slot as { id: string; price: number };
+  return slot as { id: string; price: number; start: number };
 }
 
 d('TurfSides API', () => {
@@ -159,10 +162,14 @@ d('TurfSides API', () => {
     expect(ok.status).toBe(200);
     const r1 = await call('POST', '/v1/auth/refresh', { refreshToken: ok.json.refreshToken });
     expect(r1.status).toBe(200);
-    const reuse = await call('POST', '/v1/auth/refresh', { refreshToken: ok.json.refreshToken });
-    expect(reuse.status).toBe(401);
-    const after = await call('POST', '/v1/auth/refresh', { refreshToken: r1.json.refreshToken });
-    expect(after.status).toBe(401); // whole family revoked after reuse
+    // The phone never got r1 (lost answer): the old token, used again before r1 was, carries on.
+    const retry = await call('POST', '/v1/auth/refresh', { refreshToken: ok.json.refreshToken });
+    expect(retry.status).toBe(200);
+    const next = await call('POST', '/v1/auth/refresh', { refreshToken: retry.json.refreshToken });
+    expect(next.status).toBe(200);
+    // r1 coming back after the login moved on twice means a copy is in use: every session ends.
+    expect((await call('POST', '/v1/auth/refresh', { refreshToken: r1.json.refreshToken })).status).toBe(401);
+    expect((await call('POST', '/v1/auth/refresh', { refreshToken: next.json.refreshToken })).status).toBe(401);
   });
 
   it('auth: wrong sign-up code is rejected; protected routes need a token', async () => {
@@ -275,7 +282,7 @@ d('TurfSides API', () => {
     // The QR carries the ticket itself: "TSP2.<signature>.<ticket JSON>".
     expect(booking.json.passToken).toMatch(/^TSP2\.[\w-]{22}\.\{/);
     const ticket = JSON.parse(booking.json.passToken.slice(booking.json.passToken.indexOf('{')));
-    expect(ticket).toMatchObject({ v: 2, code: booking.json.code, venue: expect.any(String), date: day0(slot.id), paid: slot.price / 100, via: 'bKash' });
+    expect(ticket).toMatchObject({ v: 2, code: booking.json.code, venue: expect.any(String), date: calendarDay(slot), paid: slot.price / 100, via: 'bKash' });
     expect(ticket.from).toMatch(/^\d\d:\d\d$/);
     expect(ticket.phone).toMatch(/^\d{3}\*+\d{3}$/); // masked
     expect(ticket.exp * 1000).toBeGreaterThan(Date.now());

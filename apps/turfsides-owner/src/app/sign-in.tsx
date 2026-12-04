@@ -89,8 +89,8 @@ export default function SignIn() {
   const resend = async () => {
     setError(null);
     try {
+      // The same ticket stays valid: only the code changes.
       const r = await api.codeResend(ticket);
-      setTicket(r.ticket);
       setDevCode(r.devCode);
     } catch (e) {
       fail(e);

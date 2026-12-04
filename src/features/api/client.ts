@@ -172,17 +172,31 @@ export const getMyHolds = (signal?: AbortSignal) => request<Hold[]>('GET', '/v1/
  */
 /** `note`: the customer's note to the turf (up to 300 characters); the owner sees it with the booking. */
 /** `mode`: 'partial' pays the turf's amount per slot now and the rest at the turf. */
-export const startPayment = (holdId: string, idempotencyKey: string, returnUrl?: string, note?: string, mode: 'full' | 'partial' = 'full') =>
+/** `expectedAmount`: what the pay button showed (poisha); the server refuses if the cart now costs something else. */
+export const startPayment = (
+  holdId: string,
+  idempotencyKey: string,
+  returnUrl?: string,
+  note?: string,
+  mode: 'full' | 'partial' = 'full',
+  expectedAmount?: number,
+) =>
   request<{ paymentId: string; checkoutUrl: string | null }>('POST', '/v1/payments', {
     auth: 'required',
-    body: { holdId, returnUrl, mode, ...(note ? { note } : {}) },
+    body: { holdId, returnUrl, mode, ...(note ? { note } : {}), ...(expectedAmount ? { expectedAmount } : {}) },
     idempotencyKey,
     timeoutMs: 30_000,
   });
 
 /** Ask the server to verify the payment with bKash. Idempotent; safe to poll. */
 export const getPaymentStatus = (paymentId: string) =>
-  request<{ status: 'pending' | 'confirmed' | 'failed'; bookingId?: string; kind?: 'share'; matchId?: string }>('GET', `/v1/payments/${enc(paymentId)}`, {
+  request<{
+    /** refund_pending/refunded: bKash took the money but the slot or spot was gone, so it goes back. */
+    status: 'pending' | 'confirmed' | 'failed' | 'refund_pending' | 'refunded';
+    bookingId?: string;
+    kind?: 'share';
+    matchId?: string;
+  }>('GET', `/v1/payments/${enc(paymentId)}`, {
     auth: 'required',
     timeoutMs: 30_000,
   });

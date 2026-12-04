@@ -240,31 +240,66 @@ export async function loginResend(challenge: string, ip: string, realm: Realm = 
   return { otpRequired: true as const, challenge: loginChallenge(phone, realm), ...sent };
 }
 
-/** Refresh-token rotation with reuse detection: a stolen, already-used token revokes the whole family. */
+/**
+ * Refresh-token rotation with reuse detection: a stolen, already-used token revokes the whole family.
+ * The old session is locked, used up and replaced in one transaction, so two refreshes with the
+ * same token can't both get a new session: the second one sees it was already used.
+ */
 export async function refresh(token: string, meta: { ip: string; ua?: string; device?: string }, realm: Realm = 'player') {
   const S = T(realm).sessions;
-  const s = await one<{ id: string; user_id: string; expires_at: Date; revoked_at: Date | null; replaced_by: string | null }>(
-    `select id, user_id, expires_at, revoked_at, replaced_by from ${S} where refresh_hash = $1`,
-    [sha256(token)],
-  );
-  if (!s) throw new ApiError('unauthorized', 'Please sign in again.');
-  // An already-rotated token coming back means it was copied: end every session (theft response).
-  if (s.replaced_by) {
-    await q(`update ${S} set revoked_at = now() where user_id = $1 and revoked_at is null`, [s.user_id]);
-    throw new ApiError('unauthorized', 'Please sign in again.');
-  }
-  // Simply signed out (this device, or from another device): just ask to sign in again.
-  if (s.revoked_at) throw new ApiError('unauthorized', 'Please sign in again.');
-  if (new Date(s.expires_at) < new Date()) throw new ApiError('unauthorized', 'Please sign in again.');
-  const u = await one<UserRow>(`select ${T(realm).cols} from ${T(realm).users} where id = $1 and deleted_at is null`, [s.user_id]);
-  if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
-  const next = await createSession(u, meta, realm);
-  const nextId = await one<{ id: string }>(`select id from ${S} where refresh_hash = $1`, [sha256(next.refreshToken)]);
-  await q(`update ${S} set replaced_by = $2, revoked_at = now() where id = $1`, [s.id, nextId!.id]);
-  // The phone's push registration belongs to the login, not to one rotation of it: carry it over,
-  // or pushes stop a few minutes after opening the app (the old session reads as signed out).
-  await q(`update ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} set session_id = $2 where session_id = $1`, [s.id, nextId!.id]);
-  return next;
+  const out = await tx(async (c) => {
+    const s = (
+      await c.query<{ id: string; user_id: string; expires_at: Date; revoked_at: Date | null; replaced_by: string | null }>(
+        `select id, user_id, expires_at, revoked_at, replaced_by from ${S} where refresh_hash = $1 for update`,
+        [sha256(token)],
+      )
+    ).rows[0];
+    if (!s) return { error: 'gone' as const };
+    // The session this refresh continues: normally this one; for a rotated token, the one it became.
+    let from = s.id;
+    if (s.replaced_by) {
+      // A rotated token coming back. If the token it was swapped for has never been used, the phone
+      // just never got the answer (bad network, app sent to the background, a timeout, two refreshes
+      // at once): carry on from that one instead of signing the player out.
+      const next = (
+        await c.query<{ id: string; expires_at: Date; revoked_at: Date | null; replaced_by: string | null }>(
+          `select id, expires_at, revoked_at, replaced_by from ${S} where id = $1 for update`,
+          [s.replaced_by],
+        )
+      ).rows[0];
+      if (next && !next.replaced_by && !next.revoked_at && new Date(next.expires_at) > new Date()) {
+        from = next.id;
+      } else if (next?.replaced_by) {
+        // The new token was used too, so two copies are in use: end every session (theft response).
+        await c.query(`update ${S} set revoked_at = now() where user_id = $1 and revoked_at is null`, [s.user_id]);
+        console.warn(`[auth] ${realm} refresh token reused after rotation; signed out user ${s.user_id}`);
+        return { error: 'reused' as const };
+      } else return { error: 'gone' as const }; // signed out or expired since
+    } else if (s.revoked_at || new Date(s.expires_at) < new Date()) {
+      // Simply signed out (this device, or from another device): just ask to sign in again.
+      return { error: 'gone' as const };
+    }
+    const u = (await c.query<UserRow>(`select ${T(realm).cols} from ${T(realm).users} where id = $1 and deleted_at is null`, [s.user_id])).rows[0];
+    if (!u) return { error: 'gone' as const };
+    const refreshToken = randomToken(32);
+    const next = (
+      await c.query<{ id: string }>(
+        `insert into ${S} (user_id, refresh_hash, expires_at, user_agent, ip, device) values ($1,$2, now() + make_interval(days => $3), $4, $5, $6) returning id`,
+        [u.id, sha256(refreshToken), REFRESH_DAYS, meta.ua?.slice(0, 200) ?? null, meta.ip, meta.device ?? null],
+      )
+    ).rows[0]!;
+    await c.query(`update ${S} set replaced_by = $2, revoked_at = now() where id = $1`, [from, next.id]);
+    // The phone's push registration belongs to the login, not to one rotation of it: carry it over,
+    // or pushes stop a few minutes after opening the app (the old session reads as signed out).
+    await c.query(`update ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} set session_id = $2 where session_id = any($1::uuid[])`, [
+      [s.id, from],
+      next.id,
+    ]);
+    return { u, sessionId: next.id, refreshToken };
+  });
+  // The theft response above is committed before the error goes back.
+  if ('error' in out) throw new ApiError('unauthorized', 'Please sign in again.');
+  return { user: publicUser(out.u), accessToken: await signAccess(out.u.id, out.u.roles, out.sessionId, realm), refreshToken: out.refreshToken };
 }
 
 export async function logout(sessionId: string, realm: Realm = 'player') {

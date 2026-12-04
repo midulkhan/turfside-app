@@ -15,10 +15,10 @@ import { randomBytes } from 'node:crypto';
 import { config } from '../config';
 import { one, q } from '../db';
 import { ApiError } from '../errors';
-import { instant } from '../lib/time';
+import { instant, onCalendar } from '../lib/time';
 import { signPass2 } from '../lib/tokens';
 
-import { sameTicket, ticketStatus, timesOf } from './ticket-groups';
+import { sameTicket, ticketStatus, timesOf, walkinDue } from './ticket-groups';
 
 export const TICKET_TOKEN = /^[A-Za-z0-9]{23}$/;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -103,14 +103,20 @@ async function view(r: Row) {
   const run = await runOf(r);
   const lead = run[0]!;
   // Its times: one per block of back-to-back slots. start/end are the first block.
-  const times = timesOf(run.map((x) => ({ day: x.day, start: x.start_min, end: x.end_min })));
+  const business = timesOf(run.map((x) => ({ day: x.day, start: x.start_min, end: x.end_min })));
+  const last = business.at(-1)!;
+  // Shown (page, PDF, pass, emails, reminders) on the calendar: a 1:00 AM session after a
+  // Friday is on Saturday.
+  const times = business.map(onCalendar);
   const start = times[0]!.start;
   const end = times[0]!.end;
-  const last = times.at(-1)!;
-  const amount = Math.round(run.reduce((n, x) => n + Number(x.total), 0) / 100);
+  // Taka, to the poisha (a 75-minute session at ৳1,250 an hour is ৳1,562.50).
+  const amount = run.reduce((n, x) => n + Number(x.total), 0) / 100;
   // App bookings paid in part: what went through bKash, and the rest due at the turf (taka).
   const walkinTicket = lead.source === 'walkin';
-  const paid = walkinTicket ? amount : Math.round(run.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0) / 100);
+  const paid = walkinTicket
+    ? Math.max(0, amount - (await walkinDue(lead.order_id, lead.source)) / 100)
+    : run.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0) / 100;
   const due = Math.max(0, amount - paid);
   const endAt = instant(last.day, last.end).getTime();
   const status = run.length > 1 ? ticketStatus(run.map((x) => ({ status: x.status, day: x.day, end: x.end_min }))) : lead.status === 'confirmed' && endAt < Date.now() ? 'completed' : lead.status;
@@ -128,7 +134,7 @@ async function view(r: Row) {
           area: lead.area ?? '',
           pitch: lead.pitch ?? 'Main pitch',
           format,
-          date: lead.day,
+          date: times[0]!.day,
           from: hhmm(start),
           to: hhmm(end),
           ...(times.length > 1 ? { slots: times.map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
@@ -145,10 +151,10 @@ async function view(r: Row) {
     code: lead.code,
     status: status as 'confirmed' | 'checked_in' | 'completed' | 'cancelled',
     source: walkin ? ('walkin' as const) : ('app' as const),
-    day: lead.day,
+    day: times[0]!.day,
     start,
     end,
-    /** Every time on the ticket, in order (one entry per block of back-to-back slots). */
+    /** Every time on the ticket, in order (one entry per block of back-to-back slots), on the calendar. */
     times,
     amount,
     /** Paid through the app (app bookings; a walk-in's is its amount), and what's left to pay at the turf. */

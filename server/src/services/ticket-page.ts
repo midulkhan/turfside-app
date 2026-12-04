@@ -9,7 +9,8 @@ import { qrSvgMarkup } from '../lib/ticket-pdf';
 import { appRange, pdfName, timesLine, type TicketView } from './tickets';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const taka = (n: number) => `৳${n.toLocaleString('en-IN')}`;
+/** "৳1,500", or with the poisha when there are any: "৳1,562.50". */
+const taka = (n: number) => `৳${n.toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const shortDate = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 /** Each time on its own line, its length beside it. */
@@ -110,8 +111,8 @@ export function ticketPage(t: (TicketView & { url: string }) | null) {
     ['Pitch', esc([t.pitch, v.format].filter(Boolean).join(' · '))],
     ['Booked for', esc(t.name)],
     [t.source === 'walkin' ? 'Amount' : 'Paid', `${taka(t.source === 'walkin' ? t.amount : t.paid)}${t.source === 'walkin' ? '' : ' <span style="color:#8A9196;font-weight:400">via bKash</span>'}`],
-    // Paid in part in the app: the rest is paid at the turf.
-    ...(t.source !== 'walkin' && t.due > 0 ? [['Due at the turf', `<b>${taka(t.due)}</b>`] as [string, string]] : []),
+    // Paid in part (in the app, or an advance at the turf): the rest is paid at the turf.
+    ...(t.due > 0 ? [['Due at the turf', `<b>${taka(t.due)}</b>`] as [string, string]] : []),
   ];
   const html = shell(
     `${t.code} · ${v.name} · TurfSides`,

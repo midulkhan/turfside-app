@@ -5,8 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEntries, usePayouts } from '@/api/queries';
 import type { Payout } from '@/api/types';
 import { dhakaDateTime, fromPoisha } from '@/lib/format';
-import { Badge, Button, Card, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
+import { Badge, Card, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
 import { EntryLine } from '@/ui/parts';
+import { ShowMore } from '@/ui/show-more';
 import { useTheme } from '@/ui/theme';
 
 export default function Payouts() {
@@ -51,7 +52,7 @@ export default function Payouts() {
               lines.data?.items.map((x, i) => <EntryLine key={x.id} x={x} last={i === lines.data!.items.length - 1} />)
             )}
           </Card>
-          <More q={lines} />
+          <ShowMore q={lines} />
         </ScrollView>
       </View>
     );
@@ -83,7 +84,7 @@ export default function Payouts() {
                   <EntryLine key={x.id} x={x} last={i === pending.data!.items.length - 1} />
                 ))}
               </Card>
-              <More q={pending} />
+              <ShowMore q={pending} />
             </>
           ) : (
             <Empty title="Nothing waiting" body="App bookings are added here until tonight’s payout." />
@@ -108,27 +109,12 @@ export default function Payouts() {
                 </Card>
               </Pressable>
             ))
-            .concat(<More key="more" q={paid} />)
+            .concat(<ShowMore key="more" q={paid} />)
         ) : (
           <Empty title="No payouts yet" body="Your first payout arrives the night after your first app booking." />
         )}
       </ScrollView>
     </View>
-  );
-}
-
-/** "Show more" under a paged list (30 at a time), while there are more. */
-function More({ q }: { q: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown } }) {
-  if (!q.hasNextPage) return null;
-  return (
-    <Button
-      small
-      kind="outline"
-      label="Show more"
-      loading={q.isFetchingNextPage}
-      onPress={() => void q.fetchNextPage()}
-      style={{ alignSelf: 'center' }}
-    />
   );
 }
 

@@ -174,8 +174,8 @@ export default function SignUp() {
                 onResend={async () => {
                   setError(null);
                   try {
+                    // The same ticket stays valid: only the code changes.
                     const r = await api.codeResend(ticket);
-                    setTicket(r.ticket);
                     setDevCode(r.devCode);
                   } catch (e) {
                     setError(message(e));

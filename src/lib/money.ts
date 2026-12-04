@@ -5,12 +5,13 @@
 export type Poisha = number & { readonly __brand?: 'poisha' };
 
 const grouping = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const withPoisha = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** "৳1,500", or with the poisha when there are any ("৳1,562.50": what bKash charges). */
 export function formatTaka(amount: Poisha): string {
   if (!Number.isSafeInteger(amount)) return '৳—';
   if (amount < 0) return `−${formatTaka(-amount as Poisha)}`; // a discount line
-  const taka = Math.round(amount / 100);
-  return `৳${grouping.format(taka)}`;
+  return amount % 100 ? `৳${withPoisha.format(amount / 100)}` : `৳${grouping.format(amount / 100)}`;
 }
 
 export const taka = (t: number): Poisha => Math.round(t * 100);

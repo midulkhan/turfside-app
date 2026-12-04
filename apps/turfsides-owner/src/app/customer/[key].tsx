@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useBookings, useCustomer, useSetCustomerNote } from '@/api/queries';
+import { ShowMore } from '@/ui/show-more';
+import { useBookingsPaged, useCustomer, useSetCustomerNote } from '@/api/queries';
 import type { CustomerTag } from '@/api/types';
 import { CUSTOMER_TAGS, localPhone } from '@/lib/customers';
 import { clock, initials, shortDay, taka } from '@/lib/format';
@@ -21,7 +22,7 @@ export default function CustomerDetail() {
   const cu = useCustomer(key);
   const x = cu.data;
   // Their bookings, by the same customer key the list uses (phone's last 10 digits, else email…).
-  const bookings = useBookings({ customer: key, sort: 'day_desc', limit: 30 }, !!key);
+  const bookings = useBookingsPaged({ customer: key, sort: 'day_desc', limit: 30 }, !!key);
   const pull = usePullToRefresh(() => Promise.all([cu.refetch(), bookings.refetch()]));
   const save = useSetCustomerNote();
   // What the owner is typing; null = showing what's saved.
@@ -204,6 +205,7 @@ export default function CustomerDetail() {
             {bookings.data.items.map((b) => (
               <BookingRow key={b.id} b={b} showDay showVenue />
             ))}
+            <ShowMore q={bookings} />
           </View>
         ) : (
           <T size={13} color={c.dim}>

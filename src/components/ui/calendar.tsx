@@ -284,7 +284,8 @@ const styles = createStyles(() => ({
   weekday: { flex: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space[1] },
   cell: { width: `${100 / 7}%`, height: CELL + 4, alignItems: 'center', justifyContent: 'center' },
-  day: { width: CELL, height: CELL, borderRadius: CELL / 2, alignItems: 'center', justifyContent: 'center' },
+  // As wide as its column allows, up to 44: on a narrow phone (320 pt) the circles shrink instead of overlapping.
+  day: { width: '100%', maxWidth: CELL, aspectRatio: 1, borderRadius: CELL / 2, alignItems: 'center', justifyContent: 'center' },
   today: { borderWidth: 1.5, borderColor: colors.ink },
   dayOn: { backgroundColor: colors.lime },
   pressed: { backgroundColor: colors.bg },

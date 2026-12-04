@@ -1,7 +1,6 @@
 import { ApiError } from '../errors';
 import { hashPassword, verifyPassword } from '../lib/crypto';
 import { deleteObject } from '../lib/storage';
-import { dhakaToday } from '../lib/time';
 import { one, q, tx } from '../db';
 
 import { TABLES, type Realm } from './auth';
@@ -128,12 +127,21 @@ export async function changePassword(userId: string, currentId: string, current:
  * The caller has already confirmed it's really the account holder (an emailed code).
  */
 export async function assertCanDelete(userId: string) {
+  // By the session's real end (a late session booked for yesterday can still be ahead tonight).
   const upcoming = await one<{ n: number }>(
-    "select count(*)::int n from bookings where user_id = $1 and status in ('confirmed','checked_in') and day >= $2",
-    [userId, dhakaToday()],
+    "select count(*)::int n from bookings where user_id = $1 and status in ('confirmed','checked_in') and upper(during) > now()",
+    [userId],
   );
   if (upcoming && upcoming.n > 0)
     throw new ApiError('conflict', `You have ${upcoming.n === 1 ? 'an upcoming booking' : `${upcoming.n} upcoming bookings`}. Cancel ${upcoming.n === 1 ? 'it' : 'them'} or wait until ${upcoming.n === 1 ? 'it’s' : 'they’re'} played, then delete your account.`);
+  // A confirmed spot in someone else's upcoming squad: the host counts on you.
+  const squads = await one<{ n: number }>(
+    `select count(*)::int n from player_request_members m join player_requests r on r.id = m.request_id join bookings b on b.id = r.booking_id
+      where m.user_id = $1 and m.status = 'paid' and r.status <> 'cancelled' and upper(b.during) > now()`,
+    [userId],
+  );
+  if (squads && squads.n > 0)
+    throw new ApiError('conflict', `You’re in ${squads.n === 1 ? 'an upcoming squad' : `${squads.n} upcoming squads`}. Leave ${squads.n === 1 ? 'it' : 'them'} or wait until the game is played, then delete your account.`);
 }
 
 export async function deleteAccount(userId: string) {
@@ -148,6 +156,8 @@ export async function deleteAccount(userId: string) {
        update bookings b set status = 'expired', hold_expires_at = now() from o where b.order_id = o.id and b.status in ('held','pending')`,
       [userId],
     );
+    // Requests to join squads that weren't confirmed yet are withdrawn (their spots go back).
+    await c.query("update player_request_members set status = 'withdrawn' where user_id = $1 and status in ('pending', 'accepted')", [userId]);
     await c.query('delete from saved_venues where user_id = $1', [userId]);
     await c.query('delete from user_places where user_id = $1', [userId]);
     await c.query('delete from notifications where user_id = $1', [userId]);

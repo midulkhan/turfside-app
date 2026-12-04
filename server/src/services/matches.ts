@@ -5,6 +5,7 @@ import { ApiError } from '../errors';
 import { publicUrl, storageEnabled } from '../lib/storage';
 import { instant } from '../lib/time';
 
+import { ticketSlots, timesOf } from './ticket-groups';
 import { getVenueRow, photoUrl, SHORT_CODE, shareUrl } from './venues';
 
 /**
@@ -88,7 +89,10 @@ type Row = {
 /** Shared select: a match with its live counts and the viewer's own status ($1 = viewer id or null). */
 const SELECT = `
   select r.id, r.user_id, r.title, r.level, r.format, r.players_total, r.spots_total, r.share, r.status, r.booking_id,
-         b.venue_id, b.day::text, b.start_min, b.end_min,
+         b.venue_id, b.day::text, b.start_min,
+         -- A squad covers its whole ticket (one game time): it ends with the ticket's last slot.
+         coalesce((select max(x.end_min) from bookings x where x.order_id = b.order_id and x.day = b.day
+                     and x.status in ('confirmed', 'checked_in', 'completed')), b.end_min) end_min,
          (select coalesce(sum(m.spots), 0) from player_request_members m where m.request_id = r.id and m.status = 'paid')::int paid,
          (select coalesce(sum(m.spots), 0) from player_request_members m where m.request_id = r.id and ${HOLDING})::int reserved,
          (select min(m.pay_by) from player_request_members m where m.request_id = r.id and m.status = 'accepted' and m.pay_by > now()) reserved_until,
@@ -112,7 +116,11 @@ async function shape(r: Row, viewerId: string | null) {
   const opponent = r.type === 'opponent';
   // Opponent posts: the host's side is in; the other half arrives with the team that pays.
   const playersIn = opponent ? Math.ceil(r.players_total / 2) + (r.paid > 0 ? Math.floor(r.players_total / 2) : 0) : r.players_total - r.spots_total + r.paid;
-  const faces = [{ name: r.organiser_name, avatar: avatar(r.organiser_avatar) }, ...r.faces.map((f) => ({ name: f.name, avatar: avatar(f.avatar_key) }))];
+  // Guests (not signed in) see the game, never who's in it: no names or photos.
+  const guest = !viewerId;
+  const faces = [{ name: r.organiser_name, avatar: avatar(r.organiser_avatar) }, ...r.faces.map((f) => ({ name: f.name, avatar: avatar(f.avatar_key) }))].map((f) =>
+    guest ? { name: 'Player', avatar: null } : f,
+  );
   let my: MyStatus = viewerId && r.user_id === viewerId ? 'owner' : ((r.my_status as MyStatus | null) ?? 'none');
   // An accepted player who let the payment window pass is no longer holding a spot.
   if (my === 'accepted' && r.my_pay_by && new Date(r.my_pay_by) < new Date()) my = 'expired';
@@ -156,7 +164,7 @@ async function shape(r: Row, viewerId: string | null) {
     ...(opponent
       ? {
           /** The host's team name. */
-          teamName: r.team_name ?? `${r.organiser_name.split(' ')[0]}'s team`,
+          teamName: r.team_name ?? (guest ? 'Host’s team' : `${r.organiser_name.split(' ')[0]}'s team`),
           /** The share of the turf the opponent team pays (percent). */
           opponentPercent: r.opponent_percent ?? 50,
           /** The team that paid and will play (once confirmed). */
@@ -260,16 +268,26 @@ export async function mine(userId: string) {
      order by b.day, b.start_min`,
     [userId],
   );
-  const open = await q<{ id: string; venue_id: string; day: string; start_min: number; end_min: number; total: number }>(
-    `select b.id, b.venue_id, b.day::text, b.start_min, b.end_min, b.total
+  // One entry per ticket (its first slot), for tickets of one game time with no squad on any slot.
+  const open = await q<{ id: string }>(
+    `select distinct on (coalesce(b.order_id::text, b.id::text)) b.id
        from bookings b
       where b.user_id = $1 and b.status = 'confirmed' and lower(b.during) > now() + interval '60 minutes'
-        and not exists (select 1 from player_requests r where r.booking_id = b.id and r.status <> 'cancelled')
-      order by b.day, b.start_min limit 20`,
+      order by coalesce(b.order_id::text, b.id::text), b.day, b.start_min limit 40`,
     [userId],
   );
+  const tickets = (await Promise.all(open.map((b) => squadTicket(userId, b.id)))).filter((t): t is NonNullable<typeof t> => !!t && t.blocks === 1);
+  const taken = new Set(
+    (await q<{ booking_id: string }>("select booking_id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'", [tickets.flatMap((t) => t.ids)])).map(
+      (x) => x.booking_id,
+    ),
+  );
+  const free = tickets
+    .filter((t) => !t.ids.some((id) => taken.has(id)) && kickoff(t) - Date.now() > 60 * 60_000)
+    .sort((a, b) => kickoff(a) - kickoff(b))
+    .slice(0, 20);
   const bookings = await Promise.all(
-    open.map(async (b) => {
+    free.map(async (b) => {
       const v = await getVenueRow(b.venue_id).catch(() => null);
       return {
         id: b.id,
@@ -293,6 +311,29 @@ export async function joined(userId: string) {
 
 // ── Organiser ──────────────────────────────────────────────────────────────
 
+/**
+ * The whole ticket behind one of your bookings, as a squad sees it: its first live slot (where the
+ * post lives), every live slot, the full price and how many game times (blocks) it has.
+ */
+async function squadTicket(userId: string, bookingId: string) {
+  const own = await one<{ id: string }>("select id from bookings where id = $1 and user_id = $2 and status in ('confirmed', 'checked_in')", [bookingId, userId]);
+  if (!own) return null;
+  const live = (await ticketSlots(own.id)).filter((x) => x.status === 'confirmed' || x.status === 'checked_in');
+  if (!live.length) return null;
+  const rows = await q<{ id: string; venue_id: string; total: string }>('select id, venue_id, total from bookings where id = any($1::uuid[])', [live.map((x) => x.id)]);
+  const first = live[0]!;
+  return {
+    id: first.id,
+    ids: live.map((x) => x.id),
+    venue_id: rows[0]!.venue_id,
+    day: first.day,
+    start_min: first.start,
+    end_min: live.at(-1)!.end,
+    total: rows.reduce((n, x) => n + Number(x.total), 0),
+    blocks: timesOf(live).length,
+  };
+}
+
 /** Open spots on one of your confirmed bookings. Idempotent: a booking has one live match. */
 export async function createMatch(
   userId: string,
@@ -309,14 +350,12 @@ export async function createMatch(
   },
 ) {
   const type: MatchType = input.type ?? 'players';
-  const b = await one<{ id: string; venue_id: string; day: string; start_min: number; total: number; status: string }>(
-    'select id, venue_id, day::text, start_min, total, status from bookings where id = $1 and user_id = $2',
-    [input.bookingId, userId],
-  );
-  if (!b || !['confirmed', 'checked_in'].includes(b.status)) throw new ApiError('not_found', 'Booking not found.');
+  const b = await squadTicket(userId, input.bookingId);
+  if (!b) throw new ApiError('not_found', 'Booking not found.');
+  if (b.blocks > 1) throw new ApiError('invalid', 'Squads are for one game time. This booking has more than one, so it can’t take players.');
   if (kickoff(b) - Date.now() < 60 * 60_000)
     throw new ApiError('forbidden', type === 'opponent' ? 'An opponent can be found up to an hour before kick-off.' : 'Players can be found up to an hour before kick-off.');
-  const existing = await one<{ id: string }>("select id from player_requests where booking_id = $1 and status <> 'cancelled'", [b.id]);
+  const existing = await one<{ id: string }>("select id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'", [b.ids]);
   if (existing) return getMatch(userId, existing.id);
 
   const v = await getVenueRow(b.venue_id);
@@ -340,7 +379,7 @@ export async function createMatch(
      returning id`,
     // A different number for this squad (10 national digits, already validated) — stored like account numbers.
     [
-      b.id,
+      b.id, // the ticket's first slot
       userId,
       openSpots,
       opponent ? teamShare(b.total, percent) : fairShare(b.total, players),
@@ -433,7 +472,8 @@ export async function decide(userId: string, id: string, memberId: string, accep
     const r = (
       await c.query<{ user_id: string; spots_total: number; status: string; day: string; start_min: number; share: number; venue_id: string; type: MatchType; team_name: string | null }>(
         `select r.user_id, r.spots_total, r.status, b.day::text, b.start_min, r.share, b.venue_id, r.type, r.team_name
-           from player_requests r join bookings b on b.id = r.booking_id where r.id = $1 for update of r`,
+           from player_requests r join bookings b on b.id = r.booking_id
+          where r.id = $1 and b.status in ('confirmed', 'checked_in') for update of r`,
         [id],
       )
     ).rows[0];
@@ -508,7 +548,8 @@ export async function requestToJoin(
     const r = (
       await c.query<{ user_id: string; status: string; spots_total: number; day: string; start_min: number; title: string; venue_id: string; type: MatchType; players_total: number }>(
         `select r.user_id, r.status, r.spots_total, b.day::text, b.start_min, r.title, b.venue_id, r.type, r.players_total
-           from player_requests r join bookings b on b.id = r.booking_id where r.id = $1 for update of r`,
+           from player_requests r join bookings b on b.id = r.booking_id
+          where r.id = $1 and b.status in ('confirmed', 'checked_in') for update of r`,
         [id],
       )
     ).rows[0];

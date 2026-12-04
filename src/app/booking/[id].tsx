@@ -256,8 +256,9 @@ export default function BookingTicket() {
 
             {b.otherTickets?.length ? <OtherTickets tickets={b.otherTickets} /> : null}
 
-            {/* Find players or an opponent for this booking (or manage the post already up). */}
-            {b.status === 'confirmed' || b.matchId ? (
+            {/* Find players or an opponent for this booking (or manage the post already up). A squad
+                is for one game time, so a ticket with several times can't take one. */}
+            {(b.status === 'confirmed' && (b.times?.length ?? 1) <= 1) || b.matchId ? (
               <PressableScale
                 scaleTo={0.99}
                 accessibilityRole="button"

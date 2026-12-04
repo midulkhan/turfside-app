@@ -8,6 +8,7 @@ import { Alert, KeyboardAvoidingView, Pressable, ScrollView, View, type LayoutCh
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBookings, useRemoveVenue, useSaveVenue } from '@/api/queries';
+import { useSession } from '@/api/session';
 import { ApiError, type Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import {
@@ -50,8 +51,12 @@ const STEPS: { title: string; sections: Section[] }[] = [
 const LAST = STEPS.length - 1;
 const stepOf = (k: FieldKey) => STEPS.findIndex((s) => s.sections.includes(SECTION_OF[k]));
 
-/** Unfinished new turf, kept on this phone until the server has it. */
-const LOCAL_KEY = 'turfsides.newTurfDraft.v1';
+/**
+ * Unfinished new turf, kept on this phone until the server has it: one per account, so another
+ * Partner signing in on the same phone never sees it.
+ */
+export const LEGACY_DRAFT_KEY = 'turfsides.newTurfDraft.v1';
+const draftKey = (userId: string | undefined) => `${LEGACY_DRAFT_KEY}:${userId ?? 'none'}`;
 type Local = { draft: Draft; step: number };
 
 /** Photos still uploading (or failed) can't be kept: keep only the uploaded ones. */
@@ -65,6 +70,7 @@ const keepable = (d: Draft): Draft => ({ ...d, photos: d.photos.filter((p) => p.
  * Also opens drafts made earlier, at the first step that still needs something.
  */
 export function TurfWizard({ venue }: { venue?: Venue }) {
+  const LOCAL_KEY = draftKey(useSession().user?.id);
   const [initial, setInitial] = useState<Local | null>(venue ? { draft: draftFromVenue(venue), step: -1 } : null);
   const [restored, setRestored] = useState(false);
 
@@ -72,12 +78,13 @@ export function TurfWizard({ venue }: { venue?: Venue }) {
     if (venue) return;
     AsyncStorage.getItem(LOCAL_KEY)
       .then((raw) => {
+        void AsyncStorage.removeItem(LEGACY_DRAFT_KEY).catch(() => {}); // the old shared draft: whose it was isn't known
         const saved = raw ? (JSON.parse(raw) as Local) : null;
         if (saved?.draft) setRestored(true);
         setInitial(saved?.draft ? { draft: { ...emptyDraft(), ...saved.draft }, step: saved.step } : { draft: emptyDraft(), step: 0 });
       })
       .catch(() => setInitial({ draft: emptyDraft(), step: 0 }));
-  }, [venue]);
+  }, [venue, LOCAL_KEY]);
 
   const { c } = useTheme();
   if (!initial) {
@@ -92,6 +99,7 @@ export function TurfWizard({ venue }: { venue?: Venue }) {
 }
 
 function Wizard({ venue, initial, restored }: { venue?: Venue; initial: Local; restored: boolean }) {
+  const LOCAL_KEY = draftKey(useSession().user?.id);
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const { select, selected } = useVenue();
@@ -185,7 +193,7 @@ function Wizard({ venue, initial, restored }: { venue?: Venue; initial: Local; r
       );
       return true;
     },
-    [mutate],
+    [mutate, LOCAL_KEY],
   );
   useEffect(() => {
     pushRef.current = pushToServer;
@@ -199,7 +207,7 @@ function Wizard({ venue, initial, restored }: { venue?: Venue; initial: Local; r
     }
     const t = setTimeout(() => void pushToServer(), 1200);
     return () => clearTimeout(t);
-  }, [draft, step, pushToServer, left]);
+  }, [draft, step, pushToServer, left, LOCAL_KEY]);
   // Not on the server yet, but kept on this phone.
   const shownStatus = status === 'idle' && !serverId && snapshot(draft) !== snapshot(emptyDraft()) ? 'local' : status;
 

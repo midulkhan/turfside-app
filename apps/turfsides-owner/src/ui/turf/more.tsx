@@ -93,7 +93,7 @@ function AddChip({ onPress }: { onPress: () => void }) {
   );
 }
 
-const POLICY_SUGGESTIONS = ['Free cancellation up to 24 hours before kick-off.', 'Full refund if the turf cancels because of rain or maintenance.'];
+const POLICY_SUGGESTIONS = ['Free cancellation up to 6 hours before kick-off.', 'Full refund if the turf cancels because of rain or maintenance.'];
 
 /** 6. Refund & cancellation policy. */
 export function Policy({ d, up, err, at, section }: EditorProps) {
@@ -101,7 +101,7 @@ export function Policy({ d, up, err, at, section }: EditorProps) {
   return (
     <SectionCard
       title="Refund & cancellation policy"
-      help="Shown at checkout. App bookings can be cancelled by players up to 24 hours before kick-off for a full refund."
+      help="Shown at checkout. App bookings can be cancelled by players up to 6 hours before kick-off for a full refund."
       onLayout={section('policy')}
     >
       <Group onLayout={at('policy')}>
@@ -111,7 +111,7 @@ export function Policy({ d, up, err, at, section }: EditorProps) {
           onChangeText={(policy) => up(() => ({ policy }))}
           multiline
           maxLength={MAX_POLICY}
-          placeholder="Free cancellation up to 24 hours before start time."
+          placeholder="Free cancellation up to 6 hours before start time."
           error={err('policy')}
         />
         <T size={12} color={c.dim} align="right" tabular>

@@ -73,7 +73,7 @@ async function inboxLimits(canonical: string, realm: Realm) {
   const r = await one<{ per_hour: number; per_day: number; fails: number; last: Date | null }>(
     `select coalesce(sum(sends) filter (where last_sent_at > now() - interval '1 hour'), 0)::int per_hour,
             coalesce(sum(sends), 0)::int per_day,
-            coalesce(sum(attempts), 0)::int fails,
+            coalesce(sum(fails), 0)::int fails,
             max(last_sent_at) last
        from auth_codes where realm = $2 and email_canonical = $1 and created_at > now() - interval '24 hours'`,
     [canonical, realm],
@@ -262,7 +262,7 @@ async function check(ticket: string, code: string, purpose: Purpose, realm: Real
     if (!row || row.purpose !== purpose || row.consumed_at || new Date(row.expires_at) < new Date()) return { error: expired };
     if (row.attempts >= MAX_ATTEMPTS) return { error: new ApiError('rate_limited', 'Too many wrong codes. Request a new one.') };
     const fails = await c.query<{ n: number }>(
-      "select coalesce(sum(attempts), 0)::int n from auth_codes where realm = $2 and email_canonical = $1 and created_at > now() - interval '24 hours'",
+      "select coalesce(sum(fails), 0)::int n from auth_codes where realm = $2 and email_canonical = $1 and created_at > now() - interval '24 hours'",
       [row.email_canonical, realm],
     );
     if (fails.rows[0].n >= EMAIL_FAILS_PER_DAY) return { error: new ApiError('rate_limited', pausedMessage) };
@@ -270,7 +270,7 @@ async function check(ticket: string, code: string, purpose: Purpose, realm: Real
       const n = row.attempts + 1;
       // The last allowed guess also ends the code, so it can't be tried again.
       await c.query(
-        'update auth_codes set attempts = $2::int, consumed_at = case when $2::int >= $3::int then now() else null end where id = $1',
+        'update auth_codes set attempts = $2::int, fails = fails + 1, consumed_at = case when $2::int >= $3::int then now() else null end where id = $1',
         [row.id, n, MAX_ATTEMPTS],
       );
       const left = MAX_ATTEMPTS - n;

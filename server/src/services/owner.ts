@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { config } from '../config';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
+import { isDayKey } from '../lib/time';
 
 import { isGoogleMapsHost, resolveLocation } from './geo';
 import { invalidateVenue, photoUrl, refLabel, shareUrl } from './venues';
@@ -69,7 +70,7 @@ export const venueInput = z.object({
     /** Different hourly rate on some weekdays, e.g. { "fri": 1800, "sat": 1800 } */
     byWeekday: z.partialRecord(z.enum(DAYS), taka).default({}),
     /** Rate for specific dates, e.g. { "2026-12-16": 2500 } */
-    specialDates: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), taka).default({}),
+    specialDates: z.record(z.string().refine(isDayKey, 'Use a real date like 2026-12-16.'), taka).default({}),
   }),
   photos: z.array(photo).max(10).default([]),
   status: z.enum(['draft', 'published']).default('published'),

@@ -15,6 +15,14 @@ export const nowMinutesDhaka = (now = Date.now()) => {
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 };
 
+/**
+ * A time as people read it: a session stored on its business day with minutes past midnight
+ * ({ day: Fri, start: 1500 }) is Saturday at 1:00 AM. Same as the API's onCalendar.
+ */
+export function onCalendar<T extends { day: string; start: number; end: number }>(t: T): T {
+  if (t.start < 1440) return t;
+  return { ...t, day: addDays(t.day, 1), start: t.start - 1440, end: t.end - 1440 };
+}
 export function addDays(day: string, n: number) {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -65,7 +73,8 @@ export function timeRange(start: number, end: number) {
  * One booking is one ticket; slots with a gap between them are listed one after another.
  */
 export function timesLabel(b: { day: string; start: number; end: number; times?: { day: string; start: number; end: number }[] }, dayLabel: (day: string) => string = shortDay) {
-  const times = b.times?.length ? b.times : [b];
+  // Dated on the calendar: Friday's 1:00 AM session reads "Sat, 1:00–2:00 AM".
+  const times = (b.times?.length ? b.times : [b]).map(onCalendar);
   const parts: string[] = [];
   let day = '';
   for (const t of times) {

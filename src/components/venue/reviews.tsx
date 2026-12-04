@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { ErrorState } from '@/components/ui/states';
 import { useSaveReview } from '@/features/api/queries';
 import type { ReviewSummary } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
@@ -46,13 +47,19 @@ export const ReviewsTab = memo(function ReviewsTab({
   venueId,
   data,
   loading,
+  error,
+  onRetry,
 }: {
   venueId: string;
   data?: ReviewSummary;
   loading: boolean;
+  /** The reviews couldn't be loaded (and none are on screen yet): say so, with a retry. */
+  error?: Error | null;
+  onRetry?: () => void;
 }) {
   const [now] = useState(() => Date.now());
   const [writing, setWriting] = useState(false);
+  if (!data && error) return <ErrorState message={error.message || 'Could not load reviews.'} onRetry={onRetry ?? (() => {})} />;
   if (loading || !data) return <Skeleton height={180} r={radius.lg} />;
   const max = Math.max(...Object.values(data.histogram), 1);
   const others = data.items.filter((r) => !data.mine || r.id !== data.mine.id);

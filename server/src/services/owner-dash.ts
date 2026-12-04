@@ -357,6 +357,23 @@ export async function getBooking(ownerId: string, id: string, whole = true) {
   return (await withTickets([bookingOut(b)], whole))[0]!;
 }
 
+/**
+ * What cancelling this ticket now would give back to the player (taka), exactly as cancelBooking
+ * marks it: what they paid in the app for the times not yet over, at most the payment. Null when
+ * nothing was paid in the app (walk-ins, or nothing left to refund).
+ */
+export async function refundIfCancelled(ownerId: string, id: string) {
+  const ids = await ticketBookingIds(id);
+  const r = await one<{ back: string; paid: string | null }>(
+    `select coalesce(sum(coalesce(b.paid_online, b.total)) filter (where b.status = 'confirmed' and upper(b.during) > now()), 0) back,
+            (select max(p.amount) from payments p where p.booking_id = any($1::uuid[]) and p.status = 'completed') paid
+       from bookings b join venues v on v.id = b.venue_id where v.owner_id = $2 and b.id = any($1::uuid[])`,
+    [ids, ownerId],
+  );
+  if (!r?.paid) return null;
+  return { amount: taka(Math.min(Number(r.back), Number(r.paid))), whole: Number(r.back) >= Number(r.paid) };
+}
+
 // ── Day sheet: the day as it really is ───────────────────────────────────────────────────
 //
 // Each booking appears ONCE, at the time it was booked, with the amount it was booked for — even if
@@ -537,7 +554,8 @@ async function newCode(c: PoolClient, day: string) {
   throw new ApiError('internal', 'Could not create a booking code. Try again.');
 }
 
-export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>) {
+/** `actorId`: who added it (the owner, or a staff member working for them). */
+export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>, actorId: string = ownerId) {
   const v = await getOwnedVenueRow(ownerId, b.venueId);
   const today = dhakaToday();
   if (b.day < addDays(today, -7) || b.day > addDays(today, config.BOOKING_HORIZON_DAYS))
@@ -545,14 +563,14 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   const weeks = b.repeatWeeks ?? 1;
   const seriesId = weeks > 1 ? randomUUID() : null;
   // The first week must work (errors go back to the owner as they are).
-  const ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100));
+  const ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100), actorId);
   // Later weeks: each its own booking; a week that's taken or closed is skipped and reported.
   const skipped: { day: string; reason: string }[] = [];
   let made = 1;
   for (let k = 1; k < weeks; k++) {
     const day = addDays(b.day, 7 * k);
     try {
-      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0);
+      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0, actorId);
       made++;
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
@@ -578,6 +596,8 @@ async function walkinOn(
   seriesId: string | null,
   /** Poisha paid so far; null = paid in full. */
   paid: number | null = null,
+  /** Who added it (the owner, or their staff member). */
+  actorId: string = ownerId,
 ) {
   const sessions = sessionsFor(slotRules(v), day);
   const prices = rules(v);
@@ -602,7 +622,7 @@ async function walkinOn(
       await c.query<{ id: string }>(
         `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by, series_id, paid_amount)
          values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5, $6, $7) returning id`,
-        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, ownerId, seriesId, paid == null || paid >= charged ? null : paid],
+        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, actorId, seriesId, paid == null || paid >= charged ? null : paid],
       )
     ).rows[0]!.id;
     const out: string[] = [];
@@ -637,7 +657,7 @@ async function walkinOn(
             b.guestName,
             b.guestPhone,
             b.note || null,
-            ownerId,
+            actorId,
             b.guestEmail,
             player,
             order,
@@ -650,7 +670,7 @@ async function walkinOn(
         throw e;
       }
     }
-    await audit(c, ownerId, 'booking.walkin', 'venue', v.id, {
+    await audit(c, actorId, 'booking.walkin', 'venue', v.id, {
       day: day,
       starts: picks.map((p) => p.start),
       amount: charged / 100,
@@ -679,7 +699,7 @@ export const walkinEditInput = z
   .strict()
   .refine((x) => (x.day === undefined) === (x.start === undefined), { message: 'Send both day and start to move a booking.' });
 
-export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeof walkinEditInput>) {
+export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeof walkinEditInput>, actorId: string = ownerId) {
   const b = await getBooking(ownerId, id, false);
   if (b.source !== 'walkin') throw new ApiError('forbidden', 'Only bookings you added can be edited. App bookings can only be cancelled.');
   if (b.status === 'cancelled') throw new ApiError('conflict', 'This booking was cancelled.');
@@ -769,7 +789,7 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
         throw new ApiError('slot_taken', 'That time is already booked. Pick another session.');
       throw err;
     }
-    await audit(c, ownerId, 'booking.walkin_edit', 'booking', id, {
+    await audit(c, actorId, 'booking.walkin_edit', 'booking', id, {
       before: { name: b.customer.name, day: b.day, start: b.start, amount: b.amount },
       changes: e,
     });
@@ -814,7 +834,7 @@ async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[
 
 // ── Cancel / check in ────────────────────────────────────────────────────────────────────
 
-export async function cancelBooking(ownerId: string, id: string, reason: string) {
+export async function cancelBooking(ownerId: string, id: string, reason: string, actorId: string = ownerId) {
   const b = await getBooking(ownerId, id);
   if (b.status !== 'confirmed')
     throw new ApiError('conflict', b.status === 'cancelled' ? 'Already cancelled.' : 'Only upcoming bookings can be cancelled.');
@@ -849,7 +869,7 @@ export async function cancelBooking(ownerId: string, id: string, reason: string)
           b.source === 'walkin' || !pay ? '' : whole ? ' A full refund is on its way.' : ` A refund of ৳${(Math.min(back, Number(pay.amount)) / 100).toLocaleString('en-US')} for the cancelled time is on its way.`
         }`,
       ]);
-    for (const r of done.rows) await audit(c, ownerId, 'booking.owner_cancel', 'booking', r.id, { reason });
+    for (const r of done.rows) await audit(c, actorId, 'booking.owner_cancel', 'booking', r.id, { reason });
     return done.rows;
   });
   if (!b.customer.guest) for (const r of res) await onBookingCancelled(r.id);
@@ -885,7 +905,7 @@ export async function cancelSeries(ownerId: string, seriesId: string, reason: st
   return { cancelled };
 }
 
-export async function checkIn(ownerId: string, id: string) {
+export async function checkIn(ownerId: string, id: string, actorId: string = ownerId) {
   const b = await getBooking(ownerId, id);
   if (b.status === 'checked_in') throw new ApiError('conflict', 'Already checked in.');
   if (b.status !== 'confirmed' && b.status !== 'completed') throw new ApiError('conflict', 'This booking is cancelled.');
@@ -907,7 +927,7 @@ export async function checkIn(ownerId: string, id: string) {
         where v.id = b.venue_id and v.owner_id = $2 and b.id = any($1::uuid[]) and b.status = 'confirmed'`,
       [ids, ownerId],
     );
-    await audit(c, ownerId, 'booking.check_in', 'booking', id);
+    await audit(c, actorId, 'booking.check_in', 'booking', id);
   });
   return getBooking(ownerId, id);
 }
@@ -1643,21 +1663,42 @@ export async function markNotificationsSeen(viewerId: string) {
 export const collectInput = z.object({
   /** Taka the customer just paid; left out = everything that's due. */
   amount: z.number().positive().max(1_000_000).optional(),
+  /**
+   * Taka the app showed as due when the owner tapped. When sent, the money is recorded only if
+   * that's still what's due, so a retry after a lost response can't count the same cash twice.
+   */
+  due: z.number().min(0).max(1_000_000).optional(),
 });
 
 /** Record money the customer paid at the turf for a walk-in (an advance, then the rest). */
-export async function collectPayment(ownerId: string, id: string, amount?: number) {
+export async function collectPayment(ownerId: string, id: string, amount?: number, opts: { due?: number; actorId?: string } = {}) {
   const b = await getBooking(ownerId, id);
   if (b.source !== 'walkin' || !b.orderId) throw new ApiError('invalid', 'Only bookings you added are paid at the counter.');
   if (b.status === 'cancelled') throw new ApiError('invalid', 'This booking was cancelled.');
   const add = amount == null ? null : Math.round(amount * 100);
-  const r = await one<{ id: string }>(
-    `update orders o set paid_amount = case
-        when $2::bigint is null or coalesce(o.paid_amount, o.total) + $2 >= o.total then null
-        else coalesce(o.paid_amount, o.total) + $2 end
-      from venues v where v.id = o.venue_id and v.owner_id = $3 and o.id = $1 and o.paid_amount is not null returning o.id`,
-    [b.orderId, add, ownerId],
-  );
+  const due = opts.due == null ? null : Math.round(opts.due * 100);
+  const r = await tx(async (c) => {
+    const o = (
+      await c.query<{ id: string; due: string }>(
+        `select o.id, greatest(0, o.total - coalesce(o.paid_amount, o.total)) due from orders o join venues v on v.id = o.venue_id
+          where o.id = $1 and v.owner_id = $2 for update of o`,
+        [b.orderId, ownerId],
+      )
+    ).rows[0];
+    if (!o || Number(o.due) === 0) throw new ApiError('conflict', 'Nothing is due on this booking.');
+    if (due != null && Number(o.due) !== due)
+      throw new ApiError('conflict', `This booking’s balance changed: ৳${(Number(o.due) / 100).toLocaleString('en-US')} is due now. Check it and try again.`);
+    await c.query(
+      `update orders o set paid_amount = case
+          when $2::bigint is null or coalesce(o.paid_amount, o.total) + $2 >= o.total then null
+          else coalesce(o.paid_amount, o.total) + $2 end
+        where o.id = $1`,
+      [b.orderId, add],
+    );
+    // Who took the money (the owner or a staff member), and how much.
+    await audit(c, opts.actorId ?? ownerId, 'booking.collect', 'booking', id, { amount: add ?? Number(o.due), dueBefore: Number(o.due) });
+    return o;
+  });
   if (!r) throw new ApiError('conflict', 'Nothing is due on this booking.');
   return getBooking(ownerId, id);
 }

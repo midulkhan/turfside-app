@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import {
   ArrowLeft,
@@ -148,7 +148,21 @@ export default function VenueScreen() {
   );
   const [viewAt, setViewAt] = useState(() => Date.now()); // when this day came into view
   const horizon = useAppConfig().data?.horizonDays ?? DAYS_AHEAD;
-  const days = useMemo(() => Array.from({ length: Math.max(1, horizon) }, (_, i) => addDays(today, i)), [today, horizon]);
+  // After midnight (till 6 AM), yesterday's late sessions that haven't started yet (e.g. Friday's
+  // 1:00 AM session) are still bookable: a "Late" chip comes first while there are any.
+  const lateNight = new Date(viewAt + 6 * 3600_000).getUTCHours() < 6; // Dhaka time, when this day came into view
+  const lastNightDay = addDays(today, -1);
+  const lastNight = useQuery({
+    queryKey: [...qk.slots(id, lastNightDay), 'peek'],
+    queryFn: ({ signal }) => api.getSlots(id, lastNightDay, signal),
+    enabled: lateNight,
+    staleTime: 60_000,
+  });
+  const hasLastNight = lateNight && (lastNight.data?.slots.length ?? 0) > 0;
+  const days = useMemo(
+    () => [...(hasLastNight ? [lastNightDay] : []), ...Array.from({ length: Math.max(1, horizon) }, (_, i) => addDays(today, i))],
+    [today, horizon, hasLastNight, lastNightDay],
+  );
   // Picked slots, kept across day changes (one order can span days at this turf).
   const [picked, setPicked] = useState<Picked[]>([]);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -586,7 +600,13 @@ export default function VenueScreen() {
             ) : null}
             {visited.reviews ? (
               <View style={tab !== 'reviews' && styles.hidden}>
-                <ReviewsTab venueId={id} data={reviews.data} loading={reviews.isPending} />
+                <ReviewsTab
+                  venueId={id}
+                  data={reviews.data}
+                  loading={reviews.isPending && !reviews.error}
+                  error={reviews.error}
+                  onRetry={() => void reviews.refetch()}
+                />
               </View>
             ) : null}
           </View>
@@ -774,19 +794,21 @@ type SlotState = 'first' | 'loading' | 'ready' | 'error';
 
 /** One date in the strip. Memoised: a tap re-renders just the two chips that changed. */
 const DateChip = memo(function DateChip({ d, active, onPick }: { d: DayKey; active: boolean; onPick: (d: DayKey) => void }) {
+  // A day before today only shows for its late sessions after midnight.
+  const late = d < dhakaToday();
   return (
     <PressableScale
       scaleTo={0.94}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      accessibilityLabel={formatDay(d)}
+      accessibilityLabel={late ? `Late sessions from ${formatDay(d)}` : formatDay(d)}
       onPress={() => {
         haptic.select();
         onPick(d);
       }}
       style={[styles.date, active && styles.dateOn]}>
       <Text variant="label" color={active ? colors.charcoal : colors.textMuted}>
-        {weekday(d)}
+        {late ? 'Late' : weekday(d)}
       </Text>
       <Text variant="bodyStrong" color={active ? colors.charcoal : colors.ink} style={styles.dateNum}>
         {String(dayOfMonth(d)).padStart(2, '0')}

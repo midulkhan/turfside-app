@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
-import { dhakaToday } from '../lib/time';
+import { dhakaToday, isDayKey } from '../lib/time';
 import { priceOf } from './bookings';
 
 /**
@@ -35,7 +35,7 @@ const P_COLS = 'p.id, p.owner_id, p.code, p.kind, p.value, p.venue_ids, p.starts
 /** Carts that count as a use: being paid for, or booked. */
 const USED = "status in ('held', 'pending', 'confirmed', 'completed')";
 
-const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.');
+const dayKey = z.string().refine(isDayKey, 'Pick a date.');
 export const promoInput = z
   .object({
     code: z

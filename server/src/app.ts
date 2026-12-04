@@ -946,7 +946,7 @@ export async function buildApp() {
   });
 
   app.post('/v1/payments', { preHandler: requireUser, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
-    const { holdId, returnUrl, note, mode } = parse(
+    const { holdId, returnUrl, note, mode, expectedAmount } = parse(
       z.object({
         holdId: z.string().uuid(),
         returnUrl: z.string().max(300).optional(),
@@ -954,10 +954,12 @@ export async function buildApp() {
         note: z.string().trim().max(300, 'Keep your note under 300 characters.').optional(),
         // 'partial': pay the turf's amount per slot now, the rest at the turf. Older apps send nothing: full.
         mode: z.enum(['full', 'partial']).optional(),
+        // The amount (poisha) the pay button showed; a changed cart is refused instead of charged.
+        expectedAmount: z.number().int().positive().optional(),
       }),
       req.body,
     );
-    return payments.startPayment(req.user!.userId, holdId, idem(req) ?? '', returnUrl, note || undefined, mode ?? 'full');
+    return payments.startPayment(req.user!.userId, holdId, idem(req) ?? '', returnUrl, note || undefined, mode ?? 'full', expectedAmount);
   });
   app.get('/v1/payments/:id', { preHandler: requireUser }, async (req) => {
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);

@@ -459,11 +459,14 @@ export function Sheet({
   onClose,
   title,
   children,
+  scrolls = true,
 }: {
   visible: boolean;
   onClose: () => void;
   title?: string;
   children: ReactNode;
+  /** false: the content has its own scrolling list (with buttons pinned under it). */
+  scrolls?: boolean;
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
@@ -501,34 +504,44 @@ export function Sheet({
         onLayout={(e) => (rootH.current = e.nativeEvent.layout.height)}
         style={{ flex: 1, justifyContent: 'flex-end', paddingBottom: kb }}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
-        <GestureDetector gesture={swipe}>
-          <Animated.View
-            // One smooth slide that stops dead (a spring overshoots and looks like a jump).
-            entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
-            style={{
-              backgroundColor: c.bg,
-              borderTopLeftRadius: 28,
-              borderTopRightRadius: 28,
-              paddingHorizontal: 20,
-              paddingTop: 10,
-              paddingBottom: kb ? 16 : insets.bottom + 16,
-              maxHeight: Math.min(screenH * 0.9, screenH - kb - insets.top - 8),
-              gap: 14,
-              shadowColor: '#000',
-              shadowOpacity: 0.18,
-              shadowRadius: 24,
-              shadowOffset: { width: 0, height: -4 },
-              elevation: 16,
-            }}>
-            <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.dash }} />
-            {title ? (
-              <T size={18} weight="semibold">
-                {title}
-              </T>
-            ) : null}
-            {children}
-          </Animated.View>
-        </GestureDetector>
+        <Animated.View
+          // One smooth slide that stops dead (a spring overshoots and looks like a jump).
+          entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
+          style={{
+            backgroundColor: c.bg,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
+            paddingHorizontal: 20,
+            paddingTop: 10,
+            paddingBottom: kb ? 16 : insets.bottom + 16,
+            maxHeight: Math.min(screenH * 0.9, screenH - kb - insets.top - 8),
+            gap: 14,
+            shadowColor: '#000',
+            shadowOpacity: 0.18,
+            shadowRadius: 24,
+            shadowOffset: { width: 0, height: -4 },
+            elevation: 16,
+          }}>
+          {/* The handle and title close it with a swipe down; the content below scrolls. */}
+          <GestureDetector gesture={swipe}>
+            <View style={{ gap: 14 }}>
+              <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.dash }} />
+              {title ? (
+                <T size={18} weight="semibold">
+                  {title}
+                </T>
+              ) : null}
+            </View>
+          </GestureDetector>
+          {/* Taller than the space left (small phone, keyboard up): it scrolls instead of being cut off. */}
+          {scrolls ? (
+            <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {children}
+            </ScrollView>
+          ) : (
+            children
+          )}
+        </Animated.View>
       </View>
     </Modal>
   );

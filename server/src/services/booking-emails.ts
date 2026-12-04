@@ -70,7 +70,7 @@ function toTickets(rows: SlotRow[]): Ticket[] {
   });
   const r0 = rows[0]!;
   const pitches = [...new Set(rows.map((r) => r.pitch ?? 'Main pitch'))];
-  const amount = Math.round(rows.reduce((n, r) => n + Number(r.total), 0) / 100);
+  const amount = rows.reduce((n, r) => n + Number(r.total), 0) / 100;
   return [{ leadId: r0.id, code: r0.code, ...times[0]!, times, pitch: pitches.join(', '), amount }];
 }
 
@@ -115,8 +115,8 @@ export async function sendBookingEmails(paymentId: string) {
       onApp: true,
       venue: { name: v.venue, area: v.area ?? '', city: v.city ?? '', address: v.address ?? '', lat: v.lat, lng: v.lng, mapUrl: v.map_url, format: v.formats?.[0] ?? '' },
       tickets,
-      paid: Math.round(p.amount / 100),
-      due: Math.max(0, Math.round(rows.reduce((n, r) => n + Number(r.total), 0) / 100) - Math.round(p.amount / 100)),
+      paid: p.amount / 100,
+      due: Math.max(0, rows.reduce((n, r) => n + Number(r.total), 0) - p.amount) / 100,
       trxId: p.trx_id,
       note: rows.find((r) => r.note)?.note ?? null,
       bookedAt: new Date(),
@@ -149,7 +149,8 @@ export async function sendBookingEmails(paymentId: string) {
 const base = () => config.PUBLIC_URL.replace(/\/+$/, '');
 const img = (f: string) => `${base()}/static/brand/${f}`;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const taka = (n: number) => `৳${n.toLocaleString('en-IN')}`;
+/** "৳1,500", or with the poisha when there are any: "৳1,562.50". */
+const taka = (n: number) => `৳${n.toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 /** 450 → "7:30 AM"; 1500 → "1:00 AM" (sessions can run past midnight). */
@@ -517,6 +518,8 @@ export async function sendWalkinTicket(bookingIds: string[], opts: { to?: string
       venue: { name: v.name, area: v.area, city: v.city, address: v.address, lat: v.lat, lng: v.lng, mapUrl: v.mapUrl, format: v.format },
       tickets: list.map((t) => ({ leadId: t.id, code: t.code, day: t.day, start: t.start, end: t.end, times: t.times, pitch: t.pitch, amount: t.amount, url: t.url })),
       paid: list.reduce((n, t) => n + t.amount, 0),
+      // An advance taken at the turf leaves the rest to pay there.
+      due: list.reduce((n, t) => n + t.due, 0),
       trxId: null,
       note: null,
       bookedAt: new Date(),

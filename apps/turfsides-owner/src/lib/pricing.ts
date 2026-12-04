@@ -4,8 +4,9 @@
  * The session and price rules are ported from the server (server/src/lib/time.ts: generateSessions,
  * sessionsFor, withTimePrices, priceFor) and its save checks (server/src/services/owner.ts: venueInput,
  * customSlots, sessionSetsJson, bandsJson, scheduleMinutes), so the preview shows exactly what players
- * pay. Here money is whole taka (the server works in poisha) and prices are always per slot: the
- * editor saves `pricing.per: 'slot'`, and a turf still priced per hour is converted when it loads.
+ * pay. Here money is whole taka (the server works in poisha). The editor shows prices per session.
+ * A turf still priced per hour shows them for its session length and is saved per hour again
+ * (Draft.perHour), so a save never changes what sessions of another length cost.
  */
 import type { CustomSlotIn, Format, PriceBand, SessionSet, Venue, VenueInput, Weekday } from '@/api/types';
 
@@ -84,6 +85,8 @@ export type Rules = {
   standard: number;
   /** Weekday index (0 = Sunday) → price. */
   weekday: Record<number, number>;
+  /** A turf priced per hour: prices above are for a session of this many minutes; others scale. */
+  perHourLen?: number | null;
 };
 
 export function generateSessions({ openMin, closeMin, lengthMin, breakMin }: Pick<Rules, 'openMin' | 'closeMin' | 'lengthMin' | 'breakMin'>) {
@@ -133,7 +136,8 @@ export function sessionsFor(r: Rules, dow: number): Slot[] {
     const set = live.find((x) => x.days.includes(dow)) ?? live.find((x) => !x.days.length);
     return set ? norm(set.slots) : [];
   }
-  if (r.bands.length) return withTimePrices(r, dow);
+  // Per hour, time prices don't make sessions of their own (server: per === 'slot' only).
+  if (r.bands.length && !r.perHourLen) return withTimePrices(r, dow);
   return generateSessions(r);
 }
 
@@ -141,11 +145,14 @@ export type PriceTag = 'std' | 'time' | 'day' | 'set';
 /** Price of one session: the slot's own price → a time price covering its start → weekday → standard. */
 export function priceFor(r: Rules, dow: number, s: Slot): { price: number; tag: PriceTag } {
   if (s.price != null) return { price: s.price, tag: 'set' };
+  // Per hour: the rate covers a session of perHourLen minutes; longer or shorter ones scale.
+  const k = r.perHourLen ? (s.end - s.start) / r.perHourLen : 1;
+  const at = (n: number) => Math.round(n * k * 100) / 100;
   const band = r.bands.find((b) => s.start >= b.from && s.start < b.to && (!b.days.length || b.days.includes(dow)));
-  if (band) return { price: band.price, tag: 'time' };
+  if (band) return { price: at(band.price), tag: 'time' };
   const w = r.weekday[dow];
-  if (w != null) return { price: w, tag: 'day' };
-  return { price: r.standard, tag: 'std' };
+  if (w != null) return { price: at(w), tag: 'day' };
+  return { price: at(r.standard), tag: 'std' };
 }
 
 export type PreviewRow = { start: number; end: number; price: number; tag: PriceTag };
@@ -185,6 +192,11 @@ export type Draft = {
   rules: string[];
   policy: string;
   published: boolean;
+  /**
+   * Set for a turf priced per hour: prices here are per `len`-minute session, and `orig` maps each
+   * shown price back to its saved hourly rate, so unchanged prices save exactly as they were.
+   */
+  perHour?: { len: number; orig: Record<string, number> } | null;
 };
 
 let seq = 0;
@@ -236,15 +248,25 @@ export const emptyDraft = (): Draft => ({
   rules: [],
   policy: '',
   published: false,
+  perHour: null,
 });
 
 const str = (n: number | null | undefined) => (n == null ? '' : String(n));
 
-/** A loaded turf → the editor's draft. Prices per hour become prices per slot (rate × length / 60). */
+/**
+ * A loaded turf → the editor's draft. A turf priced per hour shows its rates per session of its
+ * length (rate × length / 60) and keeps the hourly rates, so a save sends them back per hour.
+ */
 export function draftFromVenue(v: Venue): Draft {
   const len = v.schedule.sessionMinutes || 60;
   const perHour = v.pricing.per !== 'slot';
-  const conv = (n: number) => (perHour ? Math.round((n * len) / 60) : n);
+  const orig: Record<string, number> = {};
+  const conv = (n: number) => {
+    if (!perHour) return n;
+    const shown = Math.round((n * len) / 60);
+    orig[String(shown)] ??= n;
+    return shown;
+  };
   const preset: LengthPreset = len === 60 ? '60' : len === 90 ? '90' : len === 120 ? '120' : 'custom';
   const mode = v.slots?.mode === 'custom' ? 'custom' : 'fixed';
   const slotDraft = (s: CustomSlotIn): SlotDraft => ({ id: uid('s'), start: s.start, end: s.end, price: str(s.price) });
@@ -284,6 +306,7 @@ export function draftFromVenue(v: Venue): Draft {
     rules: [...v.rules],
     policy: v.cancellationPolicy ?? '',
     published: v.status === 'published' || v.status === 'pending',
+    perHour: perHour ? { len, orig } : null,
   };
 }
 
@@ -343,6 +366,7 @@ export function rulesOf(d: Draft): Rules {
     bands,
     standard: parseTaka(d.standard) ?? 0,
     weekday,
+    perHourLen: d.perHour?.len ?? null,
   };
 }
 
@@ -506,6 +530,8 @@ export function bandProblems(d: Draft): string[] {
     const from = dayMin(b.from, open);
     let to = toMin(b.to);
     while (to <= from) to += 1440;
+    // Per session, each time price is a session of its own (the API checks these only then).
+    if (d.perHour) continue;
     if (to - from < 15 || to - from > 360) out.push(`Time-of-day price ${span(from, to)}: a session must be 15 minutes to 6 hours long.`);
     for (const y of rows) {
       const sameDay = !b.days.length || !y.days.length || b.days.some((x) => y.days.includes(x));
@@ -590,16 +616,19 @@ export function checkDraft(d: Draft, isNew: boolean): Problems {
 /** Fallback point (central Dhaka) while the API reads the coordinates from the link. */
 const DHAKA = { lat: 23.8103, lng: 90.4125 };
 
-/** The draft as the body the API saves. Prices are always per slot. */
+/** The draft as the body the API saves: per session, or per hour again for a turf priced per hour. */
 export function toInput(d: Draft): VenueInput {
+  const ph = d.perHour;
+  // A per-session price → its hourly rate (unchanged prices exactly as saved).
+  const rate = (n: number) => (ph ? (ph.orig[String(n)] ?? Math.round((n * 60) / ph.len)) : n);
   const slotOut = (s: SlotDraft): CustomSlotIn => ({ start: s.start, end: s.end, price: s.price.trim() ? parseTaka(s.price) : null });
   const sets: SessionSet[] = d.sets.map((x) => ({ id: x.id, name: x.name.trim(), live: x.live, days: x.days, slots: x.slots.map(slotOut) }));
   const custom = d.mode === 'custom';
   const liveSet = sets.find((x) => x.live && !x.days.length) ?? sets.find((x) => x.live) ?? sets[0];
   const len = sessionMinutes(d);
   const byWeekday: Partial<Record<Weekday, number>> = {};
-  for (const w of d.weekday) for (const day of w.days) byWeekday[day] ??= parseTaka(w.price)!;
-  const bands: PriceBand[] = d.bands.map((b) => ({ from: b.from, to: b.to, hourly: parseTaka(b.price)!, days: b.days }));
+  for (const w of d.weekday) for (const day of w.days) byWeekday[day] ??= rate(parseTaka(w.price)!);
+  const bands: PriceBand[] = d.bands.map((b) => ({ from: b.from, to: b.to, hourly: rate(parseTaka(b.price)!), days: b.days }));
   const amenities = [...new Set(d.amenities.map((a) => a.trim()).filter(Boolean))];
   // Sets are validated on every save; in fixed mode send them only when they pass (left out = unchanged).
   const sendSets = custom || (sets.length > 0 && setProblems(d).length === 0);
@@ -622,7 +651,12 @@ export function toInput(d: Draft): VenueInput {
     schedule: custom
       ? { opens: d.opens, closes: d.opens, sessionMinutes: Math.min(240, Math.max(30, Number.isInteger(len) ? len : 60)), breakMinutes: 0 }
       : { opens: d.opens, closes: d.closes, sessionMinutes: len, breakMinutes: Number(d.breakMin) || 0 },
-    pricing: { hourly: parseTaka(d.standard)!, per: 'slot', byWeekday, specialDates: d.specialDates },
+    pricing: {
+      hourly: rate(parseTaka(d.standard)!),
+      per: ph ? 'hour' : 'slot',
+      byWeekday,
+      specialDates: Object.fromEntries(Object.entries(d.specialDates).map(([day, p]) => [day, rate(p)])),
+    },
     photos: d.photos.map((x) => x.url).filter((u): u is string => !!u),
     status: d.published ? 'published' : 'draft',
     slots: { mode: d.mode, custom: custom ? (liveSet?.slots ?? []) : [] },

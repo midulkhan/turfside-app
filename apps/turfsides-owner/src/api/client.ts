@@ -61,7 +61,9 @@ export const signupStart = (body: { name: string; email: string; phone: string }
   request<CodeTicket>('POST', '/v1/owner/auth/signup/start', { body, auth: false });
 export const signupVerify = (ticket: string, code: string) =>
   request<Session>('POST', '/v1/owner/auth/signup/verify', { body: { ticket, code }, auth: false });
-export const codeResend = (ticket: string) => request<CodeTicket>('POST', '/v1/owner/auth/code/resend', { body: { ticket }, auth: false });
+/** A resend keeps the same ticket: the reply has no new one. */
+export type CodeResent = Omit<CodeTicket, 'ticket'>;
+export const codeResend = (ticket: string) => request<CodeResent>('POST', '/v1/owner/auth/code/resend', { body: { ticket }, auth: false });
 export const logout = () => request<{ ok: boolean }>('POST', '/v1/owner/auth/logout', { body: {} });
 export const registerPushToken = (token: string, platform: 'ios' | 'android') =>
   request<{ ok: boolean }>('PUT', '/v1/owner/push-token', { body: { token, platform } });
@@ -79,7 +81,7 @@ export const setAvatar = (key: string) => request<User>('PUT', '/v1/owner/me/ava
 export const removeAvatar = () => request<User>('DELETE', '/v1/owner/me/avatar');
 /** Emails a code to the account's own email, to confirm a change such as a new mobile number. */
 export const confirmStart = () => request<CodeTicket>('POST', '/v1/owner/me/confirm/start', { body: {} });
-export const confirmResend = (ticket: string) => request<CodeTicket>('POST', '/v1/owner/me/confirm/resend', { body: { ticket } });
+export const confirmResend = (ticket: string) => request<CodeResent>('POST', '/v1/owner/me/confirm/resend', { body: { ticket } });
 export const changePhone = (phone: string, ticket: string, code: string) =>
   request<User>('POST', '/v1/owner/me/phone', { body: { phone, ticket, code } });
 export const getSettings = (signal?: S) => request<OwnerSettings>('GET', '/v1/owner/me/settings', { signal });
@@ -173,8 +175,9 @@ export const customers = (f: CustomerFilter, signal?: S) =>
 export const customer = (key: string, signal?: S) => request<CustomerSummary>('GET', `/v1/owner/customers/${enc(key)}`, { signal });
 export const setCustomerNote = (key: string, body: { note: string; tag: CustomerTag | null }) =>
   request<CustomerSummary>('PUT', `/v1/owner/customers/${enc(key)}/note`, { body });
-export const collectPayment = (id: string, amount?: number) =>
-  request<Booking>('POST', `/v1/owner/bookings/${enc(id)}/collect`, { body: amount == null ? {} : { amount } });
+/** `due`: what the screen showed as due, so a retry can't record the same cash twice. */
+export const collectPayment = (id: string, amount?: number, due?: number) =>
+  request<Booking>('POST', `/v1/owner/bookings/${enc(id)}/collect`, { body: { ...(amount == null ? {} : { amount }), ...(due == null ? {} : { due }) } });
 export const walkinSettings = (signal?: S) => request<{ reminders: boolean; sms: boolean }>('GET', '/v1/owner/walkin-settings', { signal });
 export const setWalkinSettings = (reminders: boolean) =>
   request<{ reminders: boolean; sms: boolean }>('PUT', '/v1/owner/walkin-settings', { body: { reminders } });

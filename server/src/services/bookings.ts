@@ -6,11 +6,11 @@ import { config } from '../config';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { advanceOf, partialQuote } from '../lib/partial';
-import { addDays, dhakaToday, instant, isDayKey, listPriceFor, minutesNowInDhaka, offerOn, priceFor, sessionsFor } from '../lib/time';
+import { addDays, dhakaToday, instant, isDayKey, listPriceFor, offerOn, onCalendar, priceFor, sessionsFor } from '../lib/time';
 import { signPass, signPass2 } from '../lib/tokens';
 
 import { onBookingCancelled } from './matches';
-import { sameTicket, ticketSlots, ticketStatus, timesOf } from './ticket-groups';
+import { sameTicket, ticketSlots, ticketStatus, timesOf, walkinDue } from './ticket-groups';
 import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules } from './venues';
 import { venueAddons } from './addons';
 import { promoOf, repriceAfterChange } from './promos';
@@ -123,18 +123,25 @@ const timeRange = (a: number, b: number) => {
 };
 const duration = (m: number) => (m % 60 === 0 ? (m === 60 ? '1 hour' : `${m / 60} hours`) : m > 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 
-/** Idempotency: the same key from the same user always gets the same stored response. */
+/**
+ * Idempotency: the same key from the same user always gets the same stored response. The key is
+ * locked for the whole request (a transaction-level advisory lock), so two requests with a new key
+ * at the same moment can't both run: the second waits, then gets the first one's response.
+ */
 export async function remembered<T>(key: string | undefined, userId: string, route: string, make: () => Promise<T>): Promise<T> {
   if (!key) return make();
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
-  const prev = await one<{ user_id: string; route: string; response: T }>('select user_id, route, response from idempotency_keys where key = $1', [key]);
-  if (prev) {
-    if (prev.user_id !== userId || prev.route !== route) throw new ApiError('conflict', 'This request key was already used.');
-    return prev.response;
-  }
-  const res = await make();
-  await q('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4) on conflict (key) do nothing', [key, userId, route, JSON.stringify(res)]);
-  return res;
+  return tx(async (c) => {
+    await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${key}`]);
+    const prev = (await c.query<{ user_id: string; route: string; response: T }>('select user_id, route, response from idempotency_keys where key = $1', [key])).rows[0];
+    if (prev) {
+      if (prev.user_id !== userId || prev.route !== route) throw new ApiError('conflict', 'This request key was already used.');
+      return prev.response;
+    }
+    const res = await make();
+    await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4) on conflict (key) do nothing', [key, userId, route, JSON.stringify(res)]);
+    return res;
+  });
 }
 
 async function newCode(c: PoolClient, day: string) {
@@ -183,7 +190,7 @@ async function holdShape(o: OrderRow) {
     lines: o.price_lines,
     total: o.total,
     /** Checkout's "Partial payment" option: the turf's amount per slot now, the rest at the turf (off if the owner switched it off). */
-    partial: partialQuote(slots.map((b) => Number(b.total)), advanceOf(v)),
+    partial: withFee(partialQuote(slots.map((b) => Number(b.total)), advanceOf(v)), Number(o.total) - slots.reduce((n, b) => n + Number(b.total), 0)),
     cancellationPolicy: v.cancellation_policy,
     /** The promo code on the cart and what it takes off (poisha), or null. */
     promo: await promoOf(o.id),
@@ -233,8 +240,9 @@ export async function createHold(userId: string, slotIds: string[]) {
   const slotRulesV = slotRules(v);
   const picks = parsed
     .map((p) => {
-      if (p.day < today || p.day > addDays(today, config.BOOKING_HORIZON_DAYS)) throw new ApiError('invalid', 'That date can’t be booked.');
-      if (p.day === today && p.start <= minutesNowInDhaka()) throw new ApiError('slot_taken', 'That session has already started.');
+      // Yesterday too: its late sessions (start past midnight) can still be ahead.
+      if (p.day < addDays(today, -1) || p.day > addDays(today, config.BOOKING_HORIZON_DAYS)) throw new ApiError('invalid', 'That date can’t be booked.');
+      if (instant(p.day, p.start).getTime() <= Date.now()) throw new ApiError('slot_taken', 'That session has already started.');
       const session = sessionsFor(slotRulesV, p.day).find((s) => s.start === p.start);
       if (!session) throw new ApiError('invalid', 'Unknown slot.');
       // Price is computed here, never taken from the app (after any offer the owner runs).
@@ -392,6 +400,9 @@ export async function listHolds(userId: string) {
   return Promise.all(rows.map(holdShape));
 }
 
+/** The order's charges beyond its slots (the service fee) are paid up front, in part payment too. */
+const withFee = (q: ReturnType<typeof partialQuote>, fee: number) => (fee > 0 ? { ...q, now: q.now + fee } : q);
+
 export async function getHold(userId: string, holdId: string) {
   const o = await one<OrderRow>(`select ${ORDER_COLS} from orders where id = $1 and user_id = $2`, [holdId, userId]);
   if (!o) throw new ApiError('not_found', 'Your hold was not found. Please pick the slot again.');
@@ -412,8 +423,8 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
   const end = times[0]!.end;
   const lastTime = times.at(-1)!;
   const total = merged ? run.reduce((t, x) => t + x.total, 0) : Number(b.total);
-  // Walk-ins never go through the app: what the turf charged is what's shown.
-  const paid = b.source === 'walkin' ? total : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total);
+  // Walk-ins never go through the app: what the turf took so far (an advance leaves the rest due).
+  const paid = b.source === 'walkin' ? Math.max(0, total - (await walkinDue(b.order_id, b.source))) : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total);
   const v = await getVenueRow(b.venue_id).catch(() => null);
   const endAt = instant(lastTime.day, lastTime.end).getTime();
   const status = merged ? ticketStatus(run) : b.status === 'confirmed' && endAt < Date.now() ? 'completed' : b.status;
@@ -440,8 +451,8 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     slotCount: merged ? run.length : 1,
     /** Other tickets from the same payment (only its cancelled slots, now: everything else is on this one). */
     otherTickets: others,
-    /** The customer's note to the turf, added at checkout. */
-    note: b.note ?? null,
+    /** The customer's note to the turf, added at checkout. A walk-in's note is the turf's own: never shown. */
+    note: b.source === 'walkin' ? null : (b.note ?? null),
     // Signed entry pass carrying the ticket itself (docs/pass-qr.md), valid until 6 hours after
     // the session ends. Without the holder (not expected) it falls back to the id-only v1 pass.
     passToken:
@@ -453,10 +464,11 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
               area: v?.area ?? '',
               pitch: b.pitch_name ?? 'Main pitch',
               format: v?.formats?.[0] ?? '',
-              date: times[0]!.day,
+              // On the calendar: a 1:00 AM session after a Friday is dated Saturday.
+              date: onCalendar(times[0]!).day,
               from: hhmm(start),
               to: hhmm(end),
-              ...(times.length > 1 ? { slots: times.map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
+              ...(times.length > 1 ? { slots: times.map(onCalendar).map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
               name: holder.name,
               phone: maskPhone(holder.phone),
               paid: Math.round(paid / 100),
@@ -528,7 +540,11 @@ export async function getBooking(userId: string, id: string) {
   const runs = await runsFor(userId, [b]);
   const lead = runs.byId.get(b.id)?.[0];
   const row = lead && lead.id !== b.id ? ((await one<BookingRow>(`select ${BOOKING_COLS} from bookings where id = $1 and user_id = $2`, [lead.id, userId])) ?? b) : b;
-  const m = await one<{ id: string }>("select id from player_requests where booking_id = $1 and status <> 'cancelled'", [row.id]);
+  // A squad on any slot of the ticket (older posts may sit on a later slot).
+  const slotIds = (runs.byId.get(b.id) ?? []).map((x) => x.id);
+  const m = await one<{ id: string }>("select id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled' order by created_at limit 1", [
+    [row.id, ...slotIds],
+  ]);
   return { ...(await shapeTicket(row, await holderOf(userId), runs)), matchId: m?.id ?? null };
 }
 
@@ -537,7 +553,7 @@ function shapeTicket(r: BookingRow, holder: Holder, runs: Awaited<ReturnType<typ
   return bookingShape(r, holder, run, run.length ? otherTickets(runs.byOrder.get(r.order_id ?? ''), run) : []);
 }
 
-/** Player cancellation: allowed until 24 h before kick-off; the payment is flagged for refund. */
+/** Player cancellation: allowed until 6 h before kick-off; the payment is flagged for refund. */
 /** Players can cancel up to 6 hours before kick-off; what they paid in the app is refunded. */
 export const CANCEL_BEFORE_MS = 6 * 3600_000;
 
@@ -555,10 +571,11 @@ export async function cancelBooking(userId: string, id: string) {
     await c.query("update bookings set status = 'cancelled', cancelled_at = now() where id = any($1::uuid[]) and status = 'confirmed'", [ids]);
     await c.query("update payments set status = 'refund_required', refund_amount = amount, updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed'", [ids]);
     for (const x of ids) await c.query("insert into audit_log(actor_id, action, entity, entity_id) values ($1, 'booking.cancel', 'booking', $2)", [userId, x]);
-    return b;
+    return { ...b, ids };
   });
   await invalidateDay(res.venue_id, res.day);
-  await onBookingCancelled(id);
+  // A squad can sit on any slot of the ticket: every one of them is off.
+  for (const x of new Set([id, ...res.ids])) await onBookingCancelled(x);
   return { ok: true };
 }
 

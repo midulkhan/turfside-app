@@ -8,7 +8,7 @@ import { useInbox } from '@/api/queries';
 import { useLive } from '@/api/realtime';
 import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { fromPoisha, relDay, shortDay, taka, takaShort, timeRange, timesLabel } from '@/lib/format';
+import { fromPoisha, onCalendar, relDay, shortDay, taka, takaShort, timeRange, timesLabel } from '@/lib/format';
 import { lengthLabel } from '@/lib/pricing';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +26,7 @@ export function TurfPicker({ onDark, allowAll = true, label, big, pill }: { onDa
   const single = venues.length === 1;
   const fg = onDark ? '#ffffff' : c.text;
   const sheet = (
-    <Sheet visible={open} onClose={() => setOpen(false)} title={allowAll ? 'Show' : 'Switch turf'}>
+    <Sheet visible={open} onClose={() => setOpen(false)} title={allowAll ? 'Show' : 'Switch turf'} scrolls={false}>
       <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 8 }}>
         {(allowAll ? [{ id: 'all', name: 'All turfs', area: `${venues.length} turfs` }] : []).concat(venues.map((v) => ({ id: v.id, name: v.name, area: v.area }))).map((v) => {
           const on = (allowAll ? selected : venue?.id) === v.id;
@@ -494,14 +494,15 @@ type Times = { day: string; start: number; end: number; times?: { day: string; s
  */
 export function TimesList({ b, dayLabel = shortDay }: { b: Times; dayLabel?: (day: string) => string }) {
   const { c } = useTheme();
-  const times = b.times?.length ? b.times : [b];
+  // Dated on the calendar: Friday's 1:00 AM session is on Saturday.
+  const times = (b.times?.length ? b.times : [b]).map(onCalendar);
   const total = times.reduce((n, t) => n + (t.end - t.start), 0);
   const days = [...new Set(times.map((t) => t.day))];
   if (times.length === 1)
     return (
       <View style={{ gap: 2 }}>
         <T size={18} weight="semibold">
-          {dayLabel(b.day)}, {timeRange(times[0]!.start, times[0]!.end)}
+          {dayLabel(times[0]!.day)}, {timeRange(times[0]!.start, times[0]!.end)}
         </T>
         <T size={13} color={c.dim}>
           {lengthLabel(total)}

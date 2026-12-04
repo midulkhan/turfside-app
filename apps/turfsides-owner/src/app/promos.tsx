@@ -239,7 +239,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
     );
 
   return (
-    <Sheet visible={visible} onClose={onClose} title="New promo code">
+    <Sheet visible={visible} onClose={onClose} title="New promo code" scrolls={false}>
       <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 4 }} keyboardShouldPersistTaps="handled">
         <Field
           label="Code"

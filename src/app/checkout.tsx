@@ -20,7 +20,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -120,6 +120,9 @@ type Summary = {
  *  - `?holdId=` a cart of held slots (the booking flow)
  *  - `?match=`  your share of a match you were accepted into (find players)
  */
+/** Paid, but the time or spot was gone by then: the money is being refunded. */
+class RefundNotice extends Error {}
+
 export default function Checkout() {
   const { holdId, match: matchId } = useLocalSearchParams<{ holdId?: string; match?: string }>();
   const isShare = !!matchId;
@@ -253,9 +256,13 @@ export default function Checkout() {
   };
 
   const expired = !!h && left === 0;
+  // Extras or a promo being saved: the amount isn't final yet, so the slider waits.
+  const [cartBusy, setCartBusy] = useState(0);
+  const onCartBusy = useCallback((on: boolean) => setCartBusy((n) => Math.max(0, n + (on ? 1 : -1))), []);
 
   const pay = async () => {
-    if (!h || expired) return;
+    // An extra or promo still saving changes the total: pay once it has landed.
+    if (!h || expired || cartBusy > 0) return;
     setPaying(true);
     try {
       // Part payment: check the turf's amount is still what this screen shows before paying.
@@ -276,7 +283,7 @@ export default function Checkout() {
       const returnUrl = Linking.createURL('payment-return');
       const { paymentId, checkoutUrl } = isShare
         ? await api.startSharePayment(matchId!, payKey.current, returnUrl)
-        : await api.startPayment(hold.data!.holdId, payKey.current, returnUrl, undefined, partial ? 'partial' : 'full');
+        : await api.startPayment(hold.data!.holdId, payKey.current, returnUrl, undefined, partial ? 'partial' : 'full', payNow);
       let cancelled = false;
       // Closed bKash (back button, swipe down, Done) without finishing: check once, don't spin.
       let closed = false;
@@ -317,6 +324,17 @@ export default function Checkout() {
           router.dismissTo({ pathname: '/booking/[id]', params: { id: res.bookingId, fresh: '1' } });
           return;
         }
+        if (res.status === 'refund_pending' || res.status === 'refunded') {
+          // Charged, but the time (or squad spot) was taken before the payment landed.
+          payKey.current = newIdempotencyKey();
+          qc.invalidateQueries({ queryKey: ['notifications'] });
+          if (hold.data) qc.invalidateQueries({ queryKey: ['hold', hold.data.holdId] });
+          throw new RefundNotice(
+            isShare
+              ? 'Your bKash payment went through, but the squad filled up before it arrived. The full amount is being refunded to your bKash account.'
+              : 'Your bKash payment went through, but someone else booked this time before it arrived. The full amount is being refunded to your bKash account.',
+          );
+        }
         if (res.status === 'failed' || cancelled) {
           // That payment is closed for good, so a retry needs a fresh key.
           payKey.current = newIdempotencyKey();
@@ -342,7 +360,12 @@ export default function Checkout() {
       // start a new one (with the same key the server would hand back the failed one). A dropped
       // connection keeps the key, so a retry can't pay twice.
       if (e instanceof ApiError && e.code !== 'network') payKey.current = newIdempotencyKey();
-      const title = e instanceof ApiError && e.code === 'not_configured' ? 'Payments are not live yet' : 'Payment not completed';
+      const title =
+        e instanceof RefundNotice
+          ? 'Refund on its way'
+          : e instanceof ApiError && e.code === 'not_configured'
+            ? 'Payments are not live yet'
+            : 'Payment not completed';
       Alert.alert(title, e instanceof Error ? e.message : 'Please try again.');
       if (e instanceof ApiError && e.code === 'hold_expired') {
         if (hold.data) qc.invalidateQueries({ queryKey: ['hold', hold.data.holdId] });
@@ -566,6 +589,7 @@ export default function Checkout() {
                   holdId={hold.data.holdId}
                   addons={hold.data.addons}
                   disabled={paying || expired}
+                  onBusy={onCartBusy}
                   onChange={(next) => {
                     qc.setQueryData(qk.hold(next.holdId), next);
                     payKey.current = newIdempotencyKey(); // a different amount is a different payment
@@ -577,6 +601,7 @@ export default function Checkout() {
                   holdId={hold.data.holdId}
                   promo={hold.data.promo ?? null}
                   disabled={paying || expired}
+                  onBusy={onCartBusy}
                   onChange={(next) => {
                     qc.setQueryData(qk.hold(next.holdId), next);
                     payKey.current = newIdempotencyKey(); // a different amount is a different payment
@@ -650,7 +675,7 @@ export default function Checkout() {
           label={h ? `Slide to pay ${formatTaka(payNow)}` : 'Slide to pay'}
           onComplete={pay}
           busy={paying}
-          disabled={!h || expired}
+          disabled={!h || expired || cartBusy > 0 || !!removing}
         />
         <View style={[styles.row, styles.center]}>
           <Lock size={13} color={colors.textMuted} />
@@ -828,17 +853,20 @@ function ExtrasBox({
   addons,
   disabled,
   onChange,
+  onBusy,
 }: {
   holdId: string;
   addons: NonNullable<Hold['addons']>;
   disabled: boolean;
   onChange: (h: Hold) => void;
+  onBusy: (on: boolean) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const qty = (id: string) => addons.chosen.find((c) => c.id === id)?.qty ?? 0;
   const set = async (id: string, n: number) => {
     const items = [...addons.chosen.filter((c) => c.id !== id), ...(n > 0 ? [{ id, qty: n }] : [])];
     setBusy(id);
+    onBusy(true);
     try {
       const h = await api.setHoldAddons(holdId, items);
       haptic.select();
@@ -848,6 +876,7 @@ function ExtrasBox({
       Alert.alert('Couldn’t change extras', e instanceof Error ? e.message : 'Please try again.');
     } finally {
       setBusy(null);
+      onBusy(false);
     }
   };
   return (
@@ -905,11 +934,13 @@ function PromoBox({
   promo,
   disabled,
   onChange,
+  onBusy,
 }: {
   holdId: string;
   promo: { code: string; discount: number } | null;
   disabled: boolean;
   onChange: (h: Hold) => void;
+  onBusy: (on: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -917,6 +948,7 @@ function PromoBox({
   const [error, setError] = useState<string | undefined>();
   const run = async (fn: () => Promise<Hold>) => {
     setBusy(true);
+    onBusy(true);
     setError(undefined);
     try {
       const h = await fn();
@@ -929,6 +961,7 @@ function PromoBox({
       setError(e instanceof Error ? e.message : 'Please try again.');
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   };
 

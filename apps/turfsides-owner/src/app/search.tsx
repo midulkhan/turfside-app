@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as api from '@/api/client';
 import { useIsStaff, useTournaments } from '@/api/queries';
 import { useVenue } from '@/api/venue';
-import { Empty, Loading, T } from '@/ui/kit';
+import { Empty, ErrorNote, Loading, T } from '@/ui/kit';
 import { BookingRow } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 
@@ -110,6 +110,8 @@ export default function Search() {
             <Group title="Bookings" />
             {bookings.isPending ? (
               <Loading />
+            ) : bookings.error && !bookings.data ? (
+              <ErrorNote error={bookings.error} onRetry={() => void bookings.refetch()} />
             ) : bookings.data?.items.length ? (
               bookings.data.items.map((b) => <BookingRow key={b.id} b={b} showDay showVenue={venues.length > 1} />)
             ) : (

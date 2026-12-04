@@ -103,6 +103,8 @@ export type BookingTicket = {
 };
 
 export type Booking = {
+  /** One booking only (GET /v1/owner/bookings/:id): what a cancel now refunds (taka); null = nothing paid in the app. */
+  refundIfCancelled?: { amount: number; whole: boolean } | null;
   id: string;
   code: string;
   venue: { id: string; name: string };

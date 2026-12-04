@@ -13,7 +13,7 @@ import { useSession } from '@/api/session';
 import { uploadPhoto } from '@/api/uploads';
 import { useVenue } from '@/api/venue';
 import { ago, initials } from '@/lib/format';
-import { Avatar, Badge, Button, Card, Field, Header, Sheet, T } from '@/ui/kit';
+import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
 import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
@@ -173,6 +173,8 @@ export default function Profile() {
               Phones and browsers using your account.
             </T>
           </View>
+          {devices.isPending ? <Loading /> : null}
+          {devices.error && !devices.data ? <ErrorNote error={devices.error} onRetry={() => void devices.refetch()} /> : null}
           {(devices.data ?? []).map((d) => (
             <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
               <View style={{ flex: 1 }}>

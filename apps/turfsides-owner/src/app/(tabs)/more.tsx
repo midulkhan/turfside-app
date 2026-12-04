@@ -46,6 +46,7 @@ export default function More() {
   const blocks = useBlocks(venue?.id, today, addDays(today, 120));
   const tours = useTournaments(venue?.id);
   const reviews = useReviews(venue?.id);
+  const reviewCount = reviews.data?.distribution.reduce((n, d) => n + d.count, 0) ?? 0;
   const role = useRole().data;
   const staff = role?.role === 'staff';
 
@@ -112,8 +113,8 @@ export default function More() {
               sub={
                 venue && venue.reviewCount
                   ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}`
-                  : reviews.data?.items.length
-                    ? `${reviews.data.items.length}`
+                  : reviewCount
+                    ? `${reviewCount}`
                     : undefined
               }
               href="/reviews"

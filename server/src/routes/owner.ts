@@ -104,31 +104,36 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     const r = await dash.listBookings(me(req), parse(dash.bookingQuery, req.query));
     return { ...r, items: r.items.map((b) => forStaff(req, b)) };
   });
-  app.get('/v1/owner/bookings/:id', owner, async (req) => forStaff(req, await dash.getBooking(me(req), id(req))));
+  app.get('/v1/owner/bookings/:id', owner, async (req) => {
+    const b = forStaff(req, await dash.getBooking(me(req), id(req)));
+    // The refund a cancel would make now (owners only: staff don't see money).
+    return { ...b, refundIfCancelled: req.user!.staff || b.status !== 'confirmed' ? null : await dash.refundIfCancelled(me(req), id(req)) };
+  });
   app.post('/v1/owner/bookings', write, async (req) => {
     // The app sends an Idempotency-Key: a retry after a timeout gets the walk-in it already made.
     const key = req.headers['idempotency-key'];
     const body = parse(dash.walkinInput, req.body);
-    const r = await remembered(typeof key === 'string' ? key : undefined, req.user!.userId, 'owner-walkin', () => dash.createWalkin(me(req), body));
+    const r = await remembered(typeof key === 'string' ? key : undefined, req.user!.userId, 'owner-walkin', () => dash.createWalkin(me(req), body, req.user!.userId));
     return { ...r, bookings: r.bookings.map((b) => forStaff(req, b)) };
   });
   // Edit a booking the owner added (walk-in / phone). App bookings can't be edited.
   app.patch('/v1/owner/bookings/:id', write, async (req) =>
-    forStaff(req, await dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body))),
+    forStaff(req, await dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body), req.user!.userId)),
   );
   app.post('/v1/owner/bookings/:id/cancel', write, async (req) =>
-    dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason),
+    dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason, req.user!.userId),
   );
-  app.post('/v1/owner/bookings/:id/check-in', write, async (req) => forStaff(req, await dash.checkIn(me(req), id(req))));
+  app.post('/v1/owner/bookings/:id/check-in', write, async (req) => forStaff(req, await dash.checkIn(me(req), id(req), req.user!.userId)));
   // Walk-in reminders (email, and SMS when set up) about a day before each game: on or off.
   app.get('/v1/owner/walkin-settings', owner, async (req) => reminders.getReminderSetting(me(req)));
   app.put('/v1/owner/walkin-settings', write, async (req) =>
     reminders.setReminderSetting(me(req), parse(z.object({ reminders: z.boolean() }), req.body).reminders),
   );
   // A walk-in's money taken at the counter (an advance, then the rest).
-  app.post('/v1/owner/bookings/:id/collect', write, async (req) =>
-    forStaff(req, await dash.collectPayment(me(req), id(req), parse(dash.collectInput, req.body ?? {}).amount)),
-  );
+  app.post('/v1/owner/bookings/:id/collect', write, async (req) => {
+    const body = parse(dash.collectInput, req.body ?? {});
+    return forStaff(req, await dash.collectPayment(me(req), id(req), body.amount, { due: body.due, actorId: req.user!.userId }));
+  });
   // Customers: everyone who booked the owner's turfs, with a private note and tag.
   const ckey = (req: FastifyRequest) => (req.params as { key: string }).key;
   app.get('/v1/owner/customers', owner, async (req) => customers.listCustomers(me(req), parse(customers.customerQuery, req.query)));

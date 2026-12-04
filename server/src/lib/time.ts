@@ -15,7 +15,20 @@ export function addDays(day: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 
-export const isDayKey = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+/** A real calendar date "YYYY-MM-DD" (2027-02-30 is not: it must read back the same). */
+export const isDayKey = (s: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
+};
+/**
+ * A time as people read it: a session stored on its business day with minutes past midnight
+ * ({ day: Fri, start: 1500 }) is Saturday at 1:00 AM ({ day: Sat, start: 60 }). Same instant.
+ */
+export function onCalendar<T extends { day: string; start: number; end: number }>(t: T): T {
+  if (t.start < 1440) return t;
+  return { ...t, day: addDays(t.day, 1), start: t.start - 1440, end: t.end - 1440 };
+}
 export const dayOfWeek = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 /** Absolute instant for "minutes after Dhaka midnight of `day`". */
@@ -61,7 +74,10 @@ export function offerOn(r: Pick<PriceRules, 'offers'>, day: string, s: { start: 
     if (o.startsOn && day < o.startsOn) continue;
     if (o.endsOn && day > o.endsOn) continue;
     if (o.weekdays?.length && !o.weekdays.includes(dow)) continue;
-    if (o.from != null && o.to != null && !(s.start >= o.from && s.start < o.to)) continue;
+    // The window is in minutes of the turf's day (to may pass 24:00). A late session stored past
+    // midnight (1:00 AM = 1500) also counts for a window written as 00:00–02:00, and the other way round.
+    const inWindow = (m: number) => o.from! <= m && m < o.to!;
+    if (o.from != null && o.to != null && ![s.start, s.start - 1440, s.start + 1440].some(inWindow)) continue;
     if (!best || o.percent > best.percent) best = o;
   }
   return best;

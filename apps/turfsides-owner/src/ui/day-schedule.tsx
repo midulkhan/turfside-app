@@ -171,7 +171,8 @@ export function DaySchedule({
         <View style={{ paddingHorizontal: 16, gap: 8 }}>
           {!venue ? (
             <Empty title="No turf yet" />
-          ) : q.error && !sheet ? (
+          ) : q.error ? (
+            // A sheet that couldn't be refreshed isn't shown: its open times may be booked by now.
             <ErrorNote error={q.error} onRetry={() => q.refetch()} />
           ) : !sheet ? (
             <Loading />

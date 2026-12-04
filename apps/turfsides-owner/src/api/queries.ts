@@ -77,6 +77,18 @@ export const useBookings = (f: BookingFilter, enabled = true) =>
     enabled,
   });
 
+/** Bookings a page at a time (Show more), e.g. one customer's whole history. */
+export const useBookingsPaged = (f: BookingFilter, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: [...qk.bookings(f), 'paged'],
+    queryFn: ({ signal, pageParam }) => api.bookings({ ...f, cursor: pageParam || undefined }, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (d) => ({ items: d.pages.flatMap((p) => p.items) }),
+    staleTime: 15_000,
+    enabled,
+  });
+
 export const useBooking = (id: string | undefined) =>
   useQuery({ queryKey: qk.booking(id ?? ''), queryFn: ({ signal }) => api.booking(id!, signal), enabled: !!id, staleTime: 15_000 });
 
@@ -141,8 +153,16 @@ export const useInbox = () =>
     refetchInterval: (q) => (q.state.status === 'error' ? false : 45_000),
   });
 
+/** Reviews, a page at a time (Show more); the star counts come with the first page. */
 export const useReviews = (venueId?: string) =>
-  useQuery({ queryKey: qk.reviews(venueId), queryFn: ({ signal }) => api.reviews(venueId, undefined, signal), staleTime: 60_000 });
+  useInfiniteQuery({
+    queryKey: qk.reviews(venueId),
+    queryFn: ({ signal, pageParam }) => api.reviews(venueId, pageParam || undefined, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (d) => ({ items: d.pages.flatMap((p) => p.items), distribution: d.pages[0]?.distribution ?? [] }),
+    staleTime: 60_000,
+  });
 export const useTournaments = (venueId?: string) => {
   const owner = useOwnerOnly();
   return useQuery({
@@ -166,7 +186,8 @@ function useLiveMutation<A, R>(fn: (a: A) => Promise<R>, extra: readonly (readon
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => {
+    // After a refusal too: e.g. "the balance changed" needs the fresh booking on screen.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['live'] });
       extra.forEach((k) => void qc.invalidateQueries({ queryKey: k }));
     },
@@ -208,7 +229,7 @@ export const useCreatePromo = () => useLiveMutation((b: PromoInput) => api.creat
 export const useUpdatePromo = () =>
   useLiveMutation((a: { id: string; active?: boolean; endsOn?: string | null; maxUses?: number | null }) => api.updatePromo(a.id, a));
 export const useDeletePromo = () => useLiveMutation((id: string) => api.deletePromo(id));
-export const useCollectPayment = () => useLiveMutation((a: { id: string; amount?: number }) => api.collectPayment(a.id, a.amount));
+export const useCollectPayment = () => useLiveMutation((a: { id: string; amount?: number; due?: number }) => api.collectPayment(a.id, a.amount, a.due));
 export const useWalkinSettings = (enabled = true) =>
   useQuery({ queryKey: qk.walkinSettings, queryFn: ({ signal }) => api.walkinSettings(signal), enabled });
 export const useSetWalkinSettings = () => useLiveMutation((on: boolean) => api.setWalkinSettings(on), [qk.walkinSettings]);

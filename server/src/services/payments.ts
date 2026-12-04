@@ -45,6 +45,12 @@ const P_COLS = 'id, kind, match_id, booking_id, order_id, user_id, amount, statu
  * /payment/return page on an origin we own. Origins are compared exactly after parsing (never a prefix:
  * "https://turfsides.com.evil.com" must fail), so this can't be used as an open redirect.
  */
+/** Poisha → "৳1,500", or "৳1,562.50" when there are poisha. */
+const bdt = (poisha: number) => {
+  const t = poisha / 100;
+  return `৳${t.toLocaleString('en-IN', { minimumFractionDigits: t % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+};
+
 export const webOrigins = () => {
   const site = new URL(config.SITE_URL);
   const www = new URL(site.href);
@@ -73,7 +79,19 @@ export function safeReturnUrl(url?: string) {
   }
 }
 
-export async function startPayment(userId: string, holdId: string, idemKey: string, returnUrl?: string, note?: string, mode: 'full' | 'partial' = 'full') {
+/**
+ * `expected`: the amount (poisha) the app showed on the pay button. When sent and the cart now costs
+ * something else (an extra or promo changed while the player slid), nothing starts.
+ */
+export async function startPayment(
+  userId: string,
+  holdId: string,
+  idemKey: string,
+  returnUrl?: string,
+  note?: string,
+  mode: 'full' | 'partial' = 'full',
+  expected?: number,
+) {
   if (!bkash.bkashEnabled()) throw new ApiError('not_configured', 'Payments are not available yet.');
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(idemKey)) throw new ApiError('invalid', 'Missing or invalid Idempotency-Key header.');
 
@@ -106,7 +124,11 @@ export async function startPayment(userId: string, holdId: string, idemKey: stri
       throw new ApiError('invalid', 'This turf now takes full payment only. Please choose Full payment.');
     // Partial only makes a difference when a slot costs more than the per-slot amount; otherwise it's a full payment.
     const partial = mode === 'partial' && slots.some((x) => Number(x.total) > adv.perSlot);
-    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full', adv.perSlot), 0);
+    // What the order costs beyond its slots (the service fee, when there is one) is paid now too.
+    const fee = Math.max(0, Number(o.total) - slots.reduce((t, x) => t + Number(x.total), 0));
+    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full', adv.perSlot), 0) + fee;
+    if (expected != null && expected !== amount)
+      throw new ApiError('conflict', `Your total is now ${bdt(amount)}. Check it and slide again.`);
     const invoice = `TS${Date.now().toString(36).toUpperCase()}${randomToken(3).toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
     const p = (
       await c.query<PaymentRow>(
@@ -227,7 +249,7 @@ async function settleShare(p: PaymentRow, result: bkash.ExecRes) {
       paidOthers + mine,
     ]);
     const who = (await c.query<{ name: string }>('select name from users where id = $1', [p.user_id])).rows[0]?.name ?? 'A player';
-    const amount = `৳${Math.round(p.amount / 100).toLocaleString('en-IN')}`;
+    const amount = bdt(p.amount);
     const opponent = r.type === 'opponent';
     const team = opponent
       ? ((await c.query<{ team_name: string | null }>('select team_name from player_request_members where request_id = $1 and user_id = $2', [p.match_id, p.user_id])).rows[0]
@@ -254,20 +276,33 @@ async function settleShare(p: PaymentRow, result: bkash.ExecRes) {
  * Safe to call any number of times (callback, app polling, reconciliation job):
  * the payment row is locked and a completed payment is never processed twice.
  */
-export async function finalize(paymentId: string): Promise<{ status: string; bookingId?: string; kind?: 'share'; matchId?: string }> {
+/**
+ * `status`: confirmed | pending | failed | refund_pending (paid, but the slot or spot was gone: the
+ * money goes back). A pending answer says why in `check`: `unpaid` = bKash says it wasn't paid,
+ * `unknown` = bKash couldn't be asked or its answer didn't match (never treat that as unpaid).
+ */
+export type Finalized = { status: string; bookingId?: string; kind?: 'share'; matchId?: string; check?: 'unpaid' | 'unknown' };
+
+/** A payment's stored status as the app sees it. */
+const shown = (status: string) =>
+  status === 'initiated' ? 'pending' : status === 'refund_required' ? 'refund_pending' : status === 'refunded' ? 'refunded' : 'failed';
+
+export async function finalize(paymentId: string): Promise<Finalized> {
   const p = await one<PaymentRow>(`select ${P_COLS} from payments where id = $1`, [paymentId]);
   if (!p) return { status: 'failed' };
   if (p.status === 'completed') return p.kind === 'share' ? { status: 'confirmed', kind: 'share', matchId: p.match_id ?? undefined } : { status: 'confirmed', bookingId: p.booking_id };
-  if (p.status !== 'pending' || !p.provider_payment_id) return { status: p.status === 'initiated' ? 'pending' : 'failed' };
+  if (p.status !== 'pending' || !p.provider_payment_id) return { status: shown(p.status) };
 
   // 1) Ask bKash (outside the DB transaction: network calls never hold row locks).
   let result: bkash.ExecRes;
   if (bkash.isSimulated()) {
     const sim = await one<{ approved: boolean }>("select (last_response->>'simApproved')::boolean approved from payments where id = $1", [p.id]);
-    if (!sim?.approved) return { status: 'pending' };
+    if (!sim?.approved) return { status: 'pending', check: 'unpaid' };
     result = { paymentID: p.provider_payment_id, trxID: `SIMTRX${p.id.slice(0, 8)}`, transactionStatus: 'Completed', amount: bkash.toTaka(p.amount), statusCode: '0000', statusMessage: 'Successful', merchantInvoiceNumber: p.invoice };
   } else {
-    result = await bkash.executePayment(p.provider_payment_id);
+    // A failed execute (already executed, or a network error) falls back to asking for the status;
+    // if that fails too the error goes up: the payment's state is unknown, not failed.
+    result = await bkash.executePayment(p.provider_payment_id).catch(() => bkash.queryPayment(p.provider_payment_id!));
     if (result.transactionStatus !== 'Completed') {
       const status = await bkash.queryPayment(p.provider_payment_id); // already executed, or not yet authorised?
       if (status.transactionStatus === 'Completed') result = status;
@@ -279,11 +314,20 @@ export async function finalize(paymentId: string): Promise<{ status: string; boo
     bkash.fromTaka(result.amount ?? '0') === p.amount &&
     (!result.merchantInvoiceNumber || result.merchantInvoiceNumber === p.invoice) &&
     !!result.trxID;
-  if (!ok) return { status: 'pending' };
+  if (!ok) {
+    if (result.transactionStatus !== 'Completed') return { status: 'pending', check: 'unpaid' };
+    // bKash took money but the amount or invoice doesn't match ours: keep it open for a person to check.
+    await q(
+      `insert into audit_log(action, entity, entity_id, data) select 'payment.mismatch', 'payment', $1, $2
+        where not exists (select 1 from audit_log where action = 'payment.mismatch' and entity_id = $1)`,
+      [p.id, JSON.stringify({ trxID: result.trxID, amount: result.amount, invoice: result.merchantInvoiceNumber })],
+    );
+    return { status: 'pending', check: 'unknown' };
+  }
 
   if (p.kind === 'share') {
     const r = await settleShare(p, result);
-    return { status: r.status === 'refund_required' ? 'failed' : r.status, kind: 'share', matchId: r.matchId ?? undefined };
+    return { status: r.status === 'refund_required' ? 'refund_pending' : r.status, kind: 'share', matchId: r.matchId ?? undefined };
   }
 
   // 2) Record it atomically.
@@ -328,8 +372,8 @@ export async function finalize(paymentId: string): Promise<{ status: string; boo
         "insert into notifications (user_id, kind, title, body) values ($1, 'payment', 'Payment received', $2)",
         [
           p.user_id,
-          `৳${Math.round(p.amount / 100).toLocaleString('en-IN')} via bKash. ${ids.length > 1 ? `Your ${ids.length} slots are` : 'Your booking is'} confirmed.${
-            due > 0 ? ` Pay the remaining ৳${Math.round(due / 100).toLocaleString('en-IN')} at the turf.` : ''
+          `${bdt(p.amount)} via bKash. ${ids.length > 1 ? `Your ${ids.length} slots are` : 'Your booking is'} confirmed.${
+            due > 0 ? ` Pay the remaining ${bdt(due)} at the turf.` : ''
           }`,
         ],
       );
@@ -348,7 +392,7 @@ export async function finalize(paymentId: string): Promise<{ status: string; boo
   if ('days' in out && out.days) await refreshDays(out.days.map(([venueId, day]) => ({ venueId, day })));
   // Confirmation emails (player + turf owner): only from the call that confirmed it, in the background.
   if ('fresh' in out && out.fresh) void sendBookingEmails(p.id);
-  return { status: out.status === 'refund_required' ? 'failed' : out.status, bookingId: out.bookingId };
+  return { status: out.status === 'refund_required' ? 'refund_pending' : out.status, bookingId: out.bookingId };
 }
 
 /** Callback for cancel / failure from bKash: free the slot again for a retry. */
@@ -376,8 +420,11 @@ export async function paymentStatus(userId: string, paymentId: string) {
   );
   if (!p) throw new ApiError('not_found', 'Payment not found.');
   if (p.status === 'completed') return p.kind === 'share' ? { status: 'confirmed', kind: 'share', matchId: p.match_id } : { status: 'confirmed', bookingId: p.booking_id };
-  if (p.status === 'pending') return finalize(p.id);
-  return { status: p.status === 'initiated' ? 'pending' : 'failed' };
+  if (p.status === 'pending') {
+    const { check: _check, ...r } = await finalize(p.id);
+    return r;
+  }
+  return { status: shown(p.status) };
 }
 
 /** Scheduled job: settle pending payments whose callback was missed, and release expired holds. */
@@ -387,13 +434,34 @@ export async function reconcile() {
             case when p.kind = 'share' then p.created_at < now() - interval '20 minutes'
                  else coalesce(o.hold_expires_at, b.hold_expires_at) < now() - interval '2 minutes' end as expired
        from payments p join bookings b on b.id = p.booking_id left join orders o on o.id = p.order_id
-      where p.status = 'pending' and p.created_at < now() - interval '1 minute' order by p.created_at limit 25`,
+      where p.status = 'pending' and p.created_at < now() - interval '1 minute' order by p.updated_at limit 25`,
   );
   let settled = 0;
   for (const p of pending) {
-    const r = await finalize(p.id).catch(() => ({ status: 'pending' }));
+    const r: Finalized = await finalize(p.id).catch(() => ({ status: 'pending', check: 'unknown' as const }));
     if (r.status === 'confirmed') settled++;
-    else if (p.expired && p.kind === 'share') {
+    else if (r.status !== 'pending' || !p.expired) continue;
+    else if (r.check !== 'unpaid') {
+      // bKash couldn't say (or said something odd): the money may have been taken, so the payment
+      // stays pending and is asked again on later runs (oldest-checked first); a late success is
+      // confirmed if the slots are still free, else refunded. The slots are let go meanwhile.
+      await tx(async (c) => {
+        await c.query('update payments set updated_at = now() where id = $1', [p.id]);
+        await c.query(
+          `insert into audit_log(action, entity, entity_id, data) select 'payment.unresolved', 'payment', $1, '{}'::jsonb
+            where not exists (select 1 from audit_log where action = 'payment.unresolved' and entity_id = $1)`,
+          [p.id],
+        );
+        if (p.kind === 'share') return;
+        if (p.order_id) {
+          await c.query("update orders set status = 'expired' where id = $1 and status = 'pending'", [p.order_id]);
+          await c.query("update bookings set status = 'expired' where order_id = $1 and status = 'pending'", [p.order_id]);
+        } else {
+          await c.query("update bookings set status = 'expired' where id = $1 and status = 'pending'", [p.booking_id]);
+        }
+      });
+      if (p.kind !== 'share') await refreshDays(await daysOf(p.order_id, p.booking_id));
+    } else if (p.kind === 'share') {
       await q("update payments set status = 'failed', updated_at = now() where id = $1 and status = 'pending'", [p.id]);
     } else if (p.expired) {
       await tx(async (c) => {

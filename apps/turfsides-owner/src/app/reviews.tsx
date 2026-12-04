@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsStaff, useReplyToReview, useReviews } from '@/api/queries';
+import { ShowMore } from '@/ui/show-more';
 import type { Review } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { dhakaDateTime } from '@/lib/format';
@@ -74,7 +75,7 @@ export default function Reviews() {
                   {r.body ? <T style={{ marginTop: 4 }}>{r.body}</T> : null}
                   <Reply r={r} />
                 </Card>
-              ))
+              )).concat(<ShowMore key="more" q={q} />)
             ) : (
               <Empty title="No reviews yet" />
             )}

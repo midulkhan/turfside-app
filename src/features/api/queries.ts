@@ -234,7 +234,7 @@ export function useSaveReview(venueId: string) {
   });
 }
 
-/** Player cancellation (server allows it up to 24 h before kick-off and flags the refund). */
+/** Player cancellation (server allows it up to 6 h before kick-off and flags the refund). */
 export function useCancelBooking() {
   const qc = useQueryClient();
   return useMutation({

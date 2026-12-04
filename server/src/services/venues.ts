@@ -341,19 +341,21 @@ const pitchTaken = async (v: VenueRow, day: string) => (await queryTaken(day, [v
 export async function refreshDays(_pairs: { venueId: string; day: string }[]) {}
 export const invalidateDay = (venueId: string, day: string) => refreshDays([{ venueId, day }]);
 
+/** Today to the horizon, and yesterday: its late sessions (e.g. 1:00 AM) can still be ahead. */
 function inBookingWindow(day: string) {
   const today = dhakaToday();
-  return day >= today && day <= addDays(today, config.BOOKING_HORIZON_DAYS);
+  return day >= addDays(today, -1) && day <= addDays(today, config.BOOKING_HORIZON_DAYS);
 }
 
-/** Pure: the day's sessions with their status, from the venue and what is taken. */
-function buildSlots(v: VenueRow, day: string, taken: Taken[], viewerId?: string): SlotOut[] {
+/** Pure: the day's sessions with their status, from the venue and what is taken (exported for tests). */
+export function buildSlots(v: VenueRow, day: string, taken: Taken[], viewerId?: string): SlotOut[] {
   const today = dhakaToday();
   const prices = rules(v);
   const nowMin = minutesNowInDhaka();
   const now = Date.now();
   return sessionsFor(slotRules(v), day)
-    .filter(({ start }) => day !== today || start > nowMin)
+    // Only sessions still to start (yesterday's late sessions after midnight included).
+    .filter(({ start }) => (day === today ? start > nowMin : instant(day, start).getTime() > now))
     .map((session) => {
       const { start, end } = session;
       const s = instant(day, start).getTime();

@@ -122,7 +122,7 @@ export default function BookingDetail() {
                   disabled={!(Number(part) > 0)}
                   onPress={() =>
                     collect.mutate(
-                      { id: b.id, amount: Number(part) },
+                      { id: b.id, amount: Number(part), due: b.balance?.due },
                       {
                         onSuccess: (r) => {
                           setPart(null);
@@ -142,7 +142,7 @@ export default function BookingDetail() {
                   label={`Paid ${taka(b.balance.due)}`}
                   style={{ flex: 1 }}
                   loading={collect.isPending}
-                  onPress={() => collect.mutate({ id: b.id }, { onSuccess: () => done('Paid in full.'), onError: fail })}
+                  onPress={() => collect.mutate({ id: b.id, due: b.balance?.due }, { onSuccess: () => done('Paid in full.'), onError: fail })}
                 />
                 <Button small kind="outline" label="Part of it" style={{ flex: 1 }} onPress={() => setPart('')} />
               </View>
@@ -346,7 +346,9 @@ export default function BookingDetail() {
       <Sheet visible={confirm} onClose={() => setConfirm(false)} title="Cancel this booking?">
         <T color={c.dim}>
           {app
-            ? `${b.customer.name} gets a full refund of ${taka(partial ? b.payment!.paidOnline : b.amount)} and a message in the app.`
+            ? b.refundIfCancelled
+              ? `${b.customer.name} gets a message in the app and ${b.refundIfCancelled.whole ? 'a full refund' : 'a refund for the times not yet played'} of ${taka(b.refundIfCancelled.amount)}. TurfSides sends the refund to their bKash.`
+              : `${b.customer.name} gets a message in the app.`
             : 'The session opens for booking again.'}
         </T>
         <Field label="Reason (optional)" value={reason} onChangeText={setReason} placeholder="Field flooded after rain" maxLength={200} />
@@ -363,7 +365,11 @@ export default function BookingDetail() {
                 {
                   onSuccess: () => {
                     setConfirm(false);
-                    done(app ? 'Cancelled. The player is refunded in full.' : 'Cancelled.');
+                    done(
+                      app && b.refundIfCancelled
+                        ? `Cancelled. A refund of ${taka(b.refundIfCancelled.amount)} is on its way to the player.`
+                        : 'Cancelled.',
+                    );
                   },
                   onError: (e) => {
                     setConfirm(false);

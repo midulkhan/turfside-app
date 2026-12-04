@@ -23,11 +23,15 @@ export const persister = createAsyncStoragePersister({ storage: AsyncStorage, ke
 export const persistOptions = {
   persister,
   maxAge: 12 * 3600_000,
-  buster: 'owner-v1',
+  buster: 'owner-v2',
   dehydrateOptions: {
-    // Search results are never saved.
+    // Search results are never saved, nor which times are free (a day sheet from earlier could
+    // show a time as open that someone has since booked).
     shouldDehydrateQuery: (q: { queryKey: readonly unknown[]; state: { status: string } }) =>
-      q.state.status === 'success' && !q.queryKey.includes('search') && !JSON.stringify(q.queryKey).includes('"q":'),
+      q.state.status === 'success' &&
+      !q.queryKey.includes('search') &&
+      !JSON.stringify(q.queryKey).includes('"q":') &&
+      !(q.queryKey[0] === 'live' && q.queryKey[1] === 'day'),
   },
 };
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { taka, timeRange } from '@/lib/format';
-import { WEEKDAYS, DAY_SHORT, bandProblems, preview, priceProblem, rulesOf, typingProblem, uid, weekdayProblems, isTime, toMin, type PriceTag } from '@/lib/pricing';
+import { WEEKDAYS, DAY_SHORT, bandProblems, lengthLabel, preview, priceProblem, rulesOf, typingProblem, uid, weekdayProblems, isTime, toMin, type PriceTag } from '@/lib/pricing';
 import { T } from '@/ui/kit';
 import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
@@ -20,11 +20,26 @@ export function Prices({ d, up, err, at, section }: EditorProps) {
 
   return (
     <SectionCard title="Prices" help="One price for everything, or different prices by time of day or weekday." onLayout={section('prices')}>
-      <Group label="Standard price per slot *" onLayout={at('standard')} error={stdProblem} hint="What one session costs, whatever its length, unless a rule below says otherwise.">
+      <Group
+        label="Standard price per slot *"
+        onLayout={at('standard')}
+        error={stdProblem}
+        hint={
+          d.perHour
+            ? `This turf is priced by time: prices here are for a ${lengthLabel(d.perHour.len)} session, and longer or shorter sessions cost in proportion.`
+            : 'What one session costs, whatever its length, unless a rule below says otherwise.'
+        }>
         <TakaInput label="Standard price per slot" value={d.standard} onChange={(standard) => up(() => ({ standard }))} error={!!stdProblem} />
       </Group>
 
-      <Group label="Time-of-day prices" onLayout={at('bands')} hint="Each one is a session of its own, e.g. 7:30–9:30 PM ৳1,660 on Fri and Sat. The rest of the day is split into 1 hour sessions around it.">
+      <Group
+        label="Time-of-day prices"
+        onLayout={at('bands')}
+        hint={
+          d.perHour
+            ? 'Sessions starting in this time use this price, e.g. 6:00–11:00 PM on Fri and Sat.'
+            : 'Each one is a session of its own, e.g. 7:30–9:30 PM ৳1,660 on Fri and Sat. The rest of the day is split into 1 hour sessions around it.'
+        }>
         {d.bands.length === 0 ? (
           <T size={13} color={c.subtle}>
             No time-of-day prices. Every session uses the standard price.
