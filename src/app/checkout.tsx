@@ -632,7 +632,7 @@ const styles = createStyles(() => ({
   modes: { gap: space[3] },
   mode: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center', // radio sits in the vertical middle of the card, however many lines the text takes
     gap: space[3],
     padding: space[4],
     borderRadius: radius.lg,
@@ -643,7 +643,7 @@ const styles = createStyles(() => ({
   modeOn: { borderColor: colors.ink },
   modePressed: { opacity: 0.85 },
   modeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], marginBottom: 2 },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.textSubtle, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.textSubtle, alignItems: 'center', justifyContent: 'center' },
   radioSel: { borderColor: colors.ink },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.ink },
   edit: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: space[1], minHeight: 44 },
