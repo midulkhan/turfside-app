@@ -1,4 +1,4 @@
-import { CalendarDays, Clock3, QrCode, RotateCcw, UsersRound } from 'lucide-react-native';
+import { ArrowRight, CalendarDays, Clock3, QrCode, RotateCcw, UsersRound } from 'lucide-react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useScrollToTop } from 'expo-router';
@@ -24,7 +24,7 @@ import * as api from '@/features/api/client';
 import { qk, useBookingPages, useJoinedMatches } from '@/features/api/queries';
 import type { Booking, Match } from '@/features/api/types';
 import { formatTaka } from '@/lib/money';
-import { listTimes, ticketTimes, timesText } from '@/lib/ticket-times';
+import { ticketTimes, timesText } from '@/lib/ticket-times';
 import { dhakaToday, formatDay, formatRange } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { colors, gutter, radius, space } from '@/theme/tokens';
@@ -46,105 +46,148 @@ const isOpen = (b: Booking, today: string) => (b.status === 'confirmed' || b.sta
 const OPEN = () => ({ label: 'Open', bg: colors.limeSoft, fg: colors.limeText });
 const CLOSED = () => ({ label: 'Closed', bg: colors.surfaceMuted, fg: colors.textMuted });
 
-const BookingRow = memo(function BookingRow({ b, today }: { b: Booking; today: string }) {
-  const live = isOpen(b, today);
-  const s = live ? OPEN() : CLOSED();
-  const open = () => router.push({ pathname: '/booking/[id]', params: { id: b.id } });
-  // "Book again" goes to the turf itself, not this booking.
-  const bookAgain = () => router.push({ pathname: '/venue/[id]', params: { id: b.venue.id } });
+/**
+ * One card layout for bookings and squads, built so nothing is ever cut off:
+ *   photo · turf name (wraps to as many lines as it needs)
+ *           date, then every time on its own line
+ *   ───────────────────────────────────────────
+ *   status · amount                     action
+ */
+function ListCard({
+  photo,
+  photoKey,
+  title,
+  lines,
+  status,
+  amount,
+  action,
+  onPress,
+  label,
+}: {
+  photo: Booking['venue']['photo'];
+  photoKey: string;
+  title: string;
+  lines: { icon: typeof CalendarDays; text: string }[];
+  status: { label: string; bg: string; fg: string };
+  amount: string;
+  action: { icon: typeof QrCode; label: string; onPress?: () => void; a11y?: string };
+  onPress: () => void;
+  label: string;
+}) {
+  const Act = action.icon;
+  const actionBody = (
+    <>
+      <Act size={15} color={colors.ink} strokeWidth={2} />
+      <Text variant="labelStrong">{action.label}</Text>
+    </>
+  );
   return (
-    <PressableScale
-      scaleTo={0.985}
-      onPress={open}
-      accessibilityRole="button"
-      accessibilityLabel={`${b.venue.name}, ${timesText(ticketTimes(b))}, ${s.label}`}>
-      <Card style={styles.row}>
-        <Photo source={b.venue.photo} style={styles.thumb} recyclingKey={b.id} />
-        <View style={styles.flex}>
-          <View style={styles.rowTop}>
-            <Text variant="title" numberOfLines={1} style={styles.flex}>
-              {b.venue.name}
+    <PressableScale scaleTo={0.985} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <Card style={styles.card}>
+        <View style={styles.cardTop}>
+          <Photo source={photo} style={styles.thumb} recyclingKey={photoKey} />
+          <View style={styles.cardBody}>
+            <Text variant="title">{title}</Text>
+            {lines.map((l, i) => {
+              const Icon = l.icon;
+              return (
+                <View key={i} style={styles.line}>
+                  <Icon size={15} color={colors.textMuted} strokeWidth={1.8} style={styles.lineIcon} />
+                  <Text variant="label" color={colors.textMuted} style={styles.shrink}>
+                    {l.text}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+        <View style={styles.cardFoot}>
+          <View style={[styles.pill, { backgroundColor: status.bg }]}>
+            <Text variant="caption" color={status.fg}>
+              {status.label}
             </Text>
-            <View style={[styles.pill, { backgroundColor: s.bg }]}>
-              <Text variant="caption" color={s.fg}>
-                {s.label}
-              </Text>
-            </View>
           </View>
-          <Text variant="label" color={colors.textMuted}>
-            {listTimes(ticketTimes(b))}
+          <Text variant="labelStrong" style={styles.amount}>
+            {amount}
           </Text>
-          <View style={styles.rowBottom}>
-            <Text variant="labelStrong">{formatTaka(b.amountPaid)}</Text>
-            {live ? (
-              <View style={styles.link}>
-                <QrCode size={15} color={colors.ink} />
-                <Text variant="labelStrong" style={styles.u}>
-                  View ticket
-                </Text>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel={`Book ${b.venue.name} again`}
-                onPress={bookAgain}
-                hitSlop={10}
-                style={styles.link}>
-                <RotateCcw size={15} color={colors.ink} />
-                <Text variant="labelStrong" style={styles.u}>
-                  Book again
-                </Text>
-              </Pressable>
-            )}
-          </View>
+          {action.onPress ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={action.a11y ?? action.label}
+              onPress={action.onPress}
+              hitSlop={8}
+              style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+              {actionBody}
+            </Pressable>
+          ) : (
+            <View style={styles.action}>{actionBody}</View>
+          )}
         </View>
       </Card>
     </PressableScale>
   );
+}
+
+/** Date, then each time on its own line; a ticket over several days gets a line per day. */
+function whenLines(times: { day: string; start: number; end: number }[]) {
+  const days = [...new Set(times.map((t) => t.day))];
+  if (days.length === 1)
+    return [
+      { icon: CalendarDays, text: formatDay(days[0] as Booking['day'], { year: false }) },
+      { icon: Clock3, text: times.map((t) => formatRange(t.start, t.end)).join('\n') },
+    ];
+  return days.map((d) => ({
+    icon: CalendarDays,
+    text: `${formatDay(d as Booking['day'], { year: false })} · ${times
+      .filter((t) => t.day === d)
+      .map((t) => formatRange(t.start, t.end))
+      .join(', ')}`,
+  }));
+}
+
+const BookingRow = memo(function BookingRow({ b, today }: { b: Booking; today: string }) {
+  const live = isOpen(b, today);
+  const times = ticketTimes(b);
+  return (
+    <ListCard
+      photo={b.venue.photo}
+      photoKey={b.id}
+      title={b.venue.name}
+      lines={whenLines(times)}
+      status={live ? OPEN() : CLOSED()}
+      amount={formatTaka(b.amountPaid)}
+      onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
+      label={`${b.venue.name}, ${timesText(times)}, ${live ? 'open' : 'closed'}`}
+      // "Book again" goes to the turf itself, not this booking.
+      action={
+        live
+          ? { icon: QrCode, label: 'View ticket' }
+          : { icon: RotateCcw, label: 'Book again', a11y: `Book ${b.venue.name} again`, onPress: () => router.push({ pathname: '/venue/[id]', params: { id: b.venue.id } }) }
+      }
+    />
+  );
 });
 
-/** A squad you paid to join (someone else's booking). Opens the match. */
+/** A squad you joined (someone else's booking). Opens the match. */
 function SquadRow({ m, today }: { m: Match; today: string }) {
   const live = m.status !== 'cancelled' && m.day >= today;
   const spots = m.mySpots ?? 1;
+  const kind = m.status === 'cancelled' ? 'Cancelled' : live ? (m.type === 'opponent' ? 'Team vs Team' : 'Squad') : 'Played';
   return (
-    <PressableScale
-      scaleTo={0.985}
+    <ListCard
+      photo={m.venue.photo}
+      photoKey={`sq:${m.id}`}
+      title={m.venue.name}
+      lines={[
+        ...whenLines([{ day: m.day, start: m.start, end: m.end }]),
+        { icon: UsersRound, text: `${m.title} · ${m.type === 'opponent' ? 'your team' : spots === 1 ? '1 spot' : `${spots} spots`}` },
+      ]}
+      status={{ label: kind, bg: live ? colors.limeSoft : colors.surfaceMuted, fg: live ? colors.limeText : colors.textMuted }}
+      amount={formatTaka(m.type === 'opponent' ? m.share : m.share * spots)}
       onPress={() => router.push({ pathname: '/game/[id]', params: { id: m.id } })}
-      accessibilityRole="button"
-      accessibilityLabel={`Squad ${m.title} at ${m.venue.name}, ${formatDay(m.day)}`}>
-      <Card style={styles.row}>
-        <Photo source={m.venue.photo} style={styles.thumb} recyclingKey={`sq:${m.id}`} />
-        <View style={styles.flex}>
-          <View style={styles.rowTop}>
-            <Text variant="title" numberOfLines={1} style={styles.flex}>
-              {m.venue.name}
-            </Text>
-            <View style={[styles.pill, { backgroundColor: live ? colors.limeSoft : colors.surfaceMuted }]}>
-              <Text variant="caption" color={live ? colors.limeText : colors.textMuted}>
-                {m.status === 'cancelled' ? 'Cancelled' : live ? (m.type === 'opponent' ? 'Team vs Team' : 'Squad') : 'Played'}
-              </Text>
-            </View>
-          </View>
-          <Text variant="label" color={colors.textMuted} numberOfLines={1}>
-            {formatDay(m.day, { year: false })} · {formatRange(m.start, m.end)}
-          </Text>
-          <View style={styles.rowBottom}>
-            <Text variant="labelStrong">{formatTaka(m.type === 'opponent' ? m.share : m.share * spots)}</Text>
-            <View style={[styles.link, styles.shrink]}>
-              <UsersRound size={15} color={colors.ink} />
-              {/* A long squad name shortens with "…"; the spot count always shows in full. */}
-              <Text variant="labelStrong" numberOfLines={1} style={styles.shrink}>
-                {m.title}
-              </Text>
-              <Text variant="labelStrong" numberOfLines={1}>
-                · {m.type === 'opponent' ? 'your team' : spots === 1 ? '1 spot' : `${spots} spots`}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </Card>
-    </PressableScale>
+      label={`Squad ${m.title} at ${m.venue.name}, ${formatDay(m.day)}`}
+      action={{ icon: ArrowRight, label: 'Open' }}
+    />
   );
 }
 
@@ -334,19 +377,31 @@ const styles = createStyles(() => ({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   nextBtn: { alignSelf: 'flex-start', marginTop: space[2] },
   item: { paddingHorizontal: gutter, paddingBottom: space[3] },
-  row: { flexDirection: 'row', gap: space[3], padding: space[2] },
-  thumb: { width: 88, height: 88 },
-  rowTop: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: space[1] },
-  rowBottom: {
+  card: { padding: space[3], gap: space[3] },
+  cardTop: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
+  thumb: { width: 72, height: 72, borderRadius: radius.md },
+  cardBody: { flex: 1, minWidth: 0, gap: 6 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  lineIcon: { marginTop: 2 },
+  cardFoot: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: space[3],
-    marginTop: 'auto',
-    paddingRight: space[2],
-    paddingBottom: space[1],
+    gap: space[2],
+    paddingTop: space[3],
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
+  amount: { flex: 1, minWidth: 0 },
   pill: { borderRadius: radius.pill, paddingHorizontal: space[2], paddingVertical: 3 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  u: { textDecorationLine: 'underline' },
+  action: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: space[3],
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+  },
+  pressed: { opacity: 0.6 },
 }));
