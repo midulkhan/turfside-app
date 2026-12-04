@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PinDrop } from '@/components/icons/pin-drop';
 import { CreateMatchSheet } from '@/components/match/match-ui';
 import { TicketDivider, TicketSurface } from '@/components/ticket/notch';
+import { SessionList } from '@/components/ticket/session-list';
 import { QRCode, QRPopup } from '@/components/ticket/qr-code';
 import { AvatarStack } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
@@ -158,23 +159,15 @@ export default function BookingTicket() {
                     <Clock3 size={22} color={colors.ink} strokeWidth={1.7} />
                     <View style={styles.whenText}>
                       <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
-                        {b ? (times.length > 1 ? `${times.length} times` : formatRange(b.start, b.end)) : ' '}
+                        {b ? (times.length > 1 ? `${times.length} SESSIONS` : formatRange(b.start, b.end)) : ' '}
                       </Text>
                       <Text variant="label" color={colors.textMuted}>
-                        {b ? formatDuration(times.reduce((n, t) => n + (t.end - t.start), 0)) : ''}
+                        {b ? `${formatDuration(times.reduce((n, t) => n + (t.end - t.start), 0))}${times.length > 1 ? ' in total' : ''}` : ''}
                       </Text>
                     </View>
                   </View>
                 </View>
-                {times.length > 1 ? (
-                  <View style={styles.times}>
-                    {times.map((t) => (
-                      <Text key={`${t.day}-${t.start}`} variant="label" color={colors.textMuted}>
-                        {weekday(t.day)} {dayOfMonth(t.day)} · {formatRange(t.start, t.end)}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
+                {times.length > 1 ? <SessionList times={times} /> : null}
               </View>
               <TicketDivider />
               <View style={styles.pass}>
@@ -359,7 +352,6 @@ const styles = createStyles(() => ({
   venueName: { fontSize: 20, lineHeight: 26 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   when: { flexDirection: 'row', alignItems: 'center', marginTop: space[3], marginBottom: space[4] },
-  times: { gap: 2, marginTop: -space[2], marginBottom: space[4] },
   whenCol: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   whenText: { flex: 1 },
   caps: { fontFamily: 'Geist_700Bold', fontSize: 15 },
