@@ -44,6 +44,7 @@ export const qk = {
   role: ['me', 'role'] as const,
   staff: ['me', 'staff'] as const,
   payoutAccount: ['me', 'payout-account'] as const,
+  payoutHistory: ['me', 'payout-account', 'history'] as const,
   promos: ['live', 'promos'] as const,
   offers: ['live', 'offers'] as const,
   summary: (venueId: string | undefined, from: string, to: string) => ['live', 'summary', venueId ?? 'all', from, to] as const,
@@ -167,6 +168,7 @@ export const useSetCustomerNote = () =>
 export const useReplyToReview = () => useLiveMutation((a: { id: string; text: string }) => api.replyToReview(a.id, a.text), [['reviews']]);
 export const usePayoutAccount = (enabled = true) =>
   useQuery({ queryKey: qk.payoutAccount, queryFn: ({ signal }) => api.payoutAccount(signal), enabled });
+export const usePayoutHistory = () => useQuery({ queryKey: qk.payoutHistory, queryFn: ({ signal }) => api.payoutHistory(signal) });
 export const useSetPayoutAccount = () => useLiveMutation((b: PayoutAccountInput) => api.setPayoutAccount(b), [qk.payoutAccount]);
 export const useRemovePayoutAccount = () => useLiveMutation((_: void) => api.removePayoutAccount(), [qk.payoutAccount]);
 export const usePromos = () => useQuery({ queryKey: qk.promos, queryFn: ({ signal }) => api.promos(signal), staleTime: 30_000 });

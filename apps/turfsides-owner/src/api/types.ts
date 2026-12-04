@@ -422,6 +422,21 @@ export type PayoutAccountInput = {
   bankName?: string;
   branch?: string;
   routing?: string;
+  /** The emailed code (POST /v1/owner/me/confirm/start): needed when where the money goes changes. */
+  ticket?: string;
+  code?: string;
+};
+/** One entry in the payout account history. Numbers show their last 4 digits only. */
+export type PayoutSnapshot = { method: PayoutMethod; accountName: string; last4: string; bankName: string | null; branch: string | null };
+export type PayoutChange = {
+  id: string;
+  action: 'set' | 'changed' | 'removed';
+  before: PayoutSnapshot | null;
+  after: PayoutSnapshot | null;
+  /** Confirmed with a code emailed to the owner. */
+  confirmed: boolean;
+  device: string | null;
+  at: string;
 };
 
 /** A promo code players type at checkout. value: percent (1–90) or taka off. */

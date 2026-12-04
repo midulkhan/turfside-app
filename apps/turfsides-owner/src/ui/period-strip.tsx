@@ -24,8 +24,8 @@ export function PeriodStrip({ items, value, onSelect, width, lead }: { items: St
   // `width` is the rough size; stretch it so whole chips fill the row, none cut off.
   const chipFor = (w: number) => {
     if (!w) return width;
-    const fit = Math.max(1, Math.round((w - padL - EDGE + GAP) / (width + GAP)));
-    return (w - padL - EDGE - GAP * (fit - 1)) / fit;
+    const fit = Math.max(1, Math.round((w + GAP) / (width + GAP)));
+    return (w - GAP * (fit - 1)) / fit;
   };
   const chip = chipFor(rowW);
   // Centre the chosen chip the first time the strip is laid out for this list.
@@ -43,7 +43,7 @@ export function PeriodStrip({ items, value, onSelect, width, lead }: { items: St
   };
 
   return (
-    // Runs edge to edge (past the page padding) so chips slide in from the screen's sides.
+    // The lead sits in the page margin; the chips scroll between it and the right margin.
     <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: -EDGE }}>
       {lead ? <View style={{ paddingLeft: EDGE, paddingRight: GAP, borderRightWidth: 1, borderRightColor: c.line }}>{lead}</View> : null}
       <ScrollView
@@ -58,8 +58,9 @@ export function PeriodStrip({ items, value, onSelect, width, lead }: { items: St
         onContentSizeChange={() => requestAnimationFrame(centre)}
         snapToInterval={chip + GAP}
         decelerationRate="fast"
-        style={{ flex: 1 }}
-        contentContainerStyle={{ gap: GAP, paddingLeft: padL, paddingRight: EDGE }}
+        // Clipped at the margins (not the screen edge), so no chip ever shows half.
+        style={{ flex: 1, marginLeft: padL, marginRight: EDGE }}
+        contentContainerStyle={{ gap: GAP }}
       >
         {items.map((it) => {
           const on = it.key === value;

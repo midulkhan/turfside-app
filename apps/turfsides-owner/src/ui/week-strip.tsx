@@ -14,11 +14,11 @@ const EDGE = 16;
 const BACK = 60; // days before today in the strip
 const AHEAD = 120; // days after today
 
-/** Whole boxes across a row this wide, none cut off at either edge. */
+/** Whole boxes across a row this wide (the row stops at the page margins), none cut off. */
 function chipWidth(rowW: number) {
   if (!rowW) return CHIP;
-  const fit = Math.max(4, Math.round((rowW - 2 * EDGE + GAP) / (CHIP + GAP)));
-  return (rowW - 2 * EDGE - GAP * (fit - 1)) / fit;
+  const fit = Math.max(4, Math.round((rowW + GAP) / (CHIP + GAP)));
+  return (rowW - GAP * (fit - 1)) / fit;
 }
 
 /**
@@ -44,7 +44,7 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
     const i = days.indexOf(day);
     if (i < 0 || !viewW.current) return;
     const step = chipWidth(viewW.current) + GAP;
-    const left = EDGE + i * step - scrollX.current;
+    const left = i * step - scrollX.current;
     if (!always && left >= 0 && left + step - GAP <= viewW.current) return;
     ref.current?.scrollTo({ x: i * step, animated });
   };
@@ -90,7 +90,9 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
         scrollEventThrottle={32}
         snapToInterval={chip + GAP}
         decelerationRate="fast"
-        contentContainerStyle={{ gap: GAP, paddingHorizontal: EDGE }}
+        // Clipped at the page margins (not the screen edge), so no box ever shows half.
+        style={{ marginHorizontal: EDGE }}
+        contentContainerStyle={{ gap: GAP }}
       >
         {days.map((d) => {
           const on = d === day;

@@ -660,7 +660,7 @@ export async function buildApp() {
   );
   app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.ownerId!, venueId(req)));
   // Owner dashboard: bookings, day sheet, closures, stats, reviews, tournaments, inbox.
-  registerOwnerRoutes(app, { requireOwner, parse });
+  registerOwnerRoutes(app, { requireOwner, parse, meta });
   registerAdminRoutes(app, { parse });
 
   // ── Photo uploads (Cloudflare R2, direct from the app) ──────────────────────

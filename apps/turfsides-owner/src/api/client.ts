@@ -35,6 +35,7 @@ import type {
   CustomerTag,
   PayoutAccount,
   PayoutAccountInput,
+  PayoutChange,
   Promo,
   Addon,
   Offer,
@@ -201,6 +202,7 @@ export const payoutAccount = (signal?: S) => request<{ account: PayoutAccount | 
 export const setPayoutAccount = (body: PayoutAccountInput) =>
   request<{ account: PayoutAccount }>('PUT', '/v1/owner/payout-account', { body });
 export const removePayoutAccount = () => request<{ account: null }>('DELETE', '/v1/owner/payout-account');
+export const payoutHistory = (signal?: S) => request<{ items: PayoutChange[] }>('GET', '/v1/owner/payout-account/history', { signal });
 export const offers = (signal?: S) => request<{ items: Offer[] }>('GET', '/v1/owner/offers', { signal });
 export const createOffer = (body: OfferInput) => request<Offer>('POST', '/v1/owner/offers', { body });
 export const updateOffer = (id: string, body: { active?: boolean; endsOn?: string | null }) =>

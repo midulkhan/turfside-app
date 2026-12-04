@@ -27,12 +27,14 @@ import * as reminders from '../services/walkin-reminders';
 type Helpers = {
   requireOwner: (req: FastifyRequest) => Promise<void>;
   parse: <T extends z.ZodType>(schema: T, data: unknown) => z.infer<T>;
+  /** Where a request came from (IP, the app's device label). */
+  meta: (req: FastifyRequest) => { ip: string; device?: string };
 };
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i, 'Not found.');
 const venueParam = z.object({ id: z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/, 'Unknown turf.') });
 
-export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse }: Helpers) {
+export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse, meta }: Helpers) {
   const owner = { preHandler: requireOwner };
   // Writes: generous for a person clicking around, tight enough to stop a runaway script.
   const write = { preHandler: requireOwner, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
@@ -81,8 +83,16 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse 
   app.get('/v1/owner/earnings/entries', owner, async (req) => payouts.ownerEntries(me(req), parse(payouts.entriesQuery, req.query)));
   // Where payouts are sent (owners only; every change is emailed to them).
   app.get('/v1/owner/payout-account', owner, async (req) => payoutAccount.getPayoutAccount(me(req)));
-  app.put('/v1/owner/payout-account', write, async (req) => payoutAccount.setPayoutAccount(me(req), parse(payoutAccount.payoutAccountInput, req.body)));
-  app.delete('/v1/owner/payout-account', write, async (req) => payoutAccount.removePayoutAccount(me(req)));
+  // Changing where the money goes needs the emailed code (ticket + code in the body).
+  const payoutCtx = (req: FastifyRequest) => ({ actorId: req.user!.userId, ip: req.ip, device: meta(req).device });
+  app.put('/v1/owner/payout-account', write, async (req) =>
+    payoutAccount.setPayoutAccount(me(req), parse(payoutAccount.payoutAccountInput, req.body), {
+      ...payoutCtx(req),
+      ...parse(payoutAccount.payoutConfirm, req.body),
+    }),
+  );
+  app.delete('/v1/owner/payout-account', write, async (req) => payoutAccount.removePayoutAccount(me(req), payoutCtx(req)));
+  app.get('/v1/owner/payout-account/history', owner, async (req) => payoutAccount.payoutAccountHistory(me(req)));
   app.get('/v1/owner/payouts', owner, async (req) => payouts.ownerPayouts(me(req), parse(payouts.listQuery, req.query)));
   app.get('/v1/owner/payouts/:id', owner, async (req) => payouts.ownerPayout(me(req), id(req)));
 

@@ -5,12 +5,18 @@ import { one, q } from '../db';
 import { ApiError } from '../errors';
 import { sendEmail } from '../lib/email';
 import { brandEmail } from './booking-emails';
+import { reauthVerify } from './passwordless';
 
 /**
  * The owner's payout account (TurfSides Partner app): where the nightly payout is sent. A mobile
  * wallet (bKash / Nagad / Rocket, an 11-digit number starting 01) or a bank account. Every change
  * is emailed to the owner, so a change they didn't make is noticed before the next payout.
  * Owners only: staff never see or change it.
+ *
+ * Where the money goes (method, number, bank, branch, routing) changes only with a 6-digit code
+ * emailed to the owner (POST /v1/owner/me/confirm/start → ticket), so a stolen or borrowed signed-in
+ * phone can't redirect payouts. Renaming alone needs no code. Every set, change and removal is
+ * kept in owner_payout_account_changes (GET /v1/owner/payout-account/history).
  */
 
 const wallet = z.object({
@@ -40,6 +46,12 @@ const bank = z.object({
     .or(z.literal('').transform(() => undefined)),
 });
 export const payoutAccountInput = z.discriminatedUnion('method', [wallet, bank]);
+/** The emailed code that confirms a change of where the money goes. */
+export const payoutConfirm = z.object({
+  ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Request a new code.').optional(),
+  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code.').optional(),
+});
+type Ctx = { actorId: string; ticket?: string; code?: string; ip?: string; device?: string };
 
 type Row = {
   method: 'bkash' | 'nagad' | 'rocket' | 'bank';
@@ -75,9 +87,51 @@ export async function payoutAccountsFor(ownerIds: string[]) {
   return new Map(rows.map((r) => [r.owner_id, out(r)]));
 }
 
-export async function setPayoutAccount(ownerId: string, a: z.infer<typeof payoutAccountInput>) {
+type Account = ReturnType<typeof out>;
+/** Where the money goes: a change here needs the emailed code. */
+const destination = (x: Pick<Account, 'method' | 'accountNumber' | 'bankName' | 'branch' | 'routing'>) =>
+  [x.method, x.accountNumber, x.bankName ?? '', x.branch ?? '', x.routing ?? ''].join('|');
+const snapshot = (x: Account) => ({
+  method: x.method,
+  accountName: x.accountName,
+  accountNumber: x.accountNumber,
+  bankName: x.bankName,
+  branch: x.branch,
+  routing: x.routing,
+});
+
+async function record(ownerId: string, action: 'set' | 'changed' | 'removed', before: Account | null, after: Account | null, confirmed: boolean, ctx: Ctx) {
+  await q(
+    `insert into owner_payout_account_changes (owner_id, action, before, after, confirmed, ip, device)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      ownerId,
+      action,
+      before ? JSON.stringify(snapshot(before)) : null,
+      after ? JSON.stringify(snapshot(after)) : null,
+      confirmed,
+      ctx.ip ?? null,
+      ctx.device ?? null,
+    ],
+  );
+}
+
+export async function setPayoutAccount(ownerId: string, a: z.infer<typeof payoutAccountInput>, ctx: Ctx) {
   const before = (await getPayoutAccount(ownerId)).account;
   const isBank = a.method === 'bank';
+  const next = {
+    method: a.method,
+    accountNumber: a.accountNumber,
+    bankName: isBank ? a.bankName : null,
+    branch: isBank ? a.branch : null,
+    routing: isBank ? (a.routing ?? null) : null,
+  };
+  const moves = !before || destination(before) !== destination(next);
+  if (moves) {
+    if (!ctx.ticket || !ctx.code)
+      throw new ApiError('invalid', 'To confirm it’s you, enter the 6-digit code we email you.', 'code');
+    await reauthVerify(ctx.actorId, ctx.ticket, ctx.code, 'owner');
+  }
   const r = (await one<Row>(
     `insert into owner_payout_accounts (owner_id, method, account_name, account_number, bank_name, branch, routing)
      values ($1, $2, $3, $4, $5, $6, $7)
@@ -88,15 +142,40 @@ export async function setPayoutAccount(ownerId: string, a: z.infer<typeof payout
     [ownerId, a.method, a.accountName, a.accountNumber, isBank ? a.bankName : null, isBank ? a.branch : null, isBank ? (a.routing ?? null) : null],
   ))!;
   const after = out(r);
-  const changed = !before || before.method !== after.method || before.accountNumber !== after.accountNumber || before.bankName !== after.bankName;
-  if (changed) await changedEmail(ownerId, before, after).catch(() => {}); // saving works even if the email doesn't go
+  if (!before) await record(ownerId, 'set', null, after, moves, ctx);
+  else if (moves || before.accountName !== after.accountName) await record(ownerId, 'changed', before, after, moves, ctx);
+  if (moves) await changedEmail(ownerId, before, after).catch(() => {}); // saving works even if the email doesn't go
   return { account: after };
 }
 
-export async function removePayoutAccount(ownerId: string) {
+export async function removePayoutAccount(ownerId: string, ctx: Ctx) {
+  const before = (await getPayoutAccount(ownerId)).account;
   const r = await one('delete from owner_payout_accounts where owner_id = $1 returning owner_id', [ownerId]);
-  if (!r) throw new ApiError('not_found', 'No payout account to remove.');
+  if (!r || !before) throw new ApiError('not_found', 'No payout account to remove.');
+  await record(ownerId, 'removed', before, null, false, ctx);
   return { account: null };
+}
+
+/** The owner's payout account history, newest first. Numbers show their last 4 digits only. */
+export async function payoutAccountHistory(ownerId: string) {
+  type Snap = { method: Row['method']; accountName: string; accountNumber: string; bankName: string | null; branch: string | null };
+  const rows = await q<{ id: string; action: 'set' | 'changed' | 'removed'; before: Snap | null; after: Snap | null; confirmed: boolean; device: string | null; created_at: Date }>(
+    'select id, action, before, after, confirmed, device, created_at from owner_payout_account_changes where owner_id = $1 order by created_at desc limit 50',
+    [ownerId],
+  );
+  const view = (s: Snap | null) =>
+    s ? { method: s.method, accountName: s.accountName, last4: s.accountNumber.slice(-4), bankName: s.bankName, branch: s.branch } : null;
+  return {
+    items: rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      before: view(r.before),
+      after: view(r.after),
+      confirmed: r.confirmed,
+      device: r.device,
+      at: r.created_at.toISOString(),
+    })),
+  };
 }
 
 /** Test servers: the change notices that would have gone out. */
