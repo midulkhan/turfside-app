@@ -50,6 +50,7 @@ import m045 from '../db/migrations/045_slot_waitlist.sql';
 import m046 from '../db/migrations/046_venue_addons.sql';
 import m047 from '../db/migrations/047_owner_expenses.sql';
 import m048 from '../db/migrations/048_turf_offers.sql';
+import m049 from '../db/migrations/049_venue_advance.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -100,6 +101,7 @@ const MIGRATIONS: [string, string][] = [
   ['046_venue_addons', m046],
   ['047_owner_expenses', m047],
   ['048_turf_offers', m048],
+  ['049_venue_advance', m049],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

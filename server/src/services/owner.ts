@@ -222,6 +222,8 @@ type OwnerRow = {
   slot_sets: { id: string; name: string; live: boolean; days?: number[] | null; slots: { start: number; end: number; price: number | null }[] }[] | null;
   booking_paused: boolean;
   booking_notice: string | null;
+  advance_enabled: boolean;
+  advance_per_slot: string;
   short_code: string;
   ref_no: number;
   map_url: string | null;
@@ -236,7 +238,7 @@ const OWNER_SELECT = `
   select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about,
          v.cancellation_policy, v.status, v.rating, v.review_count,
          s.open_min, s.close_min, s.session_min, s.break_min, p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
-         s.slot_mode, s.custom_slots, p.bands, s.slot_sets, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url, v.location_source, v.first_published_at, v.archived_at,
+         s.slot_mode, s.custom_slots, p.bands, s.slot_sets, v.booking_paused, v.booking_notice, v.advance_enabled, v.advance_per_slot, v.short_code, v.ref_no, v.map_url, v.location_source, v.first_published_at, v.archived_at,
          exists (select 1 from bookings b where b.venue_id = v.id) has_bookings,
          (select array_agg(url order by position) from venue_photos ph where ph.venue_id = v.id) photos
     from venues v join venue_schedule s on s.venue_id = v.id join venue_pricing p on p.venue_id = v.id`;
@@ -292,6 +294,8 @@ function shape(r: OwnerRow) {
     })),
     bookingPaused: r.booking_paused,
     bookingNotice: r.booking_notice,
+    /** Part payment: players may pay `perSlot` taka per slot now and the rest at the turf. */
+    advance: { enabled: r.advance_enabled, perSlot: Number(r.advance_per_slot) / 100 },
   };
 }
 
@@ -485,6 +489,29 @@ export async function setBookingPause(ownerId: string, id: string, b: z.infer<ty
       JSON.stringify({ notice: b.notice ?? null }),
     ]);
   });
+  await invalidateVenue(id);
+  return getOwnerVenue(ownerId, id);
+}
+
+export const advanceInput = z.object({
+  enabled: z.boolean(),
+  perSlot: z.number().int('Use whole taka.').min(100, 'At least 100 tk.').max(10_000, 'At most 10,000 tk.'),
+});
+
+/** Part payment for one turf: on/off and the taka per slot. New checkouts only; paid bookings keep theirs. */
+export async function setAdvance(ownerId: string, id: string, b: z.infer<typeof advanceInput>) {
+  const r = await one<{ id: string }>(
+    "update venues set advance_enabled = $3, advance_per_slot = $4 where id = $1 and owner_id = $2 and status <> 'suspended' returning id",
+    [id, ownerId, b.enabled, b.perSlot * 100],
+  );
+  if (!r) throw new ApiError('not_found', 'Turf not found.');
+  await q('insert into audit_log(actor_id, action, entity, entity_id, data) values ($1,$2,$3,$4,$5)', [
+    ownerId,
+    'venue.advance',
+    'venue',
+    id,
+    JSON.stringify(b),
+  ]);
   await invalidateVenue(id);
   return getOwnerVenue(ownerId, id);
 }

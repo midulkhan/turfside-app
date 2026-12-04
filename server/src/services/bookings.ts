@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { config } from '../config';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
-import { partialQuote } from '../lib/partial';
+import { advanceOf, partialQuote } from '../lib/partial';
 import { addDays, dhakaToday, instant, isDayKey, listPriceFor, minutesNowInDhaka, offerOn, priceFor, sessionsFor } from '../lib/time';
 import { signPass, signPass2 } from '../lib/tokens';
 
@@ -105,7 +105,7 @@ type BookingRow = {
   hold_expires_at: Date | null;
   price_lines: { label: string; detail?: string; amount: number }[];
   total: number;
-  /** 'partial': 500 tk per slot paid in the app, the rest at the turf. */
+  /** 'partial': the turf's amount per slot paid in the app, the rest at the turf. */
   pay_mode?: 'full' | 'partial' | null;
   /** Paid through TurfSides (null = all of it). */
   paid_online?: number | string | null;
@@ -182,8 +182,8 @@ async function holdShape(o: OrderRow) {
     end: first?.end_min ?? 0,
     lines: o.price_lines,
     total: o.total,
-    /** Checkout's "Partial payment" option: 500 tk per slot now, the rest at the turf. */
-    partial: partialQuote(slots.map((b) => Number(b.total))),
+    /** Checkout's "Partial payment" option: the turf's amount per slot now, the rest at the turf (off if the owner switched it off). */
+    partial: partialQuote(slots.map((b) => Number(b.total)), advanceOf(v)),
     cancellationPolicy: v.cancellation_policy,
     /** The promo code on the cart and what it takes off (poisha), or null. */
     promo: await promoOf(o.id),

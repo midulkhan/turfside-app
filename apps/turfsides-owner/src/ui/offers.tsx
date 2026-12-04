@@ -159,7 +159,7 @@ function OfferCard({ o }: { o: Offer }) {
   );
 }
 
-function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable

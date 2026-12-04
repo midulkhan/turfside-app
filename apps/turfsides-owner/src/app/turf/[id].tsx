@@ -29,7 +29,7 @@ import { Facilities, Listing, Policy } from '@/ui/turf/more';
 import { Photos } from '@/ui/turf/photos';
 import { Prices } from '@/ui/turf/prices';
 import { Sessions } from '@/ui/turf/sessions';
-import { AcceptingBookings, StatusBadge, TurfLink } from '@/ui/turf/top';
+import { AcceptingBookings, AdvancePayment, StatusBadge, TurfLink } from '@/ui/turf/top';
 import { TurfWizard } from '@/ui/turf/wizard';
 
 /** API messages that come without a field → the field they're about. */
@@ -169,6 +169,7 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
         <Photos {...props} />
         <Sessions {...props} />
         <Prices {...props} />
+        {venue ? <AdvancePayment v={venue} /> : null}
         <Facilities {...props} />
         <Policy {...props} />
         <Listing {...props} />

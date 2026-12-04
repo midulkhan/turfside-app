@@ -416,7 +416,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     ['Pitch', esc([t0.pitch, v.format].filter(Boolean).join(' · '))],
     ['Booking code', `<span style="font-family:Menlo,Consolas,monospace;font-size:13px">${esc(m.tickets.map((x) => x.code).join(', '))}</span>`],
     ['Paid', `${taka(m.paid)} <span style="color:${C.faint};font-weight:400">via bKash${m.trxId ? ` · ${esc(m.trxId)}` : ''}</span>`],
-    ...(m.due ? [['Collect at the turf', `<strong>${taka(m.due)}</strong> <span style="color:${C.faint};font-weight:400">· the player paid 500 tk per slot in the app</span>`] as [string, string]] : []),
+    ...(m.due ? [['Collect at the turf', `<strong>${taka(m.due)}</strong> <span style="color:${C.faint};font-weight:400">· the rest of the price</span>`] as [string, string]] : []),
     ['Booked', esc(dhakaStamp(m.bookedAt))],
     ...(m.note ? [['Customer note', esc(m.note)] as [string, string]] : []),
   ];
@@ -471,7 +471,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     `Duration: ${duration(totalMinutes(m.tickets))}`,
     `Pitch: ${[t0.pitch, v.format].filter(Boolean).join(' · ')}`,
     `Paid: ${taka(m.paid)} via bKash${m.trxId ? ` (transaction ${m.trxId})` : ''}`,
-    ...(m.due ? [`Collect at the turf: ${taka(m.due)} (the player paid 500 tk per slot in the app)`] : []),
+    ...(m.due ? [`Collect at the turf: ${taka(m.due)} (the rest of the price)`] : []),
     `Booked: ${dhakaStamp(m.bookedAt)}`,
     ...(m.note ? [`Customer note: ${m.note}`] : []),
     '',

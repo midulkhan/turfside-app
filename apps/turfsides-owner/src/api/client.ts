@@ -117,6 +117,8 @@ export type NewVenue = {
 export const createVenue = (body: NewVenue) => request<Venue>('POST', '/v1/owner/venues', { body });
 export const geoResolve = (text: string) =>
   request<{ lat?: number; lng?: number; name?: string; query?: string }>('POST', '/v1/owner/geo/resolve', { body: { text } });
+export const setAdvance = (id: string, enabled: boolean, perSlot: number) =>
+  request<Venue>('PUT', `/v1/owner/venues/${enc(id)}/advance`, { body: { enabled, perSlot } });
 export const setBookingPause = (id: string, paused: boolean, notice?: string) =>
   request<Venue>('PUT', `/v1/owner/venues/${enc(id)}/booking-pause`, { body: { paused, notice } });
 

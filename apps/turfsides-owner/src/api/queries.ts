@@ -208,6 +208,7 @@ export const useAddBlock = () =>
 export const useRemoveBlock = () => useLiveMutation((id: string) => api.removeBlock(id));
 export const useBookingPause = () =>
   useLiveMutation((a: { id: string; paused: boolean; notice?: string }) => api.setBookingPause(a.id, a.paused, a.notice), [qk.venues]);
+export const useAdvance = () => useLiveMutation((a: { id: string; enabled: boolean; perSlot: number }) => api.setAdvance(a.id, a.enabled, a.perSlot), [qk.venues]);
 export const useResendTicket = () => useMutation({ mutationFn: (id: string) => api.resendTicket(id) });
 export const useMarkSeen = () => {
   const qc = useQueryClient();

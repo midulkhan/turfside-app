@@ -134,7 +134,7 @@ function bookingOut(b: BookingRow) {
     source: b.source as 'app' | 'link' | 'walkin',
     amount: taka(b.total),
     /**
-     * How the player paid (taka): 'full' in the app, or 'partial' = 500 tk per slot in the app and
+     * How the player paid (taka): 'full' in the app, or 'partial' = the turf's amount per slot in the app and
      * `dueAtVenue` to collect at the turf. Walk-ins: everything at the turf, nothing due here.
      */
     payment: {

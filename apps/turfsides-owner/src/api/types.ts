@@ -84,6 +84,8 @@ export type Venue = Omit<VenueInput, 'status' | 'sessionSets' | 'slots' | 'price
   sessionSets?: SessionSet[];
   bookingPaused?: boolean;
   bookingNotice?: string | null;
+  /** Part payment at checkout: players pay `perSlot` taka per slot now, the rest at the turf. Older servers omit it. */
+  advance?: { enabled: boolean; perSlot: number };
   ref?: string;
   shortCode?: string;
   shareUrl?: string;

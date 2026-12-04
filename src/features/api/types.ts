@@ -93,7 +93,7 @@ export type Hold = {
   end: number;
   lines: QuoteLine[];
   total: Poisha;
-  /** "Partial payment" at checkout: 500 tk per slot now (`now`), the rest at the turf. Older servers omit it. */
+  /** "Partial payment" at checkout: the turf's amount per slot now (`now`), the rest at the turf. Older servers omit it. */
   partial?: { available: boolean; perSlot: Poisha; now: Poisha; atTurf: Poisha };
   cancellationPolicy: string;
   /** The turf's promo code on the cart and what it takes off. Older servers omit it. */

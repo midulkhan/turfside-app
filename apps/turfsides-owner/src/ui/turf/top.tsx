@@ -4,9 +4,11 @@ import { Check, Copy, ExternalLink } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
 
-import { useBookingPause } from '@/api/queries';
+import { useAdvance, useBookingPause } from '@/api/queries';
 import type { Venue } from '@/api/types';
+import { taka } from '@/lib/format';
 import { Badge, Button, Card, Field, Sheet, T } from '@/ui/kit';
+import { Chip } from '@/ui/offers';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
 
@@ -64,6 +66,73 @@ export function AcceptingBookings({ v }: { v: Venue }) {
           <Field label="Or write your own" value={custom} onChangeText={setCustom} maxLength={200} placeholder="Closed until Friday." />
         </View>
         <Button kind="danger" label="Pause bookings" loading={pause.isPending} onPress={() => set(true, custom.trim() || notice)} />
+      </Sheet>
+    </Card>
+  );
+}
+
+const ADVANCE_PRESETS = [200, 300, 500, 1000];
+
+/**
+ * "Part payment": players may pay a fixed taka per slot in the app and the rest at the turf.
+ * Takes effect at once for new checkouts (not part of Save); paid bookings keep what they paid.
+ */
+export function AdvancePayment({ v }: { v: Venue }) {
+  const { c } = useTheme();
+  const save = useAdvance();
+  const a = v.advance ?? { enabled: true, perSlot: 500 };
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState(String(a.perSlot));
+  const n = Number(amount);
+  const bad = !/^\d+$/.test(amount) ? 'Enter whole taka.' : n < 100 ? 'At least 100 tk.' : n > 10_000 ? 'At most 10,000 tk.' : null;
+  const set = (enabled: boolean, perSlot: number, done?: () => void) =>
+    save.mutate({ id: v.id, enabled, perSlot }, { onSuccess: done, onError: (e) => Alert.alert('Couldn’t change it', e.message) });
+  const open = () => {
+    setAmount(String(a.perSlot));
+    setEditing(true);
+  };
+
+  return (
+    <Card style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1 }}>
+          <T weight="semibold">Part payment</T>
+          <T size={12} color={c.dim}>
+            {a.enabled ? `Players can pay ${taka(a.perSlot)} per slot in the app and the rest at the turf.` : 'Off. Players pay the full price in the app.'}
+          </T>
+        </View>
+        <Switch accessibilityLabel="Part payment" value={a.enabled} disabled={save.isPending} onValueChange={(on) => set(on, a.perSlot)} />
+      </View>
+      {a.enabled ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Pay now per slot, ${taka(a.perSlot)}. Change`}
+          onPress={open}
+          style={{ flexDirection: 'row', alignItems: 'center', minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: c.line, paddingHorizontal: 12 }}>
+          <T size={14} color={c.dim} style={{ flex: 1 }}>
+            Pay now per slot
+          </T>
+          <T size={15} weight="semibold">
+            {taka(a.perSlot)}
+          </T>
+          <T size={13} weight="semibold" color={c.limeText} style={{ marginLeft: 12 }}>
+            Change
+          </T>
+        </Pressable>
+      ) : null}
+
+      <Sheet visible={editing} onClose={() => setEditing(false)} title="Pay now per slot">
+        <T color={c.dim}>What a player pays in the app for each slot when they choose part payment. They pay the rest at the turf. A slot that costs less is paid in full.</T>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {ADVANCE_PRESETS.map((p) => (
+            <Chip key={p} label={taka(p)} on={amount === String(p)} onPress={() => setAmount(String(p))} />
+          ))}
+        </View>
+        <Field label="Or enter an amount (taka)" value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9]/g, ''))} keyboardType="number-pad" maxLength={5} error={amount ? bad : null} />
+        <T size={12} color={c.dim}>
+          New checkouts only. Bookings already paid keep what they paid.
+        </T>
+        <Button label={`Save ${bad ? '' : taka(n)}`.trim()} disabled={!!bad} loading={save.isPending} onPress={() => set(true, n, () => setEditing(false))} />
       </Sheet>
     </Card>
   );

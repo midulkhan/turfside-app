@@ -655,6 +655,9 @@ export async function buildApp() {
   app.put('/v1/owner/venues/:id/booking-pause', { preHandler: requireOwner }, async (req) =>
     owner.setBookingPause(req.user!.ownerId!, venueId(req), parse(owner.bookingPauseInput, req.body)),
   );
+  app.put('/v1/owner/venues/:id/advance', { preHandler: requireOwner }, async (req) =>
+    owner.setAdvance(req.user!.ownerId!, venueId(req), parse(owner.advanceInput, req.body)),
+  );
   app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.ownerId!, venueId(req)));
   // Owner dashboard: bookings, day sheet, closures, stats, reviews, tournaments, inbox.
   registerOwnerRoutes(app, { requireOwner, parse });
@@ -941,7 +944,7 @@ export async function buildApp() {
         returnUrl: z.string().max(300).optional(),
         // A note for the turf (e.g. "bringing our own bibs"); the owner sees it with the booking.
         note: z.string().trim().max(300, 'Keep your note under 300 characters.').optional(),
-        // 'partial': pay 500 tk per slot now, the rest at the turf. Older apps send nothing: full.
+        // 'partial': pay the turf's amount per slot now, the rest at the turf. Older apps send nothing: full.
         mode: z.enum(['full', 'partial']).optional(),
       }),
       req.body,

@@ -44,6 +44,9 @@ export type VenueRow = {
   offers?: Offer[] | null;
   photos: string[] | null;
   pitch_id: string;
+  /** Part payment: on/off and poisha per slot (lib/partial). */
+  advance_enabled?: boolean;
+  advance_per_slot?: string | number;
 };
 
 const VENUE_SELECT = `
@@ -52,6 +55,7 @@ const VENUE_SELECT = `
          s.open_min, s.close_min, s.session_min, s.break_min,
          p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
          s.slot_mode, s.custom_slots, s.slot_sets, p.bands, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url,
+         v.advance_enabled, v.advance_per_slot,
          (select array_agg(url order by position) from venue_photos ph where ph.venue_id = v.id) as photos,
          (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'percent', o.percent, 'weekdays', o.weekdays, 'from', o.start_min, 'to', o.end_min,
                                                        'startsOn', o.starts_on, 'endsOn', o.ends_on)), '[]'::jsonb)

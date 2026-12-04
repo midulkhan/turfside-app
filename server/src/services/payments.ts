@@ -3,7 +3,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import * as bkash from '../lib/bkash';
 import { randomToken } from '../lib/crypto';
-import { PARTIAL_PER_SLOT, payNow } from '../lib/partial';
+import { advanceOf, payNow } from '../lib/partial';
 
 import { HOLDING, expireUnpaid } from './matches';
 import { refreshDays } from './venues';
@@ -98,9 +98,15 @@ export async function startPayment(userId: string, holdId: string, idemKey: stri
     const slots = (await c.query<{ id: string; total: string }>("select id, total from bookings where order_id = $1 and status = 'held' order by day, start_min", [o.id])).rows;
     const first = slots[0];
     if (!first) throw new ApiError('hold_expired', 'Your hold expired. Please pick the slot again.');
-    // Partial only makes a difference when a slot costs more than 500 tk; otherwise it's a full payment.
-    const partial = mode === 'partial' && slots.some((x) => Number(x.total) > PARTIAL_PER_SLOT);
-    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full'), 0);
+    // The turf's own setting, read fresh (the owner may have changed it while the player was at checkout).
+    const adv = advanceOf(
+      (await c.query<{ advance_enabled: boolean; advance_per_slot: string }>('select v.advance_enabled, v.advance_per_slot from venues v join orders o on o.venue_id = v.id where o.id = $1', [o.id])).rows[0] ?? {},
+    );
+    if (mode === 'partial' && !adv.enabled)
+      throw new ApiError('invalid', 'This turf now takes full payment only. Please choose Full payment.');
+    // Partial only makes a difference when a slot costs more than the per-slot amount; otherwise it's a full payment.
+    const partial = mode === 'partial' && slots.some((x) => Number(x.total) > adv.perSlot);
+    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full', adv.perSlot), 0);
     const invoice = `TS${Date.now().toString(36).toUpperCase()}${randomToken(3).toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
     const p = (
       await c.query<PaymentRow>(
@@ -114,10 +120,10 @@ export async function startPayment(userId: string, holdId: string, idemKey: stri
     await c.query("update bookings set status = 'pending', hold_expires_at = now() + make_interval(mins => $2) where order_id = $1 and status = 'held'", [o.id, PAYMENT_WINDOW_MIN()]);
     // The customer's note goes on every slot of the order (or is cleared if they removed it).
     await c.query('update bookings set note = $2 where order_id = $1', [o.id, note ?? null]);
-    // How each slot is paid: all of it now, or 500 tk now and the rest at the turf.
+    // How each slot is paid: all of it now, or the turf's amount now and the rest at the turf.
     await c.query(
       `update bookings set pay_mode = $2, paid_online = case when $2 = 'partial' then least(total, $3) else total end where order_id = $1`,
-      [o.id, partial ? 'partial' : 'full', PARTIAL_PER_SLOT],
+      [o.id, partial ? 'partial' : 'full', adv.perSlot],
     );
     return p;
   });

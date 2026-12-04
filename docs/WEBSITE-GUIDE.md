@@ -112,8 +112,10 @@ These were decided by the owner. The website must behave exactly the same as the
   default 5) → checkout → **pay** (`POST /v1/payments`) → bKash → back → confirmed booking/ticket.
 - **Two ways to pay** (checkout shows both when available):
   - *Full payment*: everything now.
-  - *Partial payment*: **500 tk per slot** now, the rest at the turf. Offered only when a slot costs
-    more than 500 tk (`hold.partial.available`). Send `mode: 'partial'`.
+  - *Partial payment*: the turf's amount per slot now (`hold.partial.perSlot`, poisha; 500 tk unless
+    the owner changed it), the rest at the turf. Offered only when the owner allows it and a slot
+    costs more than that (`hold.partial.available`). Send `mode: 'partial'`; if the owner switched
+    it off meanwhile the API answers 400, so show full payment. Never hard-code 500 tk.
 - The hold response carries `partial: { available, perSlot, now, atTurf }` (poisha). Show those numbers;
   never compute them.
 - Tickets show `amountPaid`, `total`, `dueAtVenue`, `payMode`. If `dueAtVenue > 0`, show "Pay ৳X at the turf".
@@ -564,7 +566,7 @@ Useful checks: `https://api.turfsides.com/health` (database, cache, push deliver
 - **Hold**: slots reserved for a few minutes while the player pays. **Order**: one checkout (one or more slots).
 - **Booking**: one slot of an order. **Ticket**: back-to-back bookings shown as one.
 - **Pass**: the QR/entry code checked at the turf. **Walk-in**: a booking an owner adds for someone at the counter.
-- **Partial payment**: 500 tk per slot online, the rest at the turf (`dueAtVenue`).
+- **Partial payment**: the turf's amount per slot online (owner-set, 500 tk by default), the rest at the turf (`dueAtVenue`).
 - **Squad / request**: a host's post for players (`type: players`) or an opponent team (`type: opponent`).
 - **Turf ID**: `TS-####` (`ref_no`). **Share code**: 7 characters, turfsides.com/<code>.
 - **Catalog**: the cached list of published turfs. **invalidateVenue**: the one function that clears a turf from every cache.

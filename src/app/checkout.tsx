@@ -185,7 +185,7 @@ export default function Checkout() {
   const [paying, setPaying] = useState(false);
   // One idempotency key per hold: a retry after a network drop can never charge twice.
   const payKey = useRef(newIdempotencyKey());
-  // Full payment, or partial: 500 tk per slot now and the rest at the turf (when the turf costs more).
+  // Full payment, or partial: the turf's amount per slot now and the rest at the turf (when the turf costs more).
   const [mode, setMode] = useState<'full' | 'partial'>('full');
   const part = !isShare && hold.data?.partial?.available ? hold.data.partial : null;
   const partial = mode === 'partial' && !!part;
@@ -448,7 +448,7 @@ export default function Checkout() {
             </Pressable>
           </Card>
 
-          {/* How to pay: everything now, or 500 tk per slot now and the rest at the turf */}
+          {/* How to pay: everything now, or the turf's amount per slot now and the rest at the turf */}
           {part && h ? (
             <>
               <Text variant="title" style={[styles.section, styles.sectionTitle]}>
