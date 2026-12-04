@@ -43,6 +43,7 @@ export default function Home() {
 
   return (
     <DaySchedule
+      quickActions
       onRefresh={refresh}
       footer={
         <>

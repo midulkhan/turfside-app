@@ -1,4 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
+import { useLocalSearchParams } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -32,9 +33,11 @@ export default function Promos() {
   const insets = useSafeAreaInsets();
   const list = usePromos();
   const offers = useOffers();
+  // From the floating +: open straight on a new offer.
+  const { new: start } = useLocalSearchParams<{ new?: string }>();
   const [tab, setTab] = useState<'offers' | 'codes'>('offers');
   const [adding, setAdding] = useState(false);
-  const [addingOffer, setAddingOffer] = useState(false);
+  const [addingOffer, setAddingOffer] = useState(start === 'offer');
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>

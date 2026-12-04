@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -50,7 +51,9 @@ export default function Money() {
   const today = todayDhaka();
   const [period, setPeriod] = useState<Period>('day');
   const [offset, setOffset] = useState(0);
-  const [adding, setAdding] = useState(false);
+  // From the floating +: open straight on a new expense.
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const [adding, setAdding] = useState(add === '1');
   const r = rangeFor(period, offset, today);
   const sum = useSummary(filterId, r.from, r.to, !staff);
   const list = useExpenses(filterId, r.from, r.to, !staff);

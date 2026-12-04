@@ -4,10 +4,11 @@ import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useInbox, useIsStaff } from '@/api/queries';
+import { useInbox, useIsStaff, useRole } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { MoreIcon } from '@/ui/more-icon';
+import { QuickActions } from '@/ui/quick-actions';
 
 const TABS = [
   { name: 'index', label: 'Home', Icon: House },
@@ -22,13 +23,15 @@ type BarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0
 
 /**
  * The tab bar: a floating dark capsule with the four tabs (the current one shows a lime pill with
- * its name) and Scan as its own round lime button beside it.
+ * its name) and a round lime button beside it: the owner's + (drawn by QuickActions, with Scan
+ * inside it), or Scan for staff.
  */
 function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const unreadBookings = (useInbox().data?.items ?? []).filter((n) => n.unread && n.kind === 'booking').length;
   const staff = useIsStaff(); // staff don't see money: no Earnings tab
+  const owner = useRole().data?.role === 'owner';
   const press = (key: string, focused: boolean) => {
     const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
     if (!focused && !e.defaultPrevented) navigateToTab(key);
@@ -91,7 +94,10 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
           );
         })}
       </View>
-      {scanRoute ? (
+      {owner ? (
+        // The + goes here (QuickActions draws it on top so its menu can cover the screen).
+        <View style={{ width: 60, height: 60 }} />
+      ) : scanRoute ? (
         <Pressable
           accessibilityRole="tab"
           accessibilityLabel="Scan ticket"
@@ -120,10 +126,14 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
 export default function TabsLayout() {
   const { c } = useTheme();
   return (
-    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg } }}>
-      {TABS.map((t) => (
-        <Tabs.Screen key={t.name} name={t.name} options={{ title: t.label }} />
-      ))}
-    </Tabs>
+    <View style={{ flex: 1 }}>
+      <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg } }}>
+        {TABS.map((t) => (
+          <Tabs.Screen key={t.name} name={t.name} options={{ title: t.label }} />
+        ))}
+      </Tabs>
+      {/* The owner's + in the bar's lime circle: Scan ticket, Walk-in, Close time, Add expense, New offer. */}
+      <QuickActions />
+    </View>
   );
 }

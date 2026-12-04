@@ -1,6 +1,5 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
-import { ChevronLeft, ChevronRight, Download, Plus, Search, SlidersHorizontal, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -210,7 +209,6 @@ export default function Bookings() {
         inset={false}
         eyebrow="From the app and the counter"
         title="Bookings"
-        right={<Button small label="Walk-in" icon={(fg) => <Plus size={16} color={fg} />} onPress={() => router.push('/walkin')} style={{ borderRadius: 999, paddingHorizontal: 16 }} />}
       />
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         <SummaryCard
