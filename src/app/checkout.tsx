@@ -12,7 +12,9 @@ import {
   Lock,
   MapPin,
   Pencil,
+  Minus,
   Plus,
+  ShoppingBag,
   TicketPercent,
   Timer,
   UsersRound,
@@ -25,7 +27,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '@/components/ui/dialog';
 import { TicketDivider, TicketSurface } from '@/components/ticket/notch';
 import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { Card, Divider } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { ScreenHeader } from '@/components/ui/headers';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Photo } from '@/components/ui/photo';
@@ -36,7 +40,7 @@ import { Stepper } from '@/components/ui/stepper';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { markSlots, qk, useHold, useMatch } from '@/features/api/queries';
-import { ApiError, type QuoteLine } from '@/features/api/types';
+import { ApiError, type Hold, type QuoteLine } from '@/features/api/types';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
@@ -48,7 +52,19 @@ import { createStyles } from '@/theme/styles';
 const POLL_ATTEMPTS = 8;
 
 /** One of the two ways to pay: a radio card with the amount on the right. */
-function PayOption({ title, amount, caption, selected, onPress }: { title: string; amount: string; caption: string; selected: boolean; onPress: () => void }) {
+function PayOption({
+  title,
+  amount,
+  caption,
+  selected,
+  onPress,
+}: {
+  title: string;
+  amount: string;
+  caption: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       accessibilityRole="radio"
@@ -126,7 +142,10 @@ export default function Checkout() {
               ? { label: 'Your share', detail: `${mt.title} · your team's ${mt.opponentPercent ?? 50}% of the turf`, amount: mt.share }
               : {
                   label: 'Your share',
-                  detail: (mt.mySpots ?? 1) === 1 ? `${mt.title} · 1 of ${mt.playersTotal} players` : `${mt.title} · ${mt.mySpots} spots × ${formatTaka(mt.share)}`,
+                  detail:
+                    (mt.mySpots ?? 1) === 1
+                      ? `${mt.title} · 1 of ${mt.playersTotal} players`
+                      : `${mt.title} · ${mt.mySpots} spots × ${formatTaka(mt.share)}`,
                   amount: mt.share * (mt.mySpots ?? 1),
                 },
           ],
@@ -269,7 +288,12 @@ export default function Checkout() {
           qc.invalidateQueries({ queryKey: ['bookings'] });
           qc.invalidateQueries({ queryKey: ['notifications'] });
           // Booked on the turf page straight away (the refetch confirms it).
-          markSlots(qc, hold.data.venue.id, (hold.data.slots ?? []).map((x) => x.id), 'booked');
+          markSlots(
+            qc,
+            hold.data.venue.id,
+            (hold.data.slots ?? []).map((x) => x.id),
+            'booked',
+          );
           qc.invalidateQueries({ queryKey: ['slots', hold.data.venue.id] });
           qc.removeQueries({ queryKey: ['hold', hold.data.holdId] });
           router.dismissTo({ pathname: '/booking/[id]', params: { id: res.bookingId, fresh: '1' } });
@@ -456,24 +480,26 @@ export default function Checkout() {
           <Card padded={false}>
             <View style={styles.lines}>
               {h
-                ? h.lines.filter((l) => !(l.label === 'Service fee' && l.amount === 0)).map((l, i) => (
-                    <View key={`${i}:${l.label}`} style={styles.line}>
-                      {/* Label wraps in its own column; the amount keeps its width on the right. */}
-                      <View style={styles.lineLabel}>
-                        <Text variant="body" color={colors.textMuted} style={styles.lineText}>
-                          {l.label === 'Turf booking' && l.detail ? l.detail : l.label}
-                        </Text>
-                        {l.label === 'Your share' && l.detail ? (
-                          <Text variant="label" color={colors.textSubtle}>
-                            {l.detail}
+                ? h.lines
+                    .filter((l) => !(l.label === 'Service fee' && l.amount === 0))
+                    .map((l, i) => (
+                      <View key={`${i}:${l.label}`} style={styles.line}>
+                        {/* Label wraps in its own column; the amount keeps its width on the right. */}
+                        <View style={styles.lineLabel}>
+                          <Text variant="body" color={colors.textMuted} style={styles.lineText}>
+                            {l.label === 'Turf booking' && l.detail ? l.detail : l.label}
                           </Text>
-                        ) : null}
+                          {l.label === 'Your share' && l.detail ? (
+                            <Text variant="label" color={colors.textSubtle}>
+                              {l.detail}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
+                          {formatTaka(l.amount)}
+                        </Text>
                       </View>
-                      <Text variant="labelStrong" style={[styles.lineText, styles.lineAmount]}>
-                        {formatTaka(l.amount)}
-                      </Text>
-                    </View>
-                  ))
+                    ))
                 : [0, 1].map((i) => <Skeleton key={i} height={18} />)}
               {/* Partial payment: the whole price, and what's left for the turf. */}
               {partial && h ? (
@@ -498,17 +524,27 @@ export default function Checkout() {
               ) : null}
             </View>
             <Divider />
-            {isShare ? null : (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.promo}
-                onPress={() => Alert.alert('Promo codes', 'Promo codes are coming soon.')}>
-                <TicketPercent size={18} color={colors.ink} strokeWidth={1.6} />
-                <Text variant="body" style={[styles.flex, styles.lineText]}>
-                  Add promo code
-                </Text>
-                <Plus size={18} color={colors.ink} strokeWidth={1.7} />
-              </Pressable>
+            {isShare || !hold.data?.addons?.available.length ? null : (
+              <ExtrasBox
+                holdId={hold.data.holdId}
+                addons={hold.data.addons}
+                disabled={paying || expired}
+                onChange={(next) => {
+                  qc.setQueryData(qk.hold(next.holdId), next);
+                  payKey.current = newIdempotencyKey(); // a different amount is a different payment
+                }}
+              />
+            )}
+            {isShare || !hold.data ? null : (
+              <PromoBox
+                holdId={hold.data.holdId}
+                promo={hold.data.promo ?? null}
+                disabled={paying || expired}
+                onChange={(next) => {
+                  qc.setQueryData(qk.hold(next.holdId), next);
+                  payKey.current = newIdempotencyKey(); // a different amount is a different payment
+                }}
+              />
             )}
             <View style={styles.total}>
               <Text variant="labelStrong" style={styles.whenMain}>
@@ -643,7 +679,15 @@ const styles = createStyles(() => ({
   modeOn: { borderColor: colors.ink },
   modePressed: { opacity: 0.85 },
   modeHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], marginBottom: 2 },
-  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.textSubtle, alignItems: 'center', justifyContent: 'center' },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: colors.textSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   radioSel: { borderColor: colors.ink },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.ink },
   edit: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: space[1], minHeight: 44 },
@@ -653,6 +697,21 @@ const styles = createStyles(() => ({
   lineLabel: { flex: 1, minWidth: 0, gap: 2 },
   lineAmount: { flexShrink: 0, textAlign: 'right' },
   promo: { flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], minHeight: 56 },
+  extras: { padding: space[4], gap: space[3], borderBottomWidth: 1, borderBottomColor: colors.border },
+  extrasHead: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  extraRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: 30 },
+  qtyBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyOff: { opacity: 0.35 },
+  qty: { minWidth: 18, textAlign: 'center' },
+  promoOpen: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], padding: space[4] },
   totalAmount: { fontFamily: 'Geist_700Bold', fontSize: 19, lineHeight: 24 },
   venueName: { fontSize: 18, lineHeight: 23, letterSpacing: -0.2 },
   section: { fontSize: 16, lineHeight: 21 },
@@ -724,3 +783,168 @@ const styles = createStyles(() => ({
   },
   u: { textDecorationLine: 'underline' },
 }));
+
+/** Extras the turf sells (bibs, a ball…): pick how many; they're paid with the booking. */
+function ExtrasBox({
+  holdId,
+  addons,
+  disabled,
+  onChange,
+}: {
+  holdId: string;
+  addons: NonNullable<Hold['addons']>;
+  disabled: boolean;
+  onChange: (h: Hold) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const qty = (id: string) => addons.chosen.find((c) => c.id === id)?.qty ?? 0;
+  const set = async (id: string, n: number) => {
+    const items = [...addons.chosen.filter((c) => c.id !== id), ...(n > 0 ? [{ id, qty: n }] : [])];
+    setBusy(id);
+    try {
+      const h = await api.setHoldAddons(holdId, items);
+      haptic.select();
+      onChange(h);
+    } catch (e) {
+      haptic.error();
+      Alert.alert('Couldn’t change extras', e instanceof Error ? e.message : 'Please try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <View style={styles.extras}>
+      <View style={styles.extrasHead}>
+        <ShoppingBag size={18} color={colors.ink} strokeWidth={1.6} />
+        <Text variant="body" style={[styles.flex, styles.lineText]}>
+          Add extras
+        </Text>
+      </View>
+      {addons.available.map((a) => {
+        const n = qty(a.id);
+        return (
+          <View key={a.id} style={styles.extraRow}>
+            <View style={styles.flex}>
+              <Text variant="body" style={styles.lineText}>
+                {a.name}
+              </Text>
+              <Text variant="caption" color={colors.textMuted}>
+                {formatTaka(a.price)} each
+              </Text>
+            </View>
+            {busy === a.id ? <ActivityIndicator size="small" color={colors.ink} /> : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`One less ${a.name}`}
+              disabled={disabled || !!busy || n === 0}
+              onPress={() => set(a.id, n - 1)}
+              hitSlop={8}
+              style={[styles.qtyBtn, n === 0 && styles.qtyOff]}>
+              <Minus size={16} color={colors.ink} strokeWidth={1.8} />
+            </Pressable>
+            <Text variant="labelStrong" style={styles.qty} accessibilityLabel={`${n} ${a.name}`}>
+              {n}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`One more ${a.name}`}
+              disabled={disabled || !!busy || n >= 10}
+              onPress={() => set(a.id, n + 1)}
+              hitSlop={8}
+              style={[styles.qtyBtn, n >= 10 && styles.qtyOff]}>
+              <Plus size={16} color={colors.ink} strokeWidth={1.8} />
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** "Add promo code": type the turf's code; it shows as its own price line, and can be removed. */
+function PromoBox({
+  holdId,
+  promo,
+  disabled,
+  onChange,
+}: {
+  holdId: string;
+  promo: { code: string; discount: number } | null;
+  disabled: boolean;
+  onChange: (h: Hold) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const run = async (fn: () => Promise<Hold>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const h = await fn();
+      haptic.select();
+      onChange(h);
+      setOpen(false);
+      setCode('');
+    } catch (e) {
+      haptic.error();
+      setError(e instanceof Error ? e.message : 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (promo) {
+    return (
+      <View style={styles.promo}>
+        <TicketPercent size={18} color={colors.ink} strokeWidth={1.6} />
+        <Text variant="body" style={[styles.flex, styles.lineText]}>
+          {promo.code} · {formatTaka(-promo.discount)}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${promo.code}`}
+          disabled={busy || disabled}
+          onPress={() => run(() => api.removePromo(holdId))}
+          hitSlop={10}>
+          {busy ? <ActivityIndicator size="small" color={colors.ink} /> : <X size={18} color={colors.ink} strokeWidth={1.7} />}
+        </Pressable>
+      </View>
+    );
+  }
+  if (!open) {
+    return (
+      <Pressable accessibilityRole="button" style={styles.promo} disabled={disabled} onPress={() => setOpen(true)}>
+        <TicketPercent size={18} color={colors.ink} strokeWidth={1.6} />
+        <Text variant="body" style={[styles.flex, styles.lineText]}>
+          Add promo code
+        </Text>
+        <Plus size={18} color={colors.ink} strokeWidth={1.7} />
+      </Pressable>
+    );
+  }
+  return (
+    <View style={styles.promoOpen}>
+      <Input
+        value={code}
+        onChangeText={(t) => setCode(t.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}
+        placeholder="Promo code"
+        autoCapitalize="characters"
+        autoCorrect={false}
+        autoFocus
+        maxLength={20}
+        error={error}
+        returnKeyType="done"
+        onSubmitEditing={() => code.length >= 3 && run(() => api.applyPromo(holdId, code))}
+        containerStyle={styles.flex}
+      />
+      <Button
+        label="Apply"
+        small
+        loading={busy}
+        disabled={code.length < 3 || disabled}
+        onPress={() => run(() => api.applyPromo(holdId, code))}
+      />
+    </View>
+  );
+}

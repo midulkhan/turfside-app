@@ -2,12 +2,13 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Copy, ExternalLink, Mail, Phone } from 'lucide-react-native';
 import { useState } from 'react';
-import { Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
-import { useBooking, useCancelBooking, useCheckIn, useResendTicket, useTicket } from '@/api/queries';
+import { useBooking, useCancelBooking, useCancelSeries, useCheckIn, useCollectPayment, useIsStaff, useResendTicket, useTicket } from '@/api/queries';
 import type { Booking } from '@/api/types';
+import { localPhone } from '@/lib/customers';
 import { dhakaDateTime, nowMinutesDhaka, taka, todayDhaka } from '@/lib/format';
 import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
 import { statusLabel, statusTone, TimesList } from '@/ui/parts';
@@ -26,6 +27,10 @@ export default function BookingDetail() {
   const checkIn = useCheckIn();
   const cancel = useCancelBooking();
   const resend = useResendTicket();
+  const cancelSeries = useCancelSeries();
+  const collect = useCollectPayment();
+  const [part, setPart] = useState<string | null>(null);
+  const staff = useIsStaff();
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
   const [msg, setMsg] = useState<{ tone: 'lime' | 'orange'; text: string } | null>(null);
@@ -80,12 +85,66 @@ export default function BookingDetail() {
           </Card>
         ) : null}
 
+        {!app && b.balance && b.balance.due > 0 && b.status !== 'cancelled' ? (
+          <Card tone="orange" style={{ gap: 10 }}>
+            <T size={13} color={c.orange}>
+              {b.customer.name} still owes {taka(b.balance.due)}.
+            </T>
+            {part != null ? (
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                <View style={{ flex: 1 }}>
+                  <Field label="Amount paid" value={part} onChangeText={setPart} keyboardType="number-pad" placeholder="500" autoFocus />
+                </View>
+                <Button
+                  small
+                  label="Save"
+                  loading={collect.isPending}
+                  disabled={!(Number(part) > 0)}
+                  onPress={() =>
+                    collect.mutate(
+                      { id: b.id, amount: Number(part) },
+                      {
+                        onSuccess: (r) => {
+                          setPart(null);
+                          done(r.balance?.due ? `Saved. ${taka(r.balance.due)} still due.` : 'Paid in full.');
+                        },
+                        onError: fail,
+                      },
+                    )
+                  }
+                />
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Button
+                  small
+                  kind="lime"
+                  label={`Paid ${taka(b.balance.due)}`}
+                  style={{ flex: 1 }}
+                  loading={collect.isPending}
+                  onPress={() => collect.mutate({ id: b.id }, { onSuccess: () => done('Paid in full.'), onError: fail })}
+                />
+                <Button small kind="outline" label="Part of it" style={{ flex: 1 }} onPress={() => setPart('')} />
+              </View>
+            )}
+          </Card>
+        ) : null}
+
         {canCheckIn && isUpcoming(b) ? (
           <Button kind="lime" label="Check in" loading={checkIn.isPending} onPress={() => checkIn.mutate(b.id, { onSuccess: () => done('Checked in.'), onError: fail })} />
         ) : null}
 
         <Card style={{ gap: 12 }}>
-          <Line label="Customer" value={b.customer.name} sub={b.customer.guest ? 'Not on the app' : app ? undefined : 'Also in their TurfSides app'} />
+          <Line
+            label="Customer"
+            value={b.customer.name}
+            sub={b.customer.guest ? 'Not on the app' : app ? undefined : 'Also in their TurfSides app'}
+            action={
+              !staff && localPhone(b.customer.phone) ? (
+                <Button small kind="ghost" label="History" onPress={() => router.push({ pathname: '/customer/[key]', params: { key: localPhone(b.customer.phone).slice(1) } })} />
+              ) : undefined
+            }
+          />
           {b.customer.phone ? (
             <Line
               label="Phone"
@@ -108,7 +167,10 @@ export default function BookingDetail() {
               }
             />
           ) : null}
-          <Line label={app ? 'Paid (bKash)' : 'Charged'} value={taka(partial ? b.payment!.paidOnline : b.amount)} />
+          <Line label={app ? 'Paid (bKash)' : 'Charged'} value={taka(partial ? b.payment!.paidOnline : (b.balance?.total ?? b.amount))} />
+          {!app && b.balance && b.balance.due > 0 ? (
+            <Line label="Due at the turf" value={taka(b.balance.due)} sub={`${taka(b.balance.paid)} paid so far`} strong />
+          ) : null}
           {partial ? <Line label="Collect at the turf" value={taka(b.payment!.dueAtVenue)} strong /> : null}
           {b.earning ? (
             <Line
@@ -126,7 +188,10 @@ export default function BookingDetail() {
           ) : null}
           {b.checkedInAt ? <Line label="Checked in" value={dhakaDateTime(b.checkedInAt)} /> : null}
           {b.cancelledAt ? <Line label="Cancelled" value={dhakaDateTime(b.cancelledAt)} /> : null}
+          {b.addons?.length ? <Line label="Extras" value={b.addons.map((a) => (a.qty > 1 ? `${a.name} × ${a.qty}` : a.name)).join(', ')} sub={taka(b.addons.reduce((n, a) => n + a.price, 0))} /> : null}
+          {b.promo ? <Line label="Promo code" value={b.promo.code} sub={`${taka(b.promo.discount)} off your price`} /> : null}
           {b.note ? <Line label="Note" value={b.note} /> : null}
+          {b.series ? <Line label="Weekly booking" value={`Week ${b.series.week} of ${b.series.weeks}`} sub="Same time every week; each week has its own ticket" /> : null}
         </Card>
 
         {hasTicket && b.status !== 'completed' ? (
@@ -178,10 +243,31 @@ export default function BookingDetail() {
           </T>
         ) : null}
 
-        {!app && b.status !== 'cancelled' ? (
+        {!app && b.status !== 'cancelled' && !staff ? (
           <Button kind="outline" label="Edit" onPress={() => router.push({ pathname: '/walkin-edit', params: { id: b.id } })} />
         ) : null}
-        {isUpcoming(b) && b.status !== 'checked_in' ? <Button kind="danger" label="Cancel booking" onPress={() => setConfirm(true)} /> : null}
+        {isUpcoming(b) && b.status !== 'checked_in' && !staff ? <Button kind="danger" label={b.series ? 'Cancel this week' : 'Cancel booking'} onPress={() => setConfirm(true)} /> : null}
+        {b.series && !staff && isUpcoming(b) ? (
+          <Button
+            kind="outline"
+            label="Cancel this and every later week"
+            loading={cancelSeries.isPending}
+            onPress={() =>
+              Alert.alert('Stop the weekly booking?', `Cancels this week and every later week for ${b.customer.name}. Weeks already played stay.`, [
+                { text: 'Keep it', style: 'cancel' },
+                {
+                  text: 'Cancel weeks',
+                  style: 'destructive',
+                  onPress: () =>
+                    cancelSeries.mutate(
+                      { id: b.series!.id },
+                      { onSuccess: (r) => done(`Cancelled ${r.cancelled} week${r.cancelled === 1 ? '' : 's'}.`), onError: fail },
+                    ),
+                },
+              ])
+            }
+          />
+        ) : null}
       </ScrollView>
 
       <Sheet visible={confirm} onClose={() => setConfirm(false)} title="Cancel this booking?">

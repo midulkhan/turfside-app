@@ -231,6 +231,68 @@ d('owner dashboard', () => {
     expect(slots.find((x) => x.start === 600)?.status).toBe('available');
   });
 
+  it('stats count a booking of several slots once, and a whole month compares with the month before', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const day = dayIn(6);
+    // One walk-in of three back-to-back 90-minute slots (07:00–11:30), and one of a single slot.
+    for (const [starts, n] of [[[420, 510, 600], 1], [[960], 2]] as const) {
+      const w = await call('POST', '/v1/owner/bookings', { venueId: v.id, day, starts, guestName: `Stats ${n}`, guestPhone: `0171100088${n}`, guestEmail: `stats${n}@walkin.test` }, o.accessToken);
+      expect(w.status, JSON.stringify(w.json)).toBe(200);
+    }
+    const st = (await call('GET', `/v1/owner/stats?venueId=${v.id}&from=${day}&to=${day}`, undefined, o.accessToken)).json;
+    expect(st.current).toMatchObject({ bookings: 2, walkins: 2, hours: 6, revenue: 7200 });
+    expect(st.series[0]).toMatchObject({ bookings: 2, revenue: 7200 });
+    expect(st.venues[0]).toMatchObject({ bookings: 2 });
+    expect((st.byWeekday as Json[]).reduce((n, d) => n + d.bookings, 0)).toBe(2);
+    // Busiest hours: each hour a booking is playing in, counted once per booking.
+    expect((st.byHour as Json[]).filter((h) => h.bookings).map((h) => [h.hour, h.bookings])).toEqual([[7, 1], [8, 1], [10, 1], [16, 1]]);
+    const cal = (await call('GET', `/v1/owner/calendar?venueId=${v.id}&month=${day.slice(0, 7)}`, undefined, o.accessToken)).json as Json[];
+    expect(cal.find((x) => x.day === day)).toMatchObject({ bookings: 2, revenue: 7200 });
+
+    // A whole month compares with the whole month before it, not the same number of days.
+    const [y, m] = day.split('-').map(Number) as [number, number];
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const from = iso(new Date(Date.UTC(y, m - 1, 1)));
+    const to = iso(new Date(Date.UTC(y, m, 0)));
+    const month = (await call('GET', `/v1/owner/stats?venueId=${v.id}&from=${from}&to=${to}`, undefined, o.accessToken)).json;
+    expect(month.previous).toMatchObject({ from: iso(new Date(Date.UTC(y, m - 2, 1))), to: iso(new Date(Date.UTC(y, m - 1, 0))) });
+    // Other ranges still compare with the same number of days just before.
+    const week = (await call('GET', `/v1/owner/stats?venueId=${v.id}&from=${day}&to=${dayIn(12)}`, undefined, o.accessToken)).json;
+    expect(week.previous).toMatchObject({ from: dayIn(-1), to: dayIn(5) });
+  });
+  it('a regular weekly booking: one booking per week, closed weeks skipped, cancel the rest at once', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    // Week 3 is closed at that time.
+    const closed = await call('POST', '/v1/owner/blocks', { venueId: v.id, from: dayIn(17), start: '07:00', end: '08:30', kind: 'maintenance' }, o.accessToken);
+    expect(closed.status, JSON.stringify(closed.json)).toBe(200);
+    const w = await call(
+      'POST',
+      '/v1/owner/bookings',
+      { venueId: v.id, day: dayIn(3), starts: [420], guestName: 'Friday Team', guestPhone: '01711000555', guestEmail: 'team@walkin.test', amount: 1500, repeatWeeks: 4 },
+      o.accessToken,
+    );
+    expect(w.status, JSON.stringify(w.json)).toBe(200);
+    expect(w.json.series).toMatchObject({ weeks: 3, skipped: [{ day: dayIn(17) }] });
+    expect(w.json.bookings[0]).toMatchObject({ day: dayIn(3), amount: 1500, series: { id: w.json.series.id, week: 1, weeks: 3 } });
+    // Each week is its own booking, same time, same price.
+    const list = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&group=ticket&sort=day_asc`, undefined, o.accessToken)).json.items as Json[];
+    expect(list.map((b) => [b.day, b.start, b.amount, b.series?.week])).toEqual([
+      [dayIn(3), 420, 1500, 1],
+      [dayIn(10), 420, 1500, 2],
+      [dayIn(24), 420, 1500, 3],
+    ]);
+    // One week alone can be cancelled; then the rest of the series in one go.
+    await call('POST', `/v1/owner/bookings/${list[1]!.id}/cancel`, { reason: 'Team away' }, o.accessToken);
+    const rest = await call('POST', `/v1/owner/series/${w.json.series.id}/cancel`, { reason: 'Season over' }, o.accessToken);
+    expect(rest.json).toEqual({ cancelled: 2 });
+    const after = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&group=ticket&sort=day_asc`, undefined, o.accessToken)).json.items as Json[];
+    expect(after.every((b) => b.status === 'cancelled')).toBe(true);
+    // Another owner can't touch it; a made-up series is not found.
+    const x = await newUser('owner');
+    expect((await call('POST', `/v1/owner/series/${w.json.series.id}/cancel`, {}, x.accessToken)).status).toBe(404);
+  });
   it('walk-ins, closures, owner cancel and check-in, stats and inbox', async () => {
     const o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
@@ -301,14 +363,15 @@ d('owner dashboard', () => {
       revenue: 4800,
       appRevenue: 1800,
       walkinRevenue: 3000,
-      bookings: 3,
-      walkins: 2,
+      // Rahim's two slots are one booking (one ticket), plus the app booking.
+      bookings: 2,
+      walkins: 1,
       hours: 4.5,
       occupancy: 30,
     });
-    expect(st.series).toEqual([{ key: day, revenue: 4800, walkinRevenue: 3000, bookings: 3 }]);
+    expect(st.series).toEqual([{ key: day, revenue: 4800, walkinRevenue: 3000, bookings: 2 }]);
     const cal = (await call('GET', `/v1/owner/calendar?month=${day.slice(0, 7)}`, undefined, o.accessToken)).json as Json[];
-    expect(cal.find((c) => c.day === day)).toEqual({ day, bookings: 3, revenue: 4800 });
+    expect(cal.find((c) => c.day === day)).toEqual({ day, bookings: 2, revenue: 4800 });
 
     // Inbox: the app booking is news; reading clears it.
     const inbox = (await call('GET', '/v1/owner/notifications', undefined, o.accessToken)).json;

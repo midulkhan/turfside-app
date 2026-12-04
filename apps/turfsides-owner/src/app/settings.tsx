@@ -3,9 +3,10 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_URL } from '@/api/http';
-import { useConfig } from '@/api/queries';
+import { useConfig, useIsStaff, useSetWalkinSettings, useWalkinSettings } from '@/api/queries';
 import { useLive } from '@/api/realtime';
 import { Button, Card, Header, Segments, T } from '@/ui/kit';
+import { Switch } from '@/ui/switch';
 import { useTheme, type ThemePref } from '@/ui/theme';
 
 export default function Settings() {
@@ -13,6 +14,9 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const config = useConfig();
   const live = useLive();
+  const staff = useIsStaff();
+  const walkin = useWalkinSettings(!staff);
+  const setWalkin = useSetWalkinSettings();
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -35,6 +39,18 @@ export default function Settings() {
             onChange={setPref}
           />
         </Card>
+
+        {!staff && walkin.data ? (
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <T weight="semibold">Remind walk-in customers</T>
+              <T size={12} color={c.dim}>
+                About a day before each game, by email{walkin.data.sms ? ' and SMS' : ''}, with their ticket. Weekly bookings get one each week.
+              </T>
+            </View>
+            <Switch value={walkin.data.reminders} onValueChange={(on) => setWalkin.mutate(on)} accessibilityLabel="Remind walk-in customers" />
+          </Card>
+        ) : null}
 
         <Card style={{ gap: 10 }}>
           <View>

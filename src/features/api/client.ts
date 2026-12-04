@@ -145,6 +145,23 @@ export const removeHoldSlot = (holdId: string, slotId: string) =>
     timeoutMs: 8000,
   });
 
+/** Put a turf's promo code on the cart (replaces any other); the reply is the re-priced cart. */
+export const applyPromo = (holdId: string, code: string) =>
+  request<Hold>('PUT', `/v1/holds/${enc(holdId)}/promo`, { auth: 'required', body: { code }, timeoutMs: 8000 });
+export const removePromo = (holdId: string) => request<Hold>('DELETE', `/v1/holds/${enc(holdId)}/promo`, { auth: 'required', timeoutMs: 8000 });
+
+/** Waitlist: hear when a booked time frees up. */
+export type WaitItem = { venueId: string; day: DayKey; start: number };
+export const myWaitlist = (venueId?: string, signal?: AbortSignal) =>
+  request<{ items: WaitItem[] }>('GET', '/v1/me/waitlist', { auth: 'required', query: venueId ? { venueId } : undefined, signal });
+export const joinWaitlist = (venueId: string, day: DayKey, start: number) =>
+  request<{ items: WaitItem[] }>('PUT', `/v1/venues/${enc(venueId)}/waitlist`, { auth: 'required', body: { day, start } });
+export const leaveWaitlist = (venueId: string, day: DayKey, start: number) =>
+  request<{ items: WaitItem[] }>('DELETE', `/v1/venues/${enc(venueId)}/waitlist`, { auth: 'required', query: { day, start: String(start) } });
+/** Extras on the cart (the whole pick each time); the reply is the re-priced cart. */
+export const setHoldAddons = (holdId: string, items: { id: string; qty: number }[]) =>
+  request<Hold>('PUT', `/v1/holds/${enc(holdId)}/addons`, { auth: 'required', body: { items }, timeoutMs: 8000 });
+
 /** Active holds: the cart. */
 export const getMyHolds = (signal?: AbortSignal) => request<Hold[]>('GET', '/v1/me/holds', { auth: 'required', signal });
 

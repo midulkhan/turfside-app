@@ -7,6 +7,7 @@ import { T } from '@/ui/kit';
 import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
+import { SpecialDays } from './special-days';
 import { AddButton, Chip, DayChips, Group, Problems, RangeHeadings, RangePriceRow, RemoveButton, SectionCard, TakaInput, type EditorProps } from './bits';
 
 const TAG: Record<PriceTag, string> = { std: 'std', time: 'time', day: 'day', set: 'set' };
@@ -116,6 +117,8 @@ export function Prices({ d, up, err, at, section }: EditorProps) {
           }
         />
       </Group>
+
+      <SpecialDays d={d} up={up} />
 
       <PayPreview {...{ d, up, err, at, section }} />
     </SectionCard>

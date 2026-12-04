@@ -8,6 +8,15 @@ import * as payouts from '../services/payouts';
 import { ticketForOwner } from '../services/tickets';
 import { qrSvgMarkup } from '../lib/ticket-pdf';
 import { resolveLocation } from '../services/geo';
+import { deleteOwnerPushToken, saveOwnerPushToken } from '../services/owner-push';
+import * as staff from '../services/owner-staff';
+import * as customers from '../services/owner-customers';
+import { replyInput, replyToReview } from '../services/owner-reviews';
+import * as payoutAccount from '../services/owner-payout-account';
+import * as promos from '../services/promos';
+import * as addons from '../services/addons';
+import * as expenses from '../services/owner-expenses';
+import * as reminders from '../services/walkin-reminders';
 
 /**
  * Owner dashboard routes (/v1/owner/*, plus the public tournaments list). Registered from
@@ -31,8 +40,30 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse 
   app.post('/v1/owner/geo/resolve', { preHandler: requireOwner, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) =>
     resolveLocation(parse(z.object({ text: z.string().trim().min(3).max(2000) }), req.body).text),
   );
-  const me = (req: FastifyRequest) => req.user!.userId;
+  /** Whose turfs: the owner (staff act for theirs). */
+  const me = (req: FastifyRequest) => req.user!.ownerId ?? req.user!.userId;
+  /** The person signed in (their own phone, their own staff list). */
+  const self = (req: FastifyRequest) => req.user!.userId;
   const id = (req: FastifyRequest) => parse(z.object({ id: uuid }), req.params).id;
+
+  // Push: this phone's Expo push token (one per device, tied to this sign-in).
+  app.put('/v1/owner/push-token', write, async (req) => {
+    const b = parse(z.object({ token: z.string().max(200).regex(/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{10,}\]$/, 'Not a push token.'), platform: z.enum(['ios', 'android']) }), req.body);
+    await saveOwnerPushToken(self(req), req.user!.sessionId, b.token, b.platform);
+    return { ok: true };
+  });
+  app.delete('/v1/owner/push-token', write, async (req) => {
+    await deleteOwnerPushToken(self(req), parse(z.object({ token: z.string().max(200) }), req.body ?? {}).token);
+    return { ok: true };
+  });
+
+  // Staff: who I am (owner or staff, and for whom); the owner adds and removes staff.
+  app.get('/v1/owner/role', owner, async (req) => staff.role(self(req)));
+  app.get('/v1/owner/staff', owner, async (req) => staff.listStaff(self(req)));
+  app.post('/v1/owner/staff', { preHandler: requireOwner, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) =>
+    staff.addStaff(self(req), parse(z.object({ name: z.string().trim().min(2, 'Enter their name.').max(80), email: z.string().trim().email('Enter a valid email.').max(254) }), req.body)),
+  );
+  app.delete('/v1/owner/staff/:id', write, async (req) => staff.removeStaff(self(req), id(req)));
 
   // Overview
   app.get('/v1/owner/stats', owner, async (req) => dash.stats(me(req), parse(dash.statsQuery, req.query)));
@@ -47,19 +78,51 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse 
     return payouts.ownerEarnings(me(req), f, await dash.venueScope(me(req), f.venueId));
   });
   app.get('/v1/owner/earnings/entries', owner, async (req) => payouts.ownerEntries(me(req), parse(payouts.entriesQuery, req.query)));
+  // Where payouts are sent (owners only; every change is emailed to them).
+  app.get('/v1/owner/payout-account', owner, async (req) => payoutAccount.getPayoutAccount(me(req)));
+  app.put('/v1/owner/payout-account', write, async (req) => payoutAccount.setPayoutAccount(me(req), parse(payoutAccount.payoutAccountInput, req.body)));
+  app.delete('/v1/owner/payout-account', write, async (req) => payoutAccount.removePayoutAccount(me(req)));
   app.get('/v1/owner/payouts', owner, async (req) => payouts.ownerPayouts(me(req), parse(payouts.listQuery, req.query)));
   app.get('/v1/owner/payouts/:id', owner, async (req) => payouts.ownerPayout(me(req), id(req)));
 
   // Bookings
-  app.get('/v1/owner/bookings', owner, async (req) => dash.listBookings(me(req), parse(dash.bookingQuery, req.query)));
-  app.get('/v1/owner/bookings/:id', owner, async (req) => dash.getBooking(me(req), id(req)));
-  app.post('/v1/owner/bookings', write, async (req) => dash.createWalkin(me(req), parse(dash.walkinInput, req.body)));
+  // Staff see bookings without what the owner earns from them.
+  const forStaff = <B extends { earning?: unknown }>(req: FastifyRequest, b: B) => (req.user!.staff ? { ...b, earning: undefined } : b);
+  app.get('/v1/owner/bookings', owner, async (req) => {
+    const r = await dash.listBookings(me(req), parse(dash.bookingQuery, req.query));
+    return { ...r, items: r.items.map((b) => forStaff(req, b)) };
+  });
+  app.get('/v1/owner/bookings/:id', owner, async (req) => forStaff(req, await dash.getBooking(me(req), id(req))));
+  app.post('/v1/owner/bookings', write, async (req) => {
+    const r = await dash.createWalkin(me(req), parse(dash.walkinInput, req.body));
+    return { ...r, bookings: r.bookings.map((b) => forStaff(req, b)) };
+  });
   // Edit a booking the owner added (walk-in / phone). App bookings can't be edited.
   app.patch('/v1/owner/bookings/:id', write, async (req) => dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body)));
   app.post('/v1/owner/bookings/:id/cancel', write, async (req) =>
     dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason),
   );
   app.post('/v1/owner/bookings/:id/check-in', write, async (req) => dash.checkIn(me(req), id(req)));
+  // Walk-in reminders (email, and SMS when set up) about a day before each game: on or off.
+  app.get('/v1/owner/walkin-settings', owner, async (req) => reminders.getReminderSetting(me(req)));
+  app.put('/v1/owner/walkin-settings', write, async (req) =>
+    reminders.setReminderSetting(me(req), parse(z.object({ reminders: z.boolean() }), req.body).reminders),
+  );
+  // A walk-in's money taken at the counter (an advance, then the rest).
+  app.post('/v1/owner/bookings/:id/collect', write, async (req) =>
+    forStaff(req, await dash.collectPayment(me(req), id(req), parse(dash.collectInput, req.body ?? {}).amount)),
+  );
+  // Customers: everyone who booked the owner's turfs, with a private note and tag.
+  const ckey = (req: FastifyRequest) => (req.params as { key: string }).key;
+  app.get('/v1/owner/customers', owner, async (req) => customers.listCustomers(me(req), parse(customers.customerQuery, req.query)));
+  app.get('/v1/owner/customers/:key', owner, async (req) => customers.getCustomer(me(req), ckey(req)));
+  app.put('/v1/owner/customers/:key/note', write, async (req) =>
+    customers.setCustomerNote(me(req), ckey(req), parse(customers.customerNoteInput, req.body ?? {})),
+  );
+  // A regular weekly booking: cancel every week from today on.
+  app.post('/v1/owner/series/:id/cancel', write, async (req) =>
+    dash.cancelSeries(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason),
+  );
 
   // A day's sessions with who has them (never cached: live, like player slots)
   app.get('/v1/owner/venues/:id/day', owner, async (req) => {
@@ -98,6 +161,27 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse 
     );
     return dash.listReviews(me(req), p.venueId, p.cursor);
   });
+
+  // Expenses (staff may add one) and the daily summary (owners only).
+  app.get('/v1/owner/expenses', owner, async (req) => expenses.listExpenses(me(req), parse(expenses.rangeQuery, req.query)));
+  app.post('/v1/owner/expenses', write, async (req) => expenses.addExpense(me(req), self(req), parse(expenses.expenseInput, req.body)));
+  app.delete('/v1/owner/expenses/:id', write, async (req) => expenses.deleteExpense(me(req), id(req)));
+  app.get('/v1/owner/summary', owner, async (req) => expenses.dailySummary(me(req), parse(expenses.rangeQuery, req.query)));
+
+  // Extras sold with a booking, per turf (owners only).
+  app.get('/v1/owner/venues/:id/addons', owner, async (req) => addons.listAddons(me(req), parse(venueParam, req.params).id));
+  app.post('/v1/owner/venues/:id/addons', write, async (req) => addons.createAddon(me(req), parse(venueParam, req.params).id, parse(addons.addonInput, req.body)));
+  app.patch('/v1/owner/addons/:id', write, async (req) => addons.updateAddon(me(req), id(req), parse(addons.addonPatch, req.body ?? {})));
+  app.delete('/v1/owner/addons/:id', write, async (req) => addons.deleteAddon(me(req), id(req)));
+
+  // Promo codes players type at checkout (owners only).
+  app.get('/v1/owner/promos', owner, async (req) => promos.listPromos(me(req)));
+  app.post('/v1/owner/promos', write, async (req) => promos.createPromo(me(req), parse(promos.promoInput, req.body)));
+  app.patch('/v1/owner/promos/:id', write, async (req) => promos.updatePromo(me(req), id(req), parse(promos.promoPatch, req.body ?? {})));
+  app.delete('/v1/owner/promos/:id', write, async (req) => promos.deletePromo(me(req), id(req)));
+
+  // The turf's public reply under a review (empty text removes it).
+  app.put('/v1/owner/reviews/:id/reply', write, async (req) => replyToReview(me(req), id(req), parse(replyInput, req.body ?? {}).text));
 
   // Tournaments
   app.get('/v1/owner/tournaments', owner, async (req) =>

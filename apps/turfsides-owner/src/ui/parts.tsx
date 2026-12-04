@@ -183,8 +183,9 @@ export const statusTone = (s: BookingStatus) =>
 
 /** One line about how a booking was paid: "App · Paid ৳500, ৳1,500 at turf". */
 export function payLine(b: Booking) {
-  const src = b.source === 'walkin' ? 'Walk-in' : 'App';
+  const src = b.source === 'walkin' ? (b.series ? `Weekly ${b.series.week}/${b.series.weeks}` : 'Walk-in') : 'App';
   if (b.status === 'cancelled') return `${src} · Cancelled${b.source !== 'walkin' ? ', refunded' : ''}`;
+  if (b.source === 'walkin' && b.balance && b.balance.due > 0) return `${src} · ${taka(b.balance.due)} due`;
   if (b.source !== 'walkin' && b.payment?.mode === 'partial' && b.payment.dueAtVenue > 0)
     return `${src} · Paid ${taka(b.payment.paidOnline)}, ${taka(b.payment.dueAtVenue)} at turf`;
   return `${src} · ${statusLabel[b.status]}`;

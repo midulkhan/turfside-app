@@ -95,7 +95,7 @@ export async function startPayment(userId: string, holdId: string, idemKey: stri
     ).rows[0];
     if (!o) throw new ApiError('not_found', 'Your hold was not found. Please pick the slot again.');
     if (o.status !== 'held' || new Date(o.hold_expires_at) < new Date()) throw new ApiError('hold_expired', 'Your hold expired. Please pick the slot again.');
-    const slots = (await c.query<{ id: string; total: string }>('select id, total from bookings where order_id = $1 order by day, start_min', [o.id])).rows;
+    const slots = (await c.query<{ id: string; total: string }>("select id, total from bookings where order_id = $1 and status = 'held' order by day, start_min", [o.id])).rows;
     const first = slots[0];
     if (!first) throw new ApiError('hold_expired', 'Your hold expired. Please pick the slot again.');
     // Partial only makes a difference when a slot costs more than 500 tk; otherwise it's a full payment.

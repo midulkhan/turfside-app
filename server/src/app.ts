@@ -19,11 +19,17 @@ import { safeEqual } from './lib/crypto';
 import { addDays, dhakaToday, isDayKey } from './lib/time';
 import { deleteObject, headObject, MAX_UPLOAD_BYTES, newKey, pingStorage, presignPut, publicUrl, UPLOAD_TYPES, type UploadType } from './lib/storage';
 import { emailState, lastEmailSend } from './lib/email';
-import { isExpoToken, kickPush, pushStatus, sentForTests } from './lib/push';
+import { addPushSource, isExpoToken, kickPush, pushStatus, sentForTests } from './lib/push';
+import { pushOwnerNews } from './services/owner-push';
+import { actingOwner, staffInvitesForTests, staffMayUse } from './services/owner-staff';
 import QRCode from 'qrcode';
 
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
 import { emailsForTests, pdfOf } from './services/booking-emails';
+import { payoutAccountEmailsForTests } from './services/owner-payout-account';
+import * as promos from './services/promos';
+import { remindersForTests, sendWalkinReminders } from './services/walkin-reminders';
+import * as waitlist from './services/waitlist';
 import { TICKET_HEADERS, ticketPage } from './services/ticket-page';
 import { pdfName, ticketByToken } from './services/tickets';
 import * as account from './services/account';
@@ -42,9 +48,13 @@ import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueR
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
 
+// Partner inbox news goes out as pushes too (the TurfSides Partner app).
+addPushSource(pushOwnerNews);
+
 declare module 'fastify' {
   interface FastifyRequest {
-    user?: { userId: string; roles: string[]; sessionId: string; realm: Realm };
+    /** `ownerId`: whose turfs a partner account works on (staff act for their owner). */
+    user?: { userId: string; roles: string[]; sessionId: string; realm: Realm; ownerId?: string; staff?: boolean };
   }
 }
 
@@ -98,6 +108,12 @@ async function requireOwner(req: FastifyRequest) {
   req.user = await verifyAccess(h.slice(7), 'owner').catch(() => {
     throw new ApiError('unauthorized', 'Please sign in with your TurfSides Partner account.');
   });
+  // Staff work on their owner's turfs, through a short list of routes (no money or settings).
+  const acting = await actingOwner(req.user.userId);
+  req.user = { ...req.user, ownerId: acting.ownerId, staff: acting.staff };
+  if (acting.staff && !staffMayUse(req.method, req.routeOptions.url ?? '')) {
+    throw new ApiError('forbidden', 'Only the turf owner can do this. Ask them, or sign in with the owner account.');
+  }
 }
 /** Either kind of account (photo uploads). */
 async function requireAnyUser(req: FastifyRequest) {
@@ -586,6 +602,18 @@ export async function buildApp() {
 
   // Public reviews, plus (signed in) whether you can review this turf and your own review.
   // A review is posted once and is final (no edit or delete).
+  // Waitlist: hear when a booked time frees up (a push, then it's first come, first served).
+  const venueOf = (req: FastifyRequest) => parse(z.object({ id: z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/, 'Turf not found.') }), req.params).id;
+  app.put('/v1/venues/:id/waitlist', { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
+    waitlist.joinWaitlist(req.user!.userId, venueOf(req), parse(waitlist.waitInput, req.body)),
+  );
+  app.delete('/v1/venues/:id/waitlist', { preHandler: requireUser }, async (req) =>
+    waitlist.leaveWaitlist(req.user!.userId, venueOf(req), parse(waitlist.waitInput, { ...(req.query as object), start: Number((req.query as { start?: string }).start) })),
+  );
+  app.get('/v1/me/waitlist', { preHandler: requireUser }, async (req) =>
+    waitlist.myWaitlist(req.user!.userId, parse(z.object({ venueId: z.string().max(60).optional() }), req.query).venueId),
+  );
+
   app.get('/v1/venues/:id/reviews', { preHandler: optionalUser }, async (req) => {
     const { id } = req.params as { id: string };
     await getVenueRow(id); // 404 for unknown turfs
@@ -617,17 +645,17 @@ export async function buildApp() {
   });
   // ── Owner: turfs (owner app; also handy for demo data from Postman) ────────
   const venueId = (req: FastifyRequest) => parse(z.object({ id: z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/, 'Unknown turf.') }), req.params).id;
-  app.get('/v1/owner/venues', { preHandler: requireOwner }, async (req) => owner.listOwnerVenues(req.user!.userId));
-  app.get('/v1/owner/venues/archived', { preHandler: requireOwner }, async (req) => owner.listArchivedVenues(req.user!.userId));
-  app.get('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.getOwnerVenue(req.user!.userId, venueId(req)));
+  app.get('/v1/owner/venues', { preHandler: requireOwner }, async (req) => owner.listOwnerVenues(req.user!.ownerId!));
+  app.get('/v1/owner/venues/archived', { preHandler: requireOwner }, async (req) => owner.listArchivedVenues(req.user!.ownerId!));
+  app.get('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.getOwnerVenue(req.user!.ownerId!, venueId(req)));
   app.post('/v1/owner/venues', { preHandler: requireOwner, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
-    owner.createVenue(req.user!.userId, parse(owner.venueInput, req.body)),
+    owner.createVenue(req.user!.ownerId!, parse(owner.venueInput, req.body)),
   );
-  app.put('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.updateVenue(req.user!.userId, venueId(req), parse(owner.venueInput, req.body)));
+  app.put('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.updateVenue(req.user!.ownerId!, venueId(req), parse(owner.venueInput, req.body)));
   app.put('/v1/owner/venues/:id/booking-pause', { preHandler: requireOwner }, async (req) =>
-    owner.setBookingPause(req.user!.userId, venueId(req), parse(owner.bookingPauseInput, req.body)),
+    owner.setBookingPause(req.user!.ownerId!, venueId(req), parse(owner.bookingPauseInput, req.body)),
   );
-  app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.userId, venueId(req)));
+  app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.ownerId!, venueId(req)));
   // Owner dashboard: bookings, day sheet, closures, stats, reviews, tournaments, inbox.
   registerOwnerRoutes(app, { requireOwner, parse });
   registerAdminRoutes(app, { parse });
@@ -726,7 +754,9 @@ export async function buildApp() {
     return { ok: true };
   });
   if (config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production') {
-    app.get('/v1/test/emails', async () => ({ sent: emailsForTests }));
+    app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests }));
+    // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
+    app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
   }
 
   if (config.PUSH_DRY_RUN && config.NODE_ENV !== 'production') {
@@ -885,6 +915,24 @@ export async function buildApp() {
     return bookings.releaseHold(req.user!.userId, id);
   });
   app.get('/v1/me/holds', { preHandler: requireUser }, async (req) => bookings.listHolds(req.user!.userId));
+  // A turf's promo code on the cart (one at a time; the reply is the re-priced cart).
+  const promoLimit = { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } };
+  app.put('/v1/holds/:id/promo', promoLimit, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await promos.applyPromo(req.user!.userId, id, parse(promos.codeInput, req.body ?? {}).code);
+    return bookings.getHold(req.user!.userId, id);
+  });
+  // Extras (bibs, a ball…) on the cart: the full pick each time; the reply is the re-priced cart.
+  app.put('/v1/holds/:id/addons', promoLimit, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await promos.setCartAddons(req.user!.userId, id, parse(promos.addonsInput, req.body ?? {}).items);
+    return bookings.getHold(req.user!.userId, id);
+  });
+  app.delete('/v1/holds/:id/promo', promoLimit, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await promos.removePromo(req.user!.userId, id);
+    return bookings.getHold(req.user!.userId, id);
+  });
 
   app.post('/v1/payments', { preHandler: requireUser, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
     const { holdId, returnUrl, note, mode } = parse(
@@ -1032,12 +1080,12 @@ export async function buildApp() {
 
   // Scanning passes at the gate: turf owners only (owner sign-in).
   app.post('/v1/passes/verify', { preHandler: requireOwner }, async (req) => {
-    const { b, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.userId);
+    const { b, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
     return { ok: b.status === 'confirmed', booking: passView(b), ticket };
   });
 
   app.post('/v1/passes/check-in', { preHandler: requireOwner }, async (req) => {
-    const { b, admit, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.userId);
+    const { b, admit, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
     // Admit the current time block only: the same QR works again for the booking's later times.
     const done = admit.ids.length && b.status !== 'cancelled'
       ? await one<{ n: number }>(
@@ -1060,6 +1108,7 @@ export async function buildApp() {
     if (!config.CRON_SECRET || typeof secret !== 'string' || !safeEqual(secret, config.CRON_SECRET)) throw new ApiError('unauthorized', 'Unauthorized.');
     const out = await payments.reconcile();
     await kickPush(); // anything that piled up while the process was asleep
+    await sendWalkinReminders().catch(() => 0); // walk-in games about a day away
     // A few turfs whose Google Maps link couldn't be read yet (in the background; never blocks the job).
     void owner.relocateFromLinks(5).catch(() => undefined);
     return out;

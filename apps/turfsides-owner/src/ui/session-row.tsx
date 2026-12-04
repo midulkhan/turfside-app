@@ -97,6 +97,7 @@ export function SessionRow({
             <T size={12} color={walkin ? c.limeText : c.dim} numberOfLines={1}>
               {payLine(b)}
               {s.bookedFor ? ` · from ${weekdayShort(s.bookedFor)}` : ''}
+              {s.waiting ? ` · ${s.waiting} waiting` : ''}
               {b.start !== s.start || b.end !== s.end ? ` · ${timeRange(b.start, b.end)}` : ''}
             </T>
           </View>

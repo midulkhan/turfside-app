@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { addDays, dhakaToday, instant } from '../lib/time';
+import { getPayoutAccount, payoutAccountsFor } from './owner-payout-account';
 
 // ── Shared ───────────────────────────────────────────────────────────────────────────────
 
@@ -286,7 +287,10 @@ export const previewQuery = z.object({ cutoff: z.string().max(40).optional(), ow
 /** What tonight's payouts would be, per owner, before marking anything paid. */
 export async function previewPayouts(f: z.infer<typeof previewQuery>) {
   const cutoff = cutoffOf(f.cutoff);
-  const owners = await dueBefore(null, cutoff, f.ownerId);
+  const due = await dueBefore(null, cutoff, f.ownerId);
+  // Where to send each payout (set by the owner in the Partner app; null = not set yet).
+  const accounts = await payoutAccountsFor(due.map((o) => o.ownerId));
+  const owners = due.map((o) => ({ ...o, payoutAccount: accounts.get(o.ownerId) ?? null }));
   const payable = owners.filter((o) => o.payable);
   return { unit: 'poisha' as const, cutoff, owners, total: payable.reduce((s, o) => s + o.amount, 0), payableOwners: payable.length };
 }
@@ -444,6 +448,7 @@ export async function adminOwnerBalance(ownerId: string) {
     ...(await balanceOf(ownerId)),
     lifetime: { gross: n(life?.gross), commission: n(life?.commission), net: n(life?.net) },
     nextPayoutAt: nextMidnight(),
+    payoutAccount: (await getPayoutAccount(ownerId)).account,
   };
 }
 

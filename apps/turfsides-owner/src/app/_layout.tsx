@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { persistOptions, queryClient } from '@/api/query-client';
+import { PushManager } from '@/api/push';
 import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
@@ -66,6 +67,13 @@ function Navigator() {
         <Stack.Screen name="settings" />
         <Stack.Screen name="search" options={{ animation: 'fade' }} />
         <Stack.Screen name="stats" />
+        <Stack.Screen name="staff" />
+        <Stack.Screen name="customers" />
+        <Stack.Screen name="payout-account" />
+        <Stack.Screen name="promos" />
+        <Stack.Screen name="addons" />
+        <Stack.Screen name="money" />
+        <Stack.Screen name="customer/[key]" />
         <Stack.Screen name="turfs" />
         <Stack.Screen name="turf/[id]" />
         <Stack.Screen name="tournament/[id]" />
@@ -75,7 +83,10 @@ function Navigator() {
   );
   return user ? (
     <VenueProvider>
-      <LiveProvider>{stack}</LiveProvider>
+      <LiveProvider>
+        {stack}
+        <PushManager />
+      </LiveProvider>
     </VenueProvider>
   ) : (
     stack

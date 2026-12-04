@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useInbox } from '@/api/queries';
+import { useInbox, useIsStaff } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { MoreIcon } from '@/ui/more-icon';
@@ -28,6 +28,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const unreadBookings = (useInbox().data?.items ?? []).filter((n) => n.unread && n.kind === 'booking').length;
+  const staff = useIsStaff(); // staff don't see money: no Earnings tab
   const press = (key: string, focused: boolean) => {
     const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
     if (!focused && !e.defaultPrevented) navigateToTab(key);
@@ -44,7 +45,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 60, borderRadius: 30, paddingHorizontal: 6, backgroundColor: dark ? '#1f272a' : c.hero, ...shadow }}>
         {state.routes.map((route, i) => {
           const tab = TABS.find((t) => t.name === route.name);
-          if (!tab || tab.name === 'scan') return null;
+          if (!tab || tab.name === 'scan' || (staff && tab.name === 'earnings')) return null;
           const focused = state.index === i;
           const badge = tab.name === 'bookings' && unreadBookings > 0;
           return (

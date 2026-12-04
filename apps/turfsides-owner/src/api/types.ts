@@ -91,7 +91,14 @@ export type Venue = Omit<VenueInput, 'status' | 'sessionSets' | 'slots' | 'price
 
 export type Customer = { name: string; phone: string | null; email?: string | null; guest: boolean };
 export type BookingStatus = 'confirmed' | 'checked_in' | 'completed' | 'cancelled' | 'held' | 'pending' | 'expired';
-export type BookingTicket = { code: string; status: BookingStatus; url: string; email: string | null; pass: string | null; qrSvg: string | null };
+export type BookingTicket = {
+  code: string;
+  status: BookingStatus;
+  url: string;
+  email: string | null;
+  pass: string | null;
+  qrSvg: string | null;
+};
 
 export type Booking = {
   id: string;
@@ -115,6 +122,13 @@ export type Booking = {
   confirmedAt: string | null;
   cancelledAt: string | null;
   checkedInAt: string | null;
+  /** Set when this is one week of a regular weekly booking. */
+  series?: BookingSeries | null;
+  /** App bookings: extras bought with it, and the promo code used (taka). */
+  addons?: { name: string; qty: number; price: number }[];
+  promo?: { code: string; discount: number } | null;
+  /** Walk-ins: the ticket's price, what's been paid at the counter, and what's still due (taka). */
+  balance?: { total: number; paid: number; due: number } | null;
   earning?: {
     price: number;
     commission: number;
@@ -149,6 +163,8 @@ export type DaySession = {
   block: { id: string; reason: string | null; kind: string; tournamentId: string | null } | null;
   bookedFor?: string | null;
   covers?: { start: number; end: number }[];
+  /** Booked rows: players waiting to hear if it frees up. */
+  waiting?: number;
   /** Held rows (newer servers): when the player's checkout hold runs out, epoch ms. */
   heldUntil?: number;
 };
@@ -184,10 +200,28 @@ export type Stats = {
 
 export type CalendarDay = { day: string; bookings: number; revenue: number };
 
-export type Block = { id: string; day: string; start: number; end: number; reason: string | null; kind: string; tournamentId: string | null; createdAt: string };
+export type Block = {
+  id: string;
+  day: string;
+  start: number;
+  end: number;
+  reason: string | null;
+  kind: string;
+  tournamentId: string | null;
+  createdAt: string;
+};
 export type BlockKind = 'closed' | 'maintenance' | 'event' | 'private';
 
-export type Review = { id: string; venue: { id: string; name: string }; author: string; rating: number; body: string; createdAt: string };
+export type Review = {
+  id: string;
+  venue: { id: string; name: string };
+  author: string;
+  rating: number;
+  body: string;
+  createdAt: string;
+  /** The turf's public reply, shown under the review in the player app. */
+  reply?: { text: string; at: string } | null;
+};
 export type ReviewPage = { items: Review[]; distribution: { rating: number; count: number }[]; nextCursor: number | null };
 
 export type TournamentStatus = 'draft' | 'published' | 'closed' | 'completed' | 'cancelled';
@@ -212,7 +246,16 @@ export type TournamentInput = {
   blockTurf: boolean;
   status: TournamentStatus;
 };
-export type Team = { id: string; name: string; captainName: string; captainPhone: string; players: number; paid: boolean; note: string | null; createdAt: string };
+export type Team = {
+  id: string;
+  name: string;
+  captainName: string;
+  captainPhone: string;
+  players: number;
+  paid: boolean;
+  note: string | null;
+  createdAt: string;
+};
 export type TeamInput = { name: string; captainName: string; captainPhone: string; players: number; paid: boolean; note?: string };
 export type Tournament = Omit<TournamentInput, 'venueId'> & {
   id: string;
@@ -320,3 +363,121 @@ export type PassBooking = {
   holder: { name: string; phone: string };
 };
 export type PassVerify = { ok: boolean; booking: PassBooking; ticket?: unknown };
+
+/** Owner, or staff working for an owner (scan, check in, walk-ins; no money or settings). */
+export type PartnerRole = { role: 'owner'; owner: null } | { role: 'staff'; owner: { id: string; name: string } };
+export type StaffMember = { id: string; name: string; email: string | null; addedAt: string; lastSignIn: string | null };
+
+/** A regular weekly booking (a walk-in repeated every week): which week this is, of how many. */
+export type BookingSeries = { id: string; week: number; weeks: number };
+/** What creating a weekly booking made: how many weeks, and the weeks that were taken or closed. */
+export type SeriesResult = { id: string; weeks: number; skipped: { day: string; reason: string }[] };
+
+export type CustomerTag = 'regular' | 'vip' | 'blocked';
+/** Someone who booked the owner's turfs (app or walk-in), one per phone number. */
+export type CustomerSummary = {
+  key: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  app: boolean;
+  bookings: number;
+  cancelled: number;
+  spent: number;
+  firstDay: string | null;
+  lastDay: string | null;
+  usualStart: number | null;
+  note: string;
+  tag: CustomerTag | null;
+};
+export type CustomerPage = { items: CustomerSummary[]; total: number; nextCursor: number | null };
+export type CustomerFilter = {
+  venueId?: string;
+  q?: string;
+  sort?: 'recent' | 'bookings' | 'spent' | 'name';
+  tag?: 'all' | CustomerTag;
+  cursor?: number;
+  limit?: number;
+};
+
+export type PayoutMethod = 'bkash' | 'nagad' | 'rocket' | 'bank';
+/** Where TurfSides sends the owner's payouts. */
+export type PayoutAccount = {
+  method: PayoutMethod;
+  accountName: string;
+  accountNumber: string;
+  bankName: string | null;
+  branch: string | null;
+  routing: string | null;
+  updatedAt: string;
+};
+export type PayoutAccountInput = {
+  method: PayoutMethod;
+  accountName: string;
+  accountNumber: string;
+  bankName?: string;
+  branch?: string;
+  routing?: string;
+};
+
+/** A promo code players type at checkout. value: percent (1–90) or taka off. */
+export type Promo = {
+  id: string;
+  code: string;
+  kind: 'percent' | 'amount';
+  value: number;
+  venueIds: string[] | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  maxUses: number | null;
+  perPlayer: number;
+  minSpend: number | null;
+  active: boolean;
+  state: 'off' | 'ended' | 'scheduled' | 'used_up' | 'live';
+  uses: number;
+  discountGiven: number;
+  sales: number;
+  createdAt: string;
+};
+export type PromoInput = {
+  code: string;
+  kind: 'percent' | 'amount';
+  value: number;
+  venueIds: string[] | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  maxUses: number | null;
+  perPlayer: number;
+  minSpend: number | null;
+};
+
+/** An extra a turf sells with a booking (taka). */
+export type Addon = { id: string; venueId: string; name: string; price: number; active: boolean; sort: number };
+
+/** What a turf spends (taka). venueId null = for every turf. */
+export const EXPENSE_CATEGORIES = ['electricity', 'staff', 'maintenance', 'rent', 'equipment', 'refreshments', 'other'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export type Expense = {
+  id: string;
+  venueId: string | null;
+  venueName: string | null;
+  day: string;
+  category: ExpenseCategory;
+  amount: number;
+  note: string | null;
+  addedBy: string | null;
+  createdAt: string;
+};
+/** A day (or range) on one card (taka). Income = app "you get" + walk-in money taken. */
+export type MoneySummary = {
+  from: string;
+  to: string;
+  bookings: { app: number; walkin: number; hours: number; checkedIn: number; cancelled: number };
+  app: { price: number; fee: number; youGet: number; dueAtTurf: number };
+  walkin: { price: number; taken: number; due: number };
+  income: number;
+  expenses: number;
+  net: number;
+  byCategory: { category: ExpenseCategory; amount: number }[];
+  days: { day: string; income: number; expenses: number; net: number }[];
+};

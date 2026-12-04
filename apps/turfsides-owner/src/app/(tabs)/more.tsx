@@ -1,10 +1,27 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, type Href } from 'expo-router';
-import { ChartColumn, CalendarX, ChevronRight, Copy, LogOut, MapPin, Plus, Settings, ShieldCheck, Star, Trophy } from 'lucide-react-native';
+import {
+  ChartColumn,
+  Contact,
+  CalendarX,
+  ChevronRight,
+  Copy,
+  LogOut,
+  MapPin,
+  Plus,
+  ReceiptText,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  TicketPercent,
+  Trophy,
+  Users,
+} from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 
-import { useBlocks, useBookingPause, useReviews, useTournaments } from '@/api/queries';
+import { useBlocks, useBookingPause, useReviews, useRole, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import type { Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
@@ -29,6 +46,8 @@ export default function More() {
   const blocks = useBlocks(venue?.id, today, addDays(today, 120));
   const tours = useTournaments(venue?.id);
   const reviews = useReviews(venue?.id);
+  const role = useRole().data;
+  const staff = role?.role === 'staff';
 
   const live = venues.filter((v) => v.status === 'published').length;
   const running = (tours.data ?? []).find((t) => t.status === 'published' || t.status === 'closed');
@@ -46,50 +65,73 @@ export default function More() {
                 {user?.name}
               </T>
               <T size={13} color={c.dim}>
-                TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
-                {venues.length ? (live === venues.length ? (venues.length === 1 ? ', live' : ', all live') : `, ${live} live`) : ''}
+                {role?.role === 'staff' ? (
+                  `Staff at ${role.owner.name}`
+                ) : (
+                  <>
+                    TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
+                    {venues.length ? (live === venues.length ? (venues.length === 1 ? ', live' : ', all live') : `, ${live} live`) : ''}
+                  </>
+                )}
               </T>
             </View>
             <ChevronRight size={18} color={c.dim} />
           </Card>
         </Pressable>
 
-        {venue ? <TurfCard v={venue} /> : null}
+        {venue && !staff ? <TurfCard v={venue} /> : null}
 
-        <Card style={{ padding: 0, overflow: 'hidden' }}>
-          <Item icon={<Plus size={18} color={c.text} />} label="Add a turf" href={{ pathname: '/turf/[id]', params: { id: 'new' } }} />
-          <Item
-            icon={<MapPin size={18} color={c.text} />}
-            label="Turfs, sessions & prices"
-            sub={`${venues.length} turf${venues.length === 1 ? '' : 's'}`}
-            href="/turfs"
-          />
-          <Item
-            icon={<CalendarX size={18} color={c.text} />}
-            label="Closures"
-            sub={upcomingClosures ? `${upcomingClosures} upcoming` : 'None upcoming'}
-            href="/closures"
-          />
-          <Item
-            icon={<Trophy size={18} color={c.text} />}
-            label="Tournaments"
-            sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
-            href="/tournaments"
-          />
-          <Item
-            icon={<Star size={18} color={c.text} />}
-            label="Reviews"
-            sub={
-              venue && venue.reviewCount
-                ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}`
-                : reviews.data?.items.length
-                  ? `${reviews.data.items.length}`
-                  : undefined
-            }
-            href="/reviews"
-          />
-          <Item icon={<ChartColumn size={18} color={c.text} />} label="Stats & reports" href="/stats" last />
-        </Card>
+        {staff ? (
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <Item icon={<ReceiptText size={18} color={c.text} />} label="Add an expense" href="/money" />
+            <Item icon={<Star size={18} color={c.text} />} label="Reviews" href="/reviews" last />
+          </Card>
+        ) : (
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <Item icon={<Plus size={18} color={c.text} />} label="Add a turf" href={{ pathname: '/turf/[id]', params: { id: 'new' } }} />
+            <Item
+              icon={<MapPin size={18} color={c.text} />}
+              label="Turfs, sessions & prices"
+              sub={`${venues.length} turf${venues.length === 1 ? '' : 's'}`}
+              href="/turfs"
+            />
+            <Item
+              icon={<CalendarX size={18} color={c.text} />}
+              label="Closures"
+              sub={upcomingClosures ? `${upcomingClosures} upcoming` : 'None upcoming'}
+              href="/closures"
+            />
+            <Item
+              icon={<Trophy size={18} color={c.text} />}
+              label="Tournaments"
+              sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
+              href="/tournaments"
+            />
+            <Item
+              icon={<Star size={18} color={c.text} />}
+              label="Reviews"
+              sub={
+                venue && venue.reviewCount
+                  ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}`
+                  : reviews.data?.items.length
+                    ? `${reviews.data.items.length}`
+                    : undefined
+              }
+              href="/reviews"
+            />
+            <Item icon={<ChartColumn size={18} color={c.text} />} label="Stats & reports" href="/stats" />
+            <Item
+              icon={<ReceiptText size={18} color={c.text} />}
+              label="Daily summary"
+              sub="Money in, expenses, what's left"
+              href="/money"
+            />
+            <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />
+            <Item icon={<TicketPercent size={18} color={c.text} />} label="Promo codes" sub="Discounts for players" href="/promos" />
+            <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" />
+            <Item icon={<Users size={18} color={c.text} />} label="Staff" sub="Gate and walk-ins" href="/staff" last />
+          </Card>
+        )}
 
         <Card style={{ padding: 0, overflow: 'hidden' }}>
           <Item

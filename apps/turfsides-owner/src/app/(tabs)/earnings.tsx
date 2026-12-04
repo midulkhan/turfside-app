@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
+import { ChevronRight, Landmark } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
-import { useEarnings, useEntries } from '@/api/queries';
+import { useEarnings, useEntries, usePayoutAccount } from '@/api/queries';
 import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
+import { payoutAccountShort } from '@/lib/payout';
 import { Card, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
@@ -115,6 +117,8 @@ export default function EarningsScreen() {
           </Pressable>
         </Card>
 
+        <PayoutAccountRow />
+
         {q.error && !q.data ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null}
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -165,5 +169,38 @@ function Tile({ label, value, sub, lime }: { label: string; value: string | null
         {sub}
       </T>
     </Card>
+  );
+}
+
+/** Where payouts go, or a nudge to add an account. */
+function PayoutAccountRow() {
+  const { c } = useTheme();
+  const acct = usePayoutAccount();
+  if (acct.isPending || acct.error) return null;
+  const a = acct.data.account;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push('/payout-account')}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        padding: 14,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: a ? c.line : c.orange,
+        backgroundColor: pressed ? c.line : a ? c.card : c.orangeSoft,
+      })}
+    >
+      <Landmark size={18} color={a ? c.text : c.orange} />
+      <View style={{ flex: 1 }}>
+        <T size={12.5} color={a ? c.dim : c.orange}>
+          {a ? 'Payouts go to' : 'Add where we send your payouts'}
+        </T>
+        <T weight="semibold">{a ? payoutAccountShort(a) : 'bKash, Nagad, Rocket or bank'}</T>
+      </View>
+      <ChevronRight size={18} color={c.dim} />
+    </Pressable>
   );
 }

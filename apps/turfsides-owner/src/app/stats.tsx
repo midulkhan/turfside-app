@@ -154,9 +154,9 @@ function Kpi({ label, value, delta, prev }: { label: string; value: string; delt
         <T size={22} weight="bold" numberOfLines={1} adjustsFontSizeToFit style={{ flexShrink: 1 }}>
           {value}
         </T>
-        <View style={{ backgroundColor: delta === null ? c.chip : delta >= 0 ? c.successSoft : c.dangerSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
-          <T size={11} weight="semibold" color={delta === null ? c.dim : delta >= 0 ? c.success : c.danger}>
-            {delta === null ? 'new' : `${delta >= 0 ? '+' : '−'}${Math.abs(delta)}%`}
+        <View style={{ backgroundColor: !delta ? c.chip : delta > 0 ? c.successSoft : c.dangerSoft, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+          <T size={11} weight="semibold" color={!delta ? c.dim : delta > 0 ? c.success : c.danger}>
+            {delta === null ? 'new' : delta === 0 ? '0%' : `${delta > 0 ? '+' : '−'}${Math.abs(delta)}%`}
           </T>
         </View>
       </View>
@@ -264,7 +264,7 @@ function BusiestHours({ s }: { s: Stats }) {
           Busiest hours
         </T>
         <T size={12} color={c.dim}>
-          Bookings by start time in this period
+          Bookings playing in each hour of the day
         </T>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 80 }}>

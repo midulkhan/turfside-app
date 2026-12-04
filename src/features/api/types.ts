@@ -56,9 +56,11 @@ export type VenueDetail = VenueSummary & {
   shortCode?: string | null;
 };
 
-export type Review = { id: string; author: string; rating: number; at: number; text: string };
+/** reply: the turf's answer to the review, if they wrote one. */
+export type ReviewReply = { text: string; at: number };
+export type Review = { id: string; author: string; rating: number; at: number; text: string; reply?: ReviewReply | null };
 /** `canReview`: signed in, played here, not reviewed yet. `mine`: your own review (final once posted). */
-export type MyReview = { id: string; rating: number; text: string; at: number };
+export type MyReview = { id: string; rating: number; text: string; at: number; reply?: ReviewReply | null };
 export type ReviewSummary = {
   average: number;
   count: number;
@@ -93,6 +95,10 @@ export type Hold = {
   /** "Partial payment" at checkout: 500 tk per slot now (`now`), the rest at the turf. Older servers omit it. */
   partial?: { available: boolean; perSlot: Poisha; now: Poisha; atTurf: Poisha };
   cancellationPolicy: string;
+  /** The turf's promo code on the cart and what it takes off. Older servers omit it. */
+  promo?: { code: string; discount: Poisha } | null;
+  /** Extras the turf sells, and the ones in the cart. Older servers omit it. */
+  addons?: { available: { id: string; name: string; price: Poisha }[]; chosen: { id: string; qty: number }[] };
 };
 
 export type BookingStatus = 'confirmed' | 'checked_in' | 'completed' | 'cancelled';

@@ -8,9 +8,13 @@ import { invalidateVenue } from './venues';
  * has finished. One per player per turf, and final once posted (no editing or deleting).
  * The turf's rating and count are recalculated in the database on every change (migration 016).
  */
-type Item = { id: string; author: string; rating: number; at: number; text: string };
+/** reply: the turf's answer, if they wrote one. */
+type Item = { id: string; author: string; rating: number; at: number; text: string; reply: { text: string; at: number } | null };
+const replyOut = (r: { owner_reply: string | null; owner_reply_at: Date | null }) =>
+  r.owner_reply ? { text: r.owner_reply, at: new Date(r.owner_reply_at ?? Date.now()).getTime() } : null;
 
 const publicKey = (venueId: string) => `reviews:v2:${venueId}`;
+export const reviewsCacheKey = publicKey;
 
 /** The public part (cached briefly; dropped on every write). */
 export async function publicReviews(venueId: string) {
@@ -18,8 +22,8 @@ export async function publicReviews(venueId: string) {
     const [agg, hist, items] = await Promise.all([
       one<{ average: string | null; count: number }>('select round(avg(rating)::numeric, 1) average, count(*)::int count from reviews where venue_id = $1', [venueId]),
       q<{ rating: number; n: number }>('select rating, count(*)::int n from reviews where venue_id = $1 group by rating', [venueId]),
-      q<{ id: string; author_name: string; rating: number; created_at: Date; updated_at: Date; body: string }>(
-        'select id, author_name, rating, created_at, updated_at, body from reviews where venue_id = $1 order by updated_at desc limit 30',
+      q<{ id: string; author_name: string; rating: number; created_at: Date; updated_at: Date; body: string; owner_reply: string | null; owner_reply_at: Date | null }>(
+        'select id, author_name, rating, created_at, updated_at, body, owner_reply, owner_reply_at from reviews where venue_id = $1 order by updated_at desc limit 30',
         [venueId],
       ),
     ]);
@@ -29,7 +33,7 @@ export async function publicReviews(venueId: string) {
       average: Number(agg?.average ?? 0),
       count: agg?.count ?? 0,
       histogram,
-      items: items.map<Item>((r) => ({ id: r.id, author: r.author_name, rating: r.rating, at: new Date(r.updated_at).getTime(), text: r.body })),
+      items: items.map<Item>((r) => ({ id: r.id, author: r.author_name, rating: r.rating, at: new Date(r.updated_at).getTime(), text: r.body, reply: replyOut(r) })),
     };
   }, 120);
 }
@@ -50,12 +54,15 @@ async function playedBooking(userId: string, venueId: string) {
 /** For the signed-in player: can they review (played here, not reviewed yet), and their review if posted. */
 export async function myReviewState(userId: string, venueId: string) {
   const [mine, played] = await Promise.all([
-    one<{ id: string; rating: number; body: string; updated_at: Date }>('select id, rating, body, updated_at from reviews where venue_id = $1 and user_id = $2', [venueId, userId]),
+    one<{ id: string; rating: number; body: string; updated_at: Date; owner_reply: string | null; owner_reply_at: Date | null }>(
+      'select id, rating, body, updated_at, owner_reply, owner_reply_at from reviews where venue_id = $1 and user_id = $2',
+      [venueId, userId],
+    ),
     playedBooking(userId, venueId),
   ]);
   return {
     canReview: !!played && !mine,
-    mine: mine ? { id: mine.id, rating: mine.rating, text: mine.body, at: new Date(mine.updated_at).getTime() } : null,
+    mine: mine ? { id: mine.id, rating: mine.rating, text: mine.body, at: new Date(mine.updated_at).getTime(), reply: replyOut(mine) } : null,
   };
 }
 

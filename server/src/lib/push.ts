@@ -19,6 +19,11 @@ export const isExpoToken = (t: string) => /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{
 
 type Row = { id: string; user_id: string; kind: string; title: string; body: string; data: Record<string, unknown> | null };
 type Ticket = { id?: string; status: 'ok' | 'error'; message?: string; details?: { error?: string } };
+export type PushTicket = Ticket;
+
+/** Other news to push each run (partner inbox), registered at start-up so this file imports no services. */
+const sources: ((send: (m: object[]) => Promise<Ticket[]>) => Promise<number>)[] = [];
+export const addPushSource = (fn: (typeof sources)[number]) => void sources.push(fn);
 type Receipt = { status: 'ok' | 'error'; message?: string; details?: { error?: string } };
 
 let running: Promise<void> | null = null;
@@ -43,6 +48,7 @@ export function kickPush() {
       do {
         again = false;
         await flush();
+        for (const s of sources) lastRun = { ...lastRun, sent: lastRun.sent + (await s(send)) };
       } while (again);
       await checkReceipts().catch(() => {});
       lastRun = { ...lastRun, at: new Date().toISOString(), error: null }; // healthy (even if nothing to send)

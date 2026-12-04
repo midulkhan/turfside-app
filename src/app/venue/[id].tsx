@@ -34,7 +34,17 @@ import {
 } from 'lucide-react-native';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import * as Clipboard from 'expo-clipboard';
-import { Linking, Platform, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import {
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { setStatusBarStyle } from 'expo-status-bar';
 import Animated, {
@@ -186,9 +196,7 @@ export default function VenueScreen() {
   // been keeping them current. Otherwise it shows as loading while it is re-checked.
   // (`viewAt` is set when the screen opens and on every date tap.)
   const checked =
-    !!slots.data &&
-    !slots.isPlaceholderData &&
-    (slots.dataUpdatedAt >= viewAt || (liveSince > 0 && slots.dataUpdatedAt >= liveSince));
+    !!slots.data && !slots.isPlaceholderData && (slots.dataUpdatedAt >= viewAt || (liveSince > 0 && slots.dataUpdatedAt >= liveSince));
   const recheck = slots.refetch;
   useEffect(() => {
     if (shownDay === day && !checked && !slots.isFetching && !slots.isError) void recheck();
@@ -228,6 +236,39 @@ export default function VenueScreen() {
     [picked, slots.data, checked],
   );
   const chosenIds = useMemo(() => new Set(chosen.map((p) => p.id)), [chosen]);
+  /** "Tell me if it frees up" on a booked time (or stop waiting for it). */
+  const offerWaitlist = useCallback(
+    (slotDay: DayKey, s: Slot) => {
+      if (!v) return;
+      const when = `${formatDay(slotDay, { year: false })}, ${formatRangeSpaced(s.start, s.end)}`;
+      void api
+        .myWaitlist(v.id)
+        .catch(() => ({ items: [] as api.WaitItem[] }))
+        .then(({ items }) => {
+          const waiting = items.some((w) => w.day === slotDay && w.start === s.start);
+          if (waiting)
+            return Alert.alert('You’re on the waitlist', `We’ll tell you if ${when} frees up.`, [
+              { text: 'Keep waiting', style: 'cancel' },
+              { text: 'Stop waiting', style: 'destructive', onPress: () => void api.leaveWaitlist(v.id, slotDay, s.start).catch(() => {}) },
+            ]);
+          Alert.alert('This time is booked', `Want us to tell you if ${when} frees up? Then it’s first come, first served.`, [
+            { text: 'Not now', style: 'cancel' },
+            {
+              text: 'Notify me',
+              onPress: () =>
+                void api
+                  .joinWaitlist(v.id, slotDay, s.start)
+                  .then(() => {
+                    haptic.success();
+                    Alert.alert('You’re on the waitlist', 'We’ll send you a notification if it frees up.');
+                  })
+                  .catch((e) => Alert.alert('Couldn’t add you', e instanceof Error ? e.message : 'Please try again.')),
+            },
+          ]);
+        });
+    },
+    [v],
+  );
   // Stable identity: tickets are memoised, so a tab tap or a pick never re-renders the whole grid.
   const togglePick = useCallback(
     (s: Slot) => {
@@ -235,6 +276,12 @@ export default function VenueScreen() {
       if (s.status === 'booked' && s.squad) {
         const to = s.squad.host ? (`/match/${s.squad.id}` as const) : (`/game/${s.squad.id}` as const);
         requireAuth('Sign in to see this squad', () => router.push(to));
+        return;
+      }
+      // Booked (or someone's paying for it): offer to tell them if it frees up.
+      if (s.status === 'booked' || s.status === 'held') {
+        const slotDay = (s.id.split(':')[1] as DayKey) ?? day;
+        requireAuth('Sign in to hear when it frees up', () => offerWaitlist(slotDay, s));
         return;
       }
       setPicked((cur) => {
@@ -248,7 +295,7 @@ export default function VenueScreen() {
         return [...cur, { ...s, day: (s.id.split(':')[1] as DayKey) ?? day }];
       });
     },
-    [day, requireAuth],
+    [day, requireAuth, offerWaitlist],
   );
   const distance = v ? formatDistance(haversineKm(place.lat, place.lng, v.latitude, v.longitude)) : '';
 
@@ -262,7 +309,13 @@ export default function VenueScreen() {
     },
     onSuccess: (h, list) => {
       holdKey.current = null;
-      markSlots(qc, id, list.map((p) => p.id), 'mine', h.holdId); // yours, the moment you come back
+      markSlots(
+        qc,
+        id,
+        list.map((p) => p.id),
+        'mine',
+        h.holdId,
+      ); // yours, the moment you come back
       qc.setQueryData(qk.hold(h.holdId), h);
       qc.invalidateQueries({ queryKey: qk.myHolds });
       qc.invalidateQueries({ queryKey: ['slots'] }); // this cart's slots (and any cart it replaced) refresh everywhere
@@ -468,32 +521,31 @@ export default function VenueScreen() {
                 ['details', 'Details'],
                 ['reviews', 'Reviews'],
               ] as const
-            )
-              .map(([key, label]) => {
-                const active = tab === key;
-                return (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      haptic.select();
-                      setTab(key);
-                    }}
-                    onLayout={(e) => {
-                      const { x, width } = e.nativeEvent.layout;
-                      tabX.current[key] = { x, w: width };
-                      // The active label is bolder (a touch wider): keep the underline exactly under it.
-                      if (key === tab) moveLine(key, true);
-                    }}
-                    hitSlop={{ top: 8, bottom: 8 }}
-                    style={styles.tab}>
-                    <Text variant={active ? 'bodyStrong' : 'body'} color={active ? colors.text : colors.textMuted}>
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            ).map(([key, label]) => {
+              const active = tab === key;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    haptic.select();
+                    setTab(key);
+                  }}
+                  onLayout={(e) => {
+                    const { x, width } = e.nativeEvent.layout;
+                    tabX.current[key] = { x, w: width };
+                    // The active label is bolder (a touch wider): keep the underline exactly under it.
+                    if (key === tab) moveLine(key, true);
+                  }}
+                  hitSlop={{ top: 8, bottom: 8 }}
+                  style={styles.tab}>
+                  <Text variant={active ? 'bodyStrong' : 'body'} color={active ? colors.text : colors.textMuted}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
             <Animated.View pointerEvents="none" style={[styles.tabLine, lineStyle]} />
           </View>
 
@@ -557,10 +609,7 @@ export default function VenueScreen() {
               variant={btnVariant}
               blurTarget={blurTarget}
               size={HERO_BTN}
-              onPress={() =>
-                v &&
-                Share.share(shareContent(v))
-              }
+              onPress={() => v && Share.share(shareContent(v))}
             />
             <IconButton
               icon={Heart}
@@ -1018,7 +1067,11 @@ function shareContent(v: VenueDetail) {
   const lines = [
     `⚽ ${v.name}`,
     `📍 ${place}`,
-    [v.formats?.length ? v.formats.join(' / ') : null, `from ${formatTaka(start.amount)}/${priceUnit(start)}`, v.rating && v.reviewCount ? `★ ${v.rating.toFixed(1)}` : null]
+    [
+      v.formats?.length ? v.formats.join(' / ') : null,
+      `from ${formatTaka(start.amount)}/${priceUnit(start)}`,
+      v.rating && v.reviewCount ? `★ ${v.rating.toFixed(1)}` : null,
+    ]
       .filter(Boolean)
       .join(' · '),
     '',
@@ -1059,7 +1112,11 @@ function TurfId({ value }: { value: string }) {
         onPress={copy}
         hitSlop={12}
         style={({ pressed }) => [styles.copyIcon, pressed && styles.copyPressed]}>
-        {copied ? <Check size={16} color={colors.limeText} strokeWidth={2.6} /> : <Copy size={16} color={colors.textMuted} strokeWidth={1.8} />}
+        {copied ? (
+          <Check size={16} color={colors.limeText} strokeWidth={2.6} />
+        ) : (
+          <Copy size={16} color={colors.textMuted} strokeWidth={1.8} />
+        )}
       </Pressable>
     </View>
   );

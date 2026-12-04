@@ -106,7 +106,8 @@ export const SlotTicket = memo(function SlotTicket({
   });
   const barPulse = useAnimatedStyle(() => ({ opacity: pulse ? 0.55 + pulse.get() * 0.45 : 1 }));
   const squad = !loading && slot.status === 'booked' && slot.squad && slot.squad.spotsLeft > 0 ? slot.squad : null;
-  const disabled = loading || (slot.status === 'booked' && !squad) || slot.status === 'blocked' || slot.status === 'held';
+  // Booked times stay tappable: the turf page offers "tell me if it frees up".
+  const disabled = loading || slot.status === 'blocked';
   // A slot held for you (e.g. while you're at checkout) is just yours: selected, or free-looking.
   const kind = loading
     ? 'available'
@@ -149,7 +150,9 @@ export const SlotTicket = memo(function SlotTicket({
           ? squad.opponent
             ? `${range}, booked, looking for an opponent team. Tap to view.`
             : `${range}, booked, squad recruiting: ${spotsLabel(squad.spotsLeft)}. Tap to view.`
-          : `${range}, ${status}`
+          : slot.status === 'booked' || slot.status === 'held'
+            ? `${range}, ${status}. Tap to hear if it frees up.`
+            : `${range}, ${status}`
       }
       accessibilityState={{ disabled, selected: !!selected }}>
       <TicketSurface

@@ -38,6 +38,17 @@ import m033 from '../db/migrations/033_passwordless.sql';
 import m034 from '../db/migrations/034_venue_ever_published.sql';
 import m035 from '../db/migrations/035_owner_passwordless.sql';
 import m036 from '../db/migrations/036_walkin_orders.sql';
+import m037 from '../db/migrations/037_owner_push.sql';
+import m038 from '../db/migrations/038_owner_staff.sql';
+import m039 from '../db/migrations/039_booking_series.sql';
+import m040 from '../db/migrations/040_owner_customers.sql';
+import m041 from '../db/migrations/041_review_replies.sql';
+import m042 from '../db/migrations/042_owner_payout_accounts.sql';
+import m043 from '../db/migrations/043_promo_codes.sql';
+import m044 from '../db/migrations/044_walkin_balance_reminders.sql';
+import m045 from '../db/migrations/045_slot_waitlist.sql';
+import m046 from '../db/migrations/046_venue_addons.sql';
+import m047 from '../db/migrations/047_owner_expenses.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -76,6 +87,17 @@ const MIGRATIONS: [string, string][] = [
   ['034_venue_ever_published', m034],
   ['035_owner_passwordless', m035],
   ['036_walkin_orders', m036],
+  ['037_owner_push', m037],
+  ['038_owner_staff', m038],
+  ['039_booking_series', m039],
+  ['040_owner_customers', m040],
+  ['041_review_replies', m041],
+  ['042_owner_payout_accounts', m042],
+  ['043_promo_codes', m043],
+  ['044_walkin_balance_reminders', m044],
+  ['045_slot_waitlist', m045],
+  ['046_venue_addons', m046],
+  ['047_owner_expenses', m047],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

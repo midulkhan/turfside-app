@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -13,6 +13,7 @@ import { ticketBookingIds } from './bookings';
 import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
 import { getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
+import { waitingOn } from './waitlist';
 
 /**
  * Owner dashboard (web, and later the owner mobile app): everything under /v1/owner/* beyond
@@ -63,6 +64,11 @@ function daysBetween(from: string, to: string) {
 
 type BookingRow = {
   id: string;
+  order_addons?: { name: string; price: number; qty: number }[] | null;
+  order_promo?: string | null;
+  promo_code?: string | null;
+  order_total?: string | null;
+  order_paid?: string | null;
   code: string;
   venue_id: string;
   venue_name: string;
@@ -92,15 +98,25 @@ type BookingRow = {
   e_rate?: number | null;
   e_payout?: string | null;
   e_paid_at?: Date | null;
+  series_id?: string | null;
+  series_week?: number | null;
+  series_weeks?: number | null;
 };
 const BOOKING_SELECT = `
   select b.id, b.code, b.venue_id, v.name venue_name, b.day::text, b.start_min, b.end_min, b.status, b.source, b.total,
          b.pay_mode, b.paid_online, b.created_at, b.confirmed_at, b.cancelled_at, b.checked_in_at, b.order_id, b.user_id,
          u.name user_name, u.phone user_phone, b.guest_name, b.guest_phone, b.guest_email, b.note,
          es.gross e_gross, es.commission e_commission, es.net e_net, es.rate_bp e_rate, es.payout_id e_payout,
-         (select paid_at from payouts p where p.id = es.payout_id) e_paid_at
+         (select paid_at from payouts p where p.id = es.payout_id) e_paid_at,
+         od.series_id, od.total order_total, od.paid_amount order_paid, od.addons order_addons, od.promo_discount order_promo,
+         (select pc.code from promo_codes pc where pc.id = od.promo_id) promo_code,
+         case when od.series_id is not null then
+           (select count(distinct y.id)::int from orders y join bookings x on x.order_id = y.id where y.series_id = od.series_id and x.day <= b.day) end series_week,
+         case when od.series_id is not null then
+           (select count(distinct y.id)::int from orders y join bookings x on x.order_id = y.id where y.series_id = od.series_id) end series_weeks
     from bookings b join venues v on v.id = b.venue_id left join users u on u.id = b.user_id
-    left join owner_earnings es on es.booking_id = b.id and es.kind = 'sale'`;
+    left join owner_earnings es on es.booking_id = b.id and es.kind = 'sale'
+    left join orders od on od.id = b.order_id`;
 
 function bookingOut(b: BookingRow) {
   const ended = instant(b.day, b.end_min).getTime() < Date.now();
@@ -123,6 +139,21 @@ function bookingOut(b: BookingRow) {
       paidOnline: b.source === 'walkin' ? 0 : taka(b.paid_online ?? b.total),
       dueAtVenue: b.source === 'walkin' ? 0 : taka(Number(b.total) - Number(b.paid_online ?? b.total)),
     },
+    /**
+     * Walk-ins: the ticket's price, what the customer has paid at the counter, and what's still
+     * due (taka). Null for app bookings (see `payment`).
+     */
+    /** App bookings: extras bought with it, and the promo code used (taka). */
+    addons: (b.order_addons ?? []).map((a) => ({ name: a.name, qty: a.qty, price: taka(a.price * a.qty) })),
+    promo: b.promo_code ? { code: b.promo_code, discount: taka(b.order_promo ?? 0) } : null,
+    balance:
+      b.source === 'walkin' && b.order_total != null
+        ? {
+            total: taka(b.order_total),
+            paid: taka(b.order_paid ?? b.order_total),
+            due: taka(Math.max(0, Number(b.order_total) - Number(b.order_paid ?? b.order_total))),
+          }
+        : null,
     // Walk-ins keep the name, phone and email the turf took, even when they matched a player's
     // account (guest: false = the booking is also in that player's app).
     customer:
@@ -154,6 +185,8 @@ function bookingOut(b: BookingRow) {
             paidAt: b.e_payout ? (b.e_paid_at ?? null) : null,
           },
     orderId: b.order_id,
+    /** A regular weekly booking: which week this is, of how many. */
+    series: b.series_id ? { id: b.series_id, week: b.series_week ?? 1, weeks: b.series_weeks ?? 1 } : null,
     createdAt: b.created_at,
     confirmedAt: b.confirmed_at,
     cancelledAt: b.cancelled_at,
@@ -162,7 +195,16 @@ function bookingOut(b: BookingRow) {
 }
 export type OwnerBooking = ReturnType<typeof bookingOut>;
 
-type Sibling = { id: string; order_id: string; day: string; start: number; end: number; status: string; total: string; paid_online: string | null };
+type Sibling = {
+  id: string;
+  order_id: string;
+  day: string;
+  start: number;
+  end: number;
+  status: string;
+  total: string;
+  paid_online: string | null;
+};
 
 /**
  * Adds each booking's whole ticket (every slot paid together is one ticket with one QR):
@@ -181,12 +223,13 @@ async function withTickets(items: OwnerBooking[], whole = false) {
     : [];
   // App money per slot (after commission): a ticket's "you get" is all its slots, not the first.
   const slotIds = sib.map((x) => x.id);
-  const sales = whole && slotIds.length
-    ? await q<{ booking_id: string; gross: string; commission: string; net: string; payout_id: string | null }>(
-        "select booking_id, gross, commission, net, payout_id from owner_earnings where booking_id = any($1::uuid[]) and kind = 'sale'",
-        [slotIds],
-      )
-    : [];
+  const sales =
+    whole && slotIds.length
+      ? await q<{ booking_id: string; gross: string; commission: string; net: string; payout_id: string | null }>(
+          "select booking_id, gross, commission, net, payout_id from owner_earnings where booking_id = any($1::uuid[]) and kind = 'sale'",
+          [slotIds],
+        )
+      : [];
   const now = Date.now();
   return items.map((b) => {
     const mine = b.orderId ? sib.filter((x) => x.order_id === b.orderId && sameTicket(x, b)) : [];
@@ -197,7 +240,14 @@ async function withTickets(items: OwnerBooking[], whole = false) {
     const total = mine.reduce((n, x) => n + Number(x.total), 0);
     const online = mine.reduce((n, x) => n + Number(x.paid_online ?? x.total), 0);
     const ahead = mine.some((x) => x.status === 'confirmed' && instant(x.day, x.end).getTime() >= now);
-    const status = b.status === 'cancelled' ? 'cancelled' : ahead ? 'confirmed' : mine.some((x) => x.status === 'checked_in') ? 'checked_in' : 'completed';
+    const status =
+      b.status === 'cancelled'
+        ? 'cancelled'
+        : ahead
+          ? 'confirmed'
+          : mine.some((x) => x.status === 'checked_in')
+            ? 'checked_in'
+            : 'completed';
     const own = sales.filter((x) => mine.some((m) => m.id === x.booking_id));
     const earning =
       b.earning && own.length
@@ -207,7 +257,8 @@ async function withTickets(items: OwnerBooking[], whole = false) {
             commission: taka(own.reduce((n, x) => n + Number(x.commission), 0)),
             youGet: taka(own.reduce((n, x) => n + Number(x.net), 0)),
             // Paid out once every slot is; until then it's in the next payout.
-            status: b.earning.status === 'refunded' ? b.earning.status : own.every((x) => x.payout_id) ? ('paid' as const) : ('pending' as const),
+            status:
+              b.earning.status === 'refunded' ? b.earning.status : own.every((x) => x.payout_id) ? ('paid' as const) : ('pending' as const),
           }
         : b.earning;
     return {
@@ -257,7 +308,7 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
   if (f.q) {
     const like = arg(`%${f.q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
     where.push(
-      `(b.code ilike ${like} or u.name ilike ${like} or u.phone ilike ${like} or b.guest_name ilike ${like} or b.guest_phone ilike ${like})`,
+      `(b.code ilike ${like} or u.name ilike ${like} or u.phone ilike ${like} or b.guest_name ilike ${like} or b.guest_phone ilike ${like} or b.guest_email ilike ${like})`,
     );
   }
   const order =
@@ -336,7 +387,10 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
     bookedFor: string | null;
     /** Booking rows: today's sessions it overlaps without matching them (they can't be sold). */
     covers: { start: number; end: number }[];
+    /** Booking rows: players waiting to hear if it frees up. */
+    waiting: number;
   };
+  const waiting = await waitingOn(v.id, day);
   const rows: Row[] = [];
 
   for (const b of bookings) {
@@ -353,6 +407,7 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
       block: null,
       bookedFor: b.day === day ? null : b.day,
       covers: [],
+      waiting: b.day === day ? (waiting.get(b.start_min) ?? 0) : 0,
     });
   }
   let scheduled = 0;
@@ -378,6 +433,7 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
       block: bl ? { id: bl.id, reason: bl.reason, kind: bl.kind, tournamentId: bl.tournament_id } : null,
       bookedFor: null,
       covers: [],
+      waiting: 0,
     });
   }
   rows.sort((x, y) => x.start - y.start || (x.kind === 'booking' ? -1 : 1));
@@ -420,12 +476,7 @@ const guestPhone = z
   })
   .refine((d) => /^1[3-9]\d{8}$/.test(d), 'Enter a valid Bangladesh mobile number, like 01712345678.')
   .transform((d) => `+880${d}`);
-const guestEmail = z
-  .string({ message: 'Enter the customer’s email.' })
-  .trim()
-  .toLowerCase()
-  .max(254)
-  .email('Enter a valid email address.');
+const guestEmail = z.string({ message: 'Enter the customer’s email.' }).trim().toLowerCase().max(254).email('Enter a valid email address.');
 
 export const walkinInput = z.object({
   venueId: z.string().max(60),
@@ -439,6 +490,13 @@ export const walkinInput = z.object({
   /** Total actually charged, in taka (discounts); left out = the listed prices. */
   amount: z.number().min(0).max(1_000_000).optional(),
   note: z.string().trim().max(300).optional(),
+  /** A regular booking: the same times every week for this many weeks (this week included). */
+  repeatWeeks: z.number().int().min(1).max(26).optional(),
+  /**
+   * Taka the customer paid now (an advance); the rest is due at the turf. Left out = paid in full.
+   * A weekly booking: this is for the first week; later weeks are collected each week.
+   */
+  paid: z.number().min(0).max(1_000_000).optional(),
 });
 
 /**
@@ -467,13 +525,50 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   const today = dhakaToday();
   if (b.day < addDays(today, -7) || b.day > addDays(today, config.BOOKING_HORIZON_DAYS))
     throw new ApiError('invalid', 'Pick a date within the booking window.');
-  const sessions = sessionsFor(slotRules(v), b.day);
+  const weeks = b.repeatWeeks ?? 1;
+  const seriesId = weeks > 1 ? randomUUID() : null;
+  // The first week must work (errors go back to the owner as they are).
+  const ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100));
+  // Later weeks: each its own booking; a week that's taken or closed is skipped and reported.
+  const skipped: { day: string; reason: string }[] = [];
+  let made = 1;
+  for (let k = 1; k < weeks; k++) {
+    const day = addDays(b.day, 7 * k);
+    try {
+      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0);
+      made++;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      skipped.push({ day, reason: e.message });
+    }
+  }
+  // The customer's ticket email (with the PDF): in the background, so the owner isn't kept waiting.
+  // A weekly booking emails the first week now; the rest are in the app and on the reminder.
+  void sendWalkinTicket(ids);
+  // All the slots are one ticket (one QR, one link): returned once, with every time on it.
+  return {
+    bookings: [await getBooking(ownerId, ids[0]!)],
+    ...(seriesId ? { series: { id: seriesId, weeks: made, skipped } } : {}),
+  };
+}
+
+/** One walk-in (one order, one ticket) on `day`, at the session starts the owner picked. */
+async function walkinOn(
+  ownerId: string,
+  v: Awaited<ReturnType<typeof getOwnedVenueRow>>,
+  b: z.infer<typeof walkinInput>,
+  day: string,
+  seriesId: string | null,
+  /** Poisha paid so far; null = paid in full. */
+  paid: number | null = null,
+) {
+  const sessions = sessionsFor(slotRules(v), day);
   const prices = rules(v);
   const picks = [...new Set(b.starts)]
     .map((start) => {
       const s = sessions.find((x) => x.start === start);
       if (!s) throw new ApiError('invalid', 'One of those sessions does not exist any more. Reload and pick again.');
-      return { ...s, price: priceFor(prices, b.day, s), from: instant(b.day, s.start), to: instant(b.day, s.end) };
+      return { ...s, price: priceFor(prices, day, s), from: instant(day, s.start), to: instant(day, s.end) };
     })
     .sort((x, y) => x.start - y.start);
   const listed = picks.reduce((n, p) => n + p.price, 0);
@@ -482,15 +577,15 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   const shares = picks.map((p) => (listed ? Math.floor((p.price * charged) / listed) : Math.floor(charged / picks.length)));
   shares[shares.length - 1]! += charged - shares.reduce((n, x) => n + x, 0);
 
-  const ids = await tx(async (c) => {
+  return tx(async (c) => {
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
     const player = await playerFor(c, b.guestPhone, b.guestEmail);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (
       await c.query<{ id: string }>(
-        `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by)
-         values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5) returning id`,
-        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, ownerId],
+        `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by, series_id, paid_amount)
+         values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5, $6, $7) returning id`,
+        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, ownerId, seriesId, paid == null || paid >= charged ? null : paid],
       )
     ).rows[0]!.id;
     const out: string[] = [];
@@ -505,7 +600,7 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
         p.to,
       ]);
       if (blocked.rowCount) throw new ApiError('slot_taken', 'That time is closed. Remove the closure first.');
-      const code = await newCode(c, b.day);
+      const code = await newCode(c, day);
       try {
         const r = await c.query<{ id: string }>(
           `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, source, price_lines, total,
@@ -515,7 +610,7 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
             code,
             v.id,
             v.pitch_id,
-            b.day,
+            day,
             p.start,
             p.end,
             p.from,
@@ -538,13 +633,14 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
         throw e;
       }
     }
-    await audit(c, ownerId, 'booking.walkin', 'venue', v.id, { day: b.day, starts: picks.map((p) => p.start), amount: charged / 100, player: !!player });
+    await audit(c, ownerId, 'booking.walkin', 'venue', v.id, {
+      day: day,
+      starts: picks.map((p) => p.start),
+      amount: charged / 100,
+      player: !!player,
+    });
     return out;
   });
-  // The customer's ticket email (with the PDF): in the background, so the owner isn't kept waiting.
-  void sendWalkinTicket(ids);
-  // All the slots are one ticket (one QR, one link): returned once, with every time on it.
-  return { bookings: [await getBooking(ownerId, ids[0]!)] };
 }
 
 // ── Edit a walk-in ────────────────────────────────────────────────────────────────────────
@@ -575,7 +671,8 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
 
   const v = await getOwnedVenueRow(ownerId, b.venue.id);
   // A new phone or email: the booking follows whichever TurfSides account they now belong to.
-  const contactChanged = (e.guestPhone !== undefined && e.guestPhone !== b.customer.phone) || (e.guestEmail !== undefined && e.guestEmail !== b.customer.email);
+  const contactChanged =
+    (e.guestPhone !== undefined && e.guestPhone !== b.customer.phone) || (e.guestEmail !== undefined && e.guestEmail !== b.customer.email);
   let slot: { start: number; end: number; from: Date; to: Date } | null = null;
   if (moving) {
     const today = dhakaToday();
@@ -639,7 +736,8 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
       );
       if (!r.rowCount) throw new ApiError('conflict', 'This booking can no longer be edited.');
     } catch (err) {
-      if ((err as { code?: string }).code === '23P01') throw new ApiError('slot_taken', 'That time is already booked. Pick another session.');
+      if ((err as { code?: string }).code === '23P01')
+        throw new ApiError('slot_taken', 'That time is already booked. Pick another session.');
       throw err;
     }
     await audit(c, ownerId, 'booking.walkin_edit', 'booking', id, {
@@ -675,13 +773,42 @@ export async function cancelBooking(ownerId: string, id: string, reason: string)
     if (user)
       await c.query("insert into notifications (user_id, kind, title, body) values ($1, 'booking', 'Booking cancelled by the turf', $2)", [
         user,
-        `${b.venue.name} cancelled your booking ${b.code}${reason ? `: ${reason}` : '.'} A full refund is on its way.`,
+        `${b.venue.name} cancelled your booking ${b.code}${reason ? `: ${reason}` : '.'}${b.source === 'walkin' ? '' : ' A full refund is on its way.'}`,
       ]);
     for (const r of done.rows) await audit(c, ownerId, 'booking.owner_cancel', 'booking', r.id, { reason });
     return done.rows;
   });
   if (!b.customer.guest) for (const r of res) await onBookingCancelled(r.id);
   return getBooking(ownerId, id);
+}
+
+/**
+ * Cancel the weeks of a regular booking that haven't happened yet (from today on). Weeks already
+ * played or checked in stay. Returns how many weeks were cancelled.
+ */
+export async function cancelSeries(ownerId: string, seriesId: string, reason: string) {
+  const weeks = await q<{ id: string }>(
+    `select distinct on (y.id) x.id from orders y join bookings x on x.order_id = y.id join venues v on v.id = x.venue_id
+      where y.series_id = $1 and v.owner_id = $2 and x.status = 'confirmed' and x.day >= $3::date
+      order by y.id, x.day, x.start_min`,
+    [seriesId, ownerId, dhakaToday()],
+  );
+  const owned = await one('select 1 from orders y join venues v on v.id = y.venue_id where y.series_id = $1 and v.owner_id = $2 limit 1', [
+    seriesId,
+    ownerId,
+  ]);
+  if (!owned) throw new ApiError('not_found', 'Booking not found.');
+  let cancelled = 0;
+  for (const w of weeks) {
+    // A week that started already (earlier today) can't be cancelled; leave it.
+    await cancelBooking(ownerId, w.id, reason).then(
+      () => cancelled++,
+      (e) => {
+        if (!(e instanceof ApiError)) throw e;
+      },
+    );
+  }
+  return { cancelled };
 }
 
 export async function checkIn(ownerId: string, id: string) {
@@ -824,13 +951,37 @@ export async function deleteBlock(ownerId: string, id: string) {
 
 // ── Stats (overview) ─────────────────────────────────────────────────────────────────────
 
+/** One booking = one ticket: the slots of an order count once (a 3-hour booking is 1 booking). */
+const TICKET = 'coalesce(order_id::text, id::text)';
+const lastOfMonth = (day: string) => {
+  const [y, m] = day.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+/** How many calendar months from..to covers, when it is exactly whole months; else 0. */
+function wholeMonths(from: string, to: string) {
+  if (!from.endsWith('-01') || to !== lastOfMonth(to)) return 0;
+  const [fy, fm] = from.split('-').map(Number) as [number, number];
+  const [ty, tm] = to.split('-').map(Number) as [number, number];
+  const k = (ty - fy) * 12 + (tm - fm) + 1;
+  return k > 0 ? k : 0;
+}
+/** The 1st of the month `k` months from the month of `first` (a 1st). */
+function shiftMonths(first: string, k: number) {
+  const [y, m] = first.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 10);
+}
+
 export const statsQuery = z.object({ venueId: z.string().max(60).optional(), from: dayKey, to: dayKey });
 
 export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
   const venues = await venueScope(ownerId, f.venueId);
   const n = daysBetween(f.from, f.to);
+  // The period before: the same number of whole months when the range is whole calendar months
+  // (so "December" compares with November), otherwise the same number of days.
   const prevTo = addDays(f.from, -1);
-  const prevFrom = addDays(f.from, -n);
+  const months = wholeMonths(f.from, f.to);
+  const prevFrom = months ? shiftMonths(f.from, -months) : addDays(f.from, -n);
+  const prevN = daysBetween(prevFrom, prevTo);
   const monthly = n > 62;
   const bucket = monthly ? "to_char(day, 'YYYY-MM')" : 'day::text';
 
@@ -849,11 +1000,11 @@ export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
       `select coalesce(sum(total) filter (where status in ${PAID}), 0) revenue,
               coalesce(sum(total) filter (where status in ${PAID} and source <> 'walkin'), 0) app_revenue,
               coalesce(sum(total) filter (where status in ${PAID} and source = 'walkin'), 0) walkin_revenue,
-              count(*) filter (where status in ${PAID})::int bookings,
+              count(distinct ${TICKET}) filter (where status in ${PAID})::int bookings,
               coalesce(sum(end_min - start_min) filter (where status in ${PAID}), 0)::int minutes,
-              count(*) filter (where status = 'cancelled')::int cancelled,
+              count(distinct ${TICKET}) filter (where status = 'cancelled')::int cancelled,
               count(distinct user_id) filter (where status in ${PAID})::int players,
-              count(*) filter (where status in ${PAID} and source = 'walkin')::int walkins
+              count(distinct ${TICKET}) filter (where status in ${PAID} and source = 'walkin')::int walkins
          from bookings where venue_id = any($1::text[]) and day between $2::date and $3::date`,
       [venues, a, b],
     );
@@ -862,23 +1013,23 @@ export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
     totals(f.from, f.to),
     totals(prevFrom, prevTo),
     q<{ k: string; revenue: string; walkin: string; bookings: number }>(
-      `select ${bucket} k, coalesce(sum(total), 0) revenue, coalesce(sum(total) filter (where source = 'walkin'), 0) walkin, count(*)::int bookings
+      `select ${bucket} k, coalesce(sum(total), 0) revenue, coalesce(sum(total) filter (where source = 'walkin'), 0) walkin, count(distinct ${TICKET})::int bookings
          from bookings where venue_id = any($1::text[]) and day between $2::date and $3::date and status in ${PAID}
         group by 1 order by 1`,
       [venues, f.from, f.to],
     ),
     q<{ h: number; n: number }>(
-      `select ((start_min / 60) % 24)::int h, count(*)::int n from bookings
+      `select ((start_min / 60) % 24)::int h, count(distinct ${TICKET})::int n from bookings
         where venue_id = any($1::text[]) and day between $2::date and $3::date and status in ${PAID} group by 1 order by 1`,
       [venues, f.from, f.to],
     ),
     q<{ d: number; n: number; revenue: string }>(
-      `select extract(dow from day)::int d, count(*)::int n, coalesce(sum(total), 0) revenue from bookings
+      `select extract(dow from day)::int d, count(distinct ${TICKET})::int n, coalesce(sum(total), 0) revenue from bookings
         where venue_id = any($1::text[]) and day between $2::date and $3::date and status in ${PAID} group by 1 order by 1`,
       [venues, f.from, f.to],
     ),
     q<{ id: string; name: string; revenue: string; bookings: number }>(
-      `select v.id, v.name, coalesce(sum(b.total) filter (where b.status in ${PAID}), 0) revenue, count(b.id) filter (where b.status in ${PAID})::int bookings
+      `select v.id, v.name, coalesce(sum(b.total) filter (where b.status in ${PAID}), 0) revenue, count(distinct coalesce(b.order_id::text, b.id::text)) filter (where b.status in ${PAID})::int bookings
          from venues v left join bookings b on b.venue_id = v.id and b.day between $2::date and $3::date
         where v.id = any($1::text[]) group by v.id, v.name order by 3 desc`,
       [venues, f.from, f.to],
@@ -900,9 +1051,8 @@ export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
     }>(
       `select s.open_min, s.close_min, s.session_min, s.break_min, s.slot_mode, s.custom_slots, s.slot_sets, p.bands, p.price_per
          from venue_schedule s join venue_pricing p on p.venue_id = s.venue_id where s.venue_id = any($1::text[])`,
-      [
-      venues,
-    ]),
+      [venues],
+    ),
   ]);
 
   // Fill the series so the chart has every day/month, with zero where nothing happened.
@@ -936,7 +1086,7 @@ export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
       return m + t;
     }, 0);
   const capCur = capacity(f.from, n);
-  const capPrev = capacity(prevFrom, n);
+  const capPrev = capacity(prevFrom, prevN);
   const shape = (t: Tot | null, cap: number) => ({
     revenue: taka(t?.revenue),
     appRevenue: taka(t?.app_revenue),
@@ -976,7 +1126,7 @@ export async function calendar(ownerId: string, venueId: string | undefined, mon
   const venues = await venueScope(ownerId, venueId);
   const rows = await q<{ dk: string; bookings: number; revenue: string }>(
     `select d::date::text as dk,
-            (select count(*)::int from bookings b where b.venue_id = any($1::text[]) and b.day = d::date and b.status in ${PAID}) bookings,
+            (select count(distinct ${TICKET})::int from bookings b where b.venue_id = any($1::text[]) and b.day = d::date and b.status in ${PAID}) bookings,
             (select coalesce(sum(total), 0) from bookings b where b.venue_id = any($1::text[]) and b.day = d::date and b.status in ${PAID}) revenue
        from generate_series($2::date, ($2::date + interval '1 month' - interval '1 day'), interval '1 day') d`,
     [venues, `${month}-01`],
@@ -996,8 +1146,10 @@ export async function listReviews(ownerId: string, venueId: string | undefined, 
     rating: number;
     body: string;
     created_at: Date;
+    owner_reply: string | null;
+    owner_reply_at: Date | null;
   }>(
-    `select r.id, r.venue_id, v.name venue_name, r.author_name, r.rating, r.body, r.created_at
+    `select r.id, r.venue_id, v.name venue_name, r.author_name, r.rating, r.body, r.created_at, r.owner_reply, r.owner_reply_at
        from reviews r join venues v on v.id = r.venue_id where r.venue_id = any($1::text[])
       order by r.created_at desc offset $2 limit 31`,
     [venues, cursor],
@@ -1014,6 +1166,7 @@ export async function listReviews(ownerId: string, venueId: string | undefined, 
       rating: r.rating,
       body: r.body,
       createdAt: r.created_at,
+      reply: r.owner_reply ? { text: r.owner_reply, at: r.owner_reply_at } : null,
     })),
     distribution: [5, 4, 3, 2, 1].map((s) => ({ rating: s, count: dist.find((d) => d.rating === s)?.n ?? 0 })),
     nextCursor: rows.length > 30 ? cursor + 30 : null,
@@ -1351,14 +1504,21 @@ export async function notifications(ownerId: string, limit = 40) {
               'New booking' title,
               coalesce(u.name, b.guest_name, 'A player') || ' booked ' || to_char(b.day, 'Dy DD Mon') || ' · ' ||
                 lpad(((b.start_min / 60) % 24)::text, 2, '0') || ':' || lpad((b.start_min % 60)::text, 2, '0') ||
-                ' (৳' || to_char(b.total / 100.0, 'FM999,999,990') || ')' body, b.id::text ref
+                coalesce(' +' || nullif(o.n - 1, 0) || ' more', '') ||
+                ' (৳' || to_char(coalesce(o.total, b.total) / 100.0, 'FM999,999,990') || ')' body, b.id::text ref
          from bookings b join venues v on v.id = b.venue_id left join users u on u.id = b.user_id
+         -- One item per booking: its first slot, with the count and amount of all its slots.
+         left join lateral (select count(*)::int n, sum(x.total) total, (array_agg(x.id order by x.day, x.start_min))[1] first
+                              from bookings x where x.order_id = b.order_id) o on b.order_id is not null
         where b.venue_id = any($1::text[]) and b.confirmed_at is not null and b.source <> 'walkin' and b.confirmed_at > now() - interval '30 days'
+          and (b.order_id is null or b.id = o.first)
        union all
        select 'c:' || b.id, 'cancel', b.cancelled_at, b.venue_id, v.name, 'Booking cancelled',
               coalesce(u.name, b.guest_name, 'A player') || ' · ' || b.code || ' on ' || to_char(b.day, 'Dy DD Mon'), b.id::text
          from bookings b join venues v on v.id = b.venue_id left join users u on u.id = b.user_id
         where b.venue_id = any($1::text[]) and b.status = 'cancelled' and b.cancelled_at > now() - interval '30 days'
+          -- One item per cancelled booking (its first cancelled slot).
+          and (b.order_id is null or b.id = (select x.id from bookings x where x.order_id = b.order_id and x.status = 'cancelled' order by x.day, x.start_min limit 1))
        union all
        select 'r:' || r.id, 'review', r.created_at, r.venue_id, v.name, 'New ' || r.rating || '★ review',
               r.author_name || coalesce(': ' || nullif(left(r.body, 120), ''), ''), r.id::text
@@ -1391,4 +1551,28 @@ export async function notifications(ownerId: string, limit = 40) {
 export async function markNotificationsSeen(ownerId: string) {
   await q('insert into owner_inbox (user_id, seen_at) values ($1, now()) on conflict (user_id) do update set seen_at = now()', [ownerId]);
   return { ok: true };
+}
+
+// ── Walk-in balance: money collected at the counter ─────────────────────────────────────
+
+export const collectInput = z.object({
+  /** Taka the customer just paid; left out = everything that's due. */
+  amount: z.number().positive().max(1_000_000).optional(),
+});
+
+/** Record money the customer paid at the turf for a walk-in (an advance, then the rest). */
+export async function collectPayment(ownerId: string, id: string, amount?: number) {
+  const b = await getBooking(ownerId, id);
+  if (b.source !== 'walkin' || !b.orderId) throw new ApiError('invalid', 'Only bookings you added are paid at the counter.');
+  if (b.status === 'cancelled') throw new ApiError('invalid', 'This booking was cancelled.');
+  const add = amount == null ? null : Math.round(amount * 100);
+  const r = await one<{ id: string }>(
+    `update orders o set paid_amount = case
+        when $2::bigint is null or coalesce(o.paid_amount, o.total) + $2 >= o.total then null
+        else coalesce(o.paid_amount, o.total) + $2 end
+      from venues v where v.id = o.venue_id and v.owner_id = $3 and o.id = $1 and o.paid_amount is not null returning o.id`,
+    [b.orderId, add, ownerId],
+  );
+  if (!r) throw new ApiError('conflict', 'Nothing is due on this booking.');
+  return getBooking(ownerId, id);
 }

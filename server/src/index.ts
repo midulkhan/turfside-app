@@ -7,6 +7,7 @@ import { migrate, schema } from './migrations';
 import { reconcile } from './services/payments';
 import { relocateFromLinks } from './services/owner';
 import { invalidateVenue } from './services/venues';
+import { sendWalkinReminders } from './services/walkin-reminders';
 
 async function main() {
   const app = await buildApp();
@@ -18,6 +19,8 @@ async function main() {
   // calling POST /internal/reconcile (works even if shared hosting put Node to sleep).
   if (config.DATABASE_URL) {
     setInterval(() => reconcile().catch((e) => app.log.warn(e, 'reconcile failed')), 60_000).unref();
+    // Walk-in reminders, about a day before each game (also run by /internal/reconcile).
+    setInterval(() => sendWalkinReminders().catch((e) => app.log.warn(e, 'walk-in reminders failed')), 5 * 60_000).unref();
   }
 
   await app.listen({ port: config.PORT, host: '0.0.0.0' });

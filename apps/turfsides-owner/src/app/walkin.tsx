@@ -16,11 +16,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
 import { useCreateWalkin, useDaySheet } from '@/api/queries';
-import type { Booking } from '@/api/types';
+import type { Booking, SeriesResult } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
 import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
-import { Button, Card, Empty, Field, Header, Loading, T, goBack } from '@/ui/kit';
+import { Button, Card, Empty, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
 import { TimesList } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
@@ -28,7 +28,7 @@ import { useTheme } from '@/ui/theme';
 export default function Walkin() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ day?: string; start?: string }>();
+  const params = useLocalSearchParams<{ day?: string; start?: string; name?: string; phone?: string; email?: string }>();
   const day = params.day ?? todayDhaka();
   const { venue } = useVenue();
   const sheet = useDaySheet(venue?.id, day);
@@ -41,27 +41,33 @@ export default function Walkin() {
     [sheet.data],
   );
   const [picked, setPicked] = useState<number[]>(() => (params.start ? [Number(params.start)] : []));
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(params.name ?? '');
+  const [phone, setPhone] = useState(params.phone ?? '');
+  const [email, setEmail] = useState(params.email ?? '');
   // null = follow the listed price of the picked sessions; a string = what the owner typed.
   const [amount, setAmount] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  // Paid now at the counter; empty = paid in full.
+  const [paidNow, setPaidNow] = useState('');
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<Booking[] | null>(null);
+  const [done, setDone] = useState<{ bookings: Booking[]; series?: SeriesResult } | null>(null);
+  // A regular booking: the same times every week (1 = just this once).
+  const [weeks, setWeeks] = useState(1);
 
   const chosen = open.filter((s) => picked.includes(s.start));
   const listed = chosen.reduce((n, s) => n + s.price, 0);
   const custom = amount !== null;
   const amountNum = custom ? (amount.trim() === '' ? NaN : Number(amount.replace(/[, ]/g, ''))) : listed;
 
+  const paidNum = paidNow.trim() === '' ? null : Number(paidNow.replace(/[, ]/g, ''));
   const problems = {
     sessions: chosen.length === 0 ? 'Pick at least one open session.' : null,
     name: name.trim().length < 2 ? 'Enter the customer’s name.' : null,
     phone: !validBdPhone(phone) ? 'Enter a Bangladesh mobile number, like 01712345678.' : null,
     email: !validEmail(email) ? 'Enter their email so we can send the ticket.' : null,
     amount: !Number.isFinite(amountNum) || amountNum < 0 ? 'Enter an amount in taka.' : null,
+    paid: paidNum != null && (!Number.isFinite(paidNum) || paidNum < 0 || paidNum > (Number.isFinite(amountNum) ? amountNum : 0)) ? 'Paid now can’t be more than the amount.' : null,
   };
   const ok = !Object.values(problems).some(Boolean);
 
@@ -77,7 +83,7 @@ export default function Walkin() {
     const k = (Object.keys(problems) as (keyof typeof problems)[]).find((x) => problems[x]);
     if (!k) return;
     scroll.current?.scrollTo({ y: Math.max(0, (at.current[k] ?? 0) - 16), animated: true });
-    const input = { sessions: null, name: nameInput, phone: phoneInput, email: emailInput, amount: amountInput }[k];
+    const input = { sessions: null, name: nameInput, phone: phoneInput, email: emailInput, amount: amountInput, paid: amountInput }[k];
     if (input) setTimeout(() => input.current?.focus(), 350);
   };
 
@@ -103,13 +109,15 @@ export default function Walkin() {
           guestEmail: email.trim(),
           amount: custom ? amountNum : undefined, // left out = the listed price
           note: note.trim() || undefined,
+          repeatWeeks: weeks > 1 ? weeks : undefined,
+          paid: paidNum != null && paidNum < amountNum ? paidNum : undefined,
         },
       },
-      { onSuccess: (r) => setDone(r.bookings), onError: (e) => setError(e.message) },
+      { onSuccess: (r) => setDone(r), onError: (e) => setError(e.message) },
     );
   };
 
-  if (done) return <Done bookings={done} />;
+  if (done) return <Done bookings={done.bookings} series={done.series} />;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -213,9 +221,22 @@ export default function Walkin() {
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Field label="Note" value={note} onChangeText={setNote} placeholder="Only you see it" maxLength={300} />
+            <Field
+              label="Paid now (optional)"
+              value={paidNow}
+              onChangeText={setPaidNow}
+              keyboardType="number-pad"
+              placeholder="All of it"
+              error={problems.paid}
+            />
           </View>
         </View>
+        {paidNum != null && Number.isFinite(paidNum) && Number.isFinite(amountNum) && paidNum < amountNum ? (
+          <T size={12} color={c.orange}>
+            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' this week; later weeks are paid each week' : ''}. You can mark it paid on the booking.
+          </T>
+        ) : null}
+        <Field label="Note" value={note} onChangeText={setNote} placeholder="Only you see it" maxLength={300} />
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <T size={12} color={c.dim}>
@@ -232,6 +253,22 @@ export default function Walkin() {
           <T size={12} color={c.dim}>
             If this phone or email has a TurfSides account, the booking shows in their app too.
           </T>
+        </View>
+        <View style={{ gap: 8 }}>
+          <T size={13} weight="medium" color={c.dim}>
+            Repeat every week
+          </T>
+          <Segments
+            items={REPEATS.map((n) => ({ key: String(n), label: n === 1 ? 'Just once' : `${n} weeks` }))}
+            value={String(weeks)}
+            onChange={(k) => setWeeks(Number(k))}
+          />
+          {weeks > 1 ? (
+            <T size={12} color={c.dim}>
+              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(Number.isFinite(amountNum) ? amountNum : 0)} each week. Each week is its own ticket; weeks that are
+              already taken or closed are skipped.
+            </T>
+          ) : null}
         </View>
       </ScrollView>
       {/* Errors sit next to the button, where the owner is looking. */}
@@ -288,7 +325,10 @@ export default function Walkin() {
   );
 }
 
-function Done({ bookings }: { bookings: Booking[] }) {
+const REPEATS = [1, 4, 8, 12, 26];
+const weekdayOf = (day: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
+
+function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const [copied, setCopied] = useState<string | null>(null);
@@ -339,6 +379,18 @@ function Done({ bookings }: { bookings: Booking[] }) {
             </View>
           </Card>
         ))}
+        {series ? (
+          <Card style={{ gap: 6 }}>
+            <T weight="semibold">
+              Booked {series.weeks} week{series.weeks === 1 ? '' : 's'}
+            </T>
+            <T size={13} color={c.dim}>
+              {series.skipped.length
+                ? `Skipped ${series.skipped.map((x) => relDay(x.day)).join(', ')}: already taken or closed.`
+                : 'Every week is booked. This is the first week’s ticket; each week has its own in Bookings.'}
+            </T>
+          </Card>
+        ) : null}
         <Card tone="orange">
           <T size={12} color={c.orange}>
             Anyone with a link can see that ticket and its QR code, so send it only to the customer.

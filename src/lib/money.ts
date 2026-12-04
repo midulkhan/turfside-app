@@ -6,8 +6,9 @@ export type Poisha = number & { readonly __brand?: 'poisha' };
 
 const grouping = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 
-export function formatTaka(amount: Poisha) {
+export function formatTaka(amount: Poisha): string {
   if (!Number.isSafeInteger(amount)) return '৳—';
+  if (amount < 0) return `−${formatTaka(-amount as Poisha)}`; // a discount line
   const taka = Math.round(amount / 100);
   return `৳${grouping.format(taka)}`;
 }

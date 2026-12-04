@@ -12,6 +12,8 @@ import { signPass, signPass2 } from '../lib/tokens';
 import { onBookingCancelled } from './matches';
 import { sameTicket, ticketSlots, ticketStatus, timesOf } from './ticket-groups';
 import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules } from './venues';
+import { venueAddons } from './addons';
+import { promoOf, repriceAfterChange } from './promos';
 
 const BOOKING_COLS = `id, code, user_id, venue_id, day::text, start_min, end_min, status, hold_expires_at, price_lines, total, order_id, note, source,
   pay_mode, paid_online,
@@ -160,16 +162,21 @@ export const MAX_SLOTS_PER_ORDER = 6;
 /** Cart / checkout shape. `day`/`start`/`end` describe the first slot (older apps read only those). */
 async function holdShape(o: OrderRow) {
   const v = await getVenueRow(o.venue_id);
-  const slots = await q<{ id: string; day: string; start_min: number; end_min: number; total: number }>(
-    "select id, day::text, start_min, end_min, total from bookings where order_id = $1 and status in ('held','pending','confirmed') order by day, start_min",
-    [o.id],
-  );
+  const [slots, addons, available] = await Promise.all([
+    q<{ id: string; day: string; start_min: number; end_min: number; total: number; list_price: string | null }>(
+      "select id, day::text, start_min, end_min, total, list_price from bookings where order_id = $1 and status in ('held','pending','confirmed') order by day, start_min",
+      [o.id],
+    ),
+    one<{ addons: { id: string; name: string; price: number; qty: number }[] }>('select addons from orders where id = $1', [o.id]),
+    venueAddons(o.venue_id),
+  ]);
   const first = slots[0];
   return {
     holdId: o.id,
     expiresAt: o.hold_expires_at ? new Date(o.hold_expires_at).getTime() : Date.now(),
     venue: { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats },
-    slots: slots.map((b) => ({ id: `${v.id}:${b.day}:${b.start_min}`, day: b.day, start: b.start_min, end: b.end_min, price: b.total })),
+    // A slot's own price (before any promo code; the code is its own line).
+    slots: slots.map((b) => ({ id: `${v.id}:${b.day}:${b.start_min}`, day: b.day, start: b.start_min, end: b.end_min, price: b.list_price == null ? Number(b.total) : Number(b.list_price) })),
     day: first?.day ?? dhakaToday(),
     start: first?.start_min ?? 0,
     end: first?.end_min ?? 0,
@@ -178,6 +185,10 @@ async function holdShape(o: OrderRow) {
     /** Checkout's "Partial payment" option: 500 tk per slot now, the rest at the turf. */
     partial: partialQuote(slots.map((b) => Number(b.total))),
     cancellationPolicy: v.cancellation_policy,
+    /** The promo code on the cart and what it takes off (poisha), or null. */
+    promo: await promoOf(o.id),
+    /** Extras the turf sells (poisha each), and the ones in the cart. */
+    addons: { available, chosen: (addons?.addons ?? []).map((a) => ({ id: a.id, qty: a.qty })) },
   };
 }
 
@@ -276,8 +287,8 @@ export async function createHold(userId: string, slotIds: string[]) {
       for (const p of picks) {
         const code = await newCode(c, p.day);
         await c.query(
-          `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, hold_expires_at, price_lines, total, order_id)
-           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13)`,
+          `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, hold_expires_at, price_lines, total, order_id, list_price)
+           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13, $12)`,
           [code, userId, v.id, v.pitch_id, p.day, p.start, p.end, p.from, p.to, order.hold_expires_at,
             JSON.stringify([{ label: 'Turf booking', detail: duration(p.end - p.start), amount: p.price }]), p.price, order.id],
         );
@@ -299,7 +310,7 @@ export async function createHold(userId: string, slotIds: string[]) {
 }
 
 /** One price line per slot ("Sat 7 Nov · 9:00–10:30 AM"), plus the service fee only when there is one. */
-function priceOf(slots: { day: string; start: number; end: number; price: number }[]) {
+export function priceOf(slots: { day: string; start: number; end: number; price: number }[]) {
   const lines = [
     ...slots.map((p) => ({ label: `${dayLabel(p.day)} · ${timeRange(p.start, p.end)}`, amount: p.price })),
     ...(config.SERVICE_FEE_POISHA > 0 ? [{ label: 'Service fee', amount: config.SERVICE_FEE_POISHA }] : []),
@@ -323,7 +334,8 @@ export async function removeHoldSlot(userId: string, holdId: string, slotId: str
     if (o.status !== 'held') throw new ApiError('conflict', 'This order is already booked.');
     const gone = (
       await c.query<{ venue_id: string; day: string }>(
-        "update bookings set status = 'expired', hold_expires_at = now() where order_id = $1 and status = 'held' and day = $2 and start_min = $3 returning venue_id, day::text",
+        // Detached from the cart too, so paying for the cart never charges for (or books) it.
+        "update bookings set status = 'expired', hold_expires_at = now(), order_id = null, total = coalesce(list_price, total), promo_discount = 0, addon_amount = 0 where order_id = $1 and status = 'held' and day = $2 and start_min = $3 returning venue_id, day::text",
         [o.id, p.day, p.start],
       )
     ).rows[0];
@@ -338,10 +350,9 @@ export async function removeHoldSlot(userId: string, holdId: string, slotId: str
       await c.query("update orders set status = 'expired', hold_expires_at = now() where id = $1", [o.id]);
       return { order: null, freed: gone };
     }
-    const { lines, total } = priceOf(rest.map((b) => ({ day: b.day, start: b.start_min, end: b.end_min, price: b.total })));
-    const order = (
-      await c.query<OrderRow>(`update orders set price_lines = $2, total = $3 where id = $1 returning ${ORDER_COLS}`, [o.id, JSON.stringify(lines), total])
-    ).rows[0];
+    // New price lines and total, with the cart's promo code taken off again if it still applies.
+    await repriceAfterChange(c, o);
+    const order = (await c.query<OrderRow>(`select ${ORDER_COLS} from orders where id = $1`, [o.id])).rows[0];
     return { order, freed: gone };
   });
   await invalidateDay(out.freed.venue_id, out.freed.day);

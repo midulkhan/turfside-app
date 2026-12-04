@@ -93,7 +93,10 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
     });
   } catch (e) {
     if (o.signal?.aborted) throw e;
-    throw new ApiError('network', isAbort(e) ? 'TurfSides took too long to answer. Try again.' : 'Can’t reach TurfSides. Check your connection.');
+    throw new ApiError(
+      'network',
+      isAbort(e) ? 'TurfSides took too long to answer. Try again.' : 'Can’t reach TurfSides. Check your connection.',
+    );
   } finally {
     clearTimeout(timer);
     o.signal?.removeEventListener('abort', onAbort);
@@ -110,7 +113,13 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
 
   const err = (data as { error?: { code?: string; message?: string; field?: string } } | null)?.error;
   const code = (
-    err?.code && KNOWN.has(err.code as ApiErrorCode) ? err.code : res.status === 401 ? 'unauthorized' : res.status >= 500 ? 'internal' : 'invalid'
+    err?.code && KNOWN.has(err.code as ApiErrorCode)
+      ? err.code
+      : res.status === 401
+        ? 'unauthorized'
+        : res.status >= 500
+          ? 'internal'
+          : 'invalid'
   ) as ApiErrorCode;
   let message = err?.message ?? (res.status >= 500 ? 'Something went wrong on our side. Try again.' : 'That didn’t work. Try again.');
   if (code === 'invalid' && looksTechnical(message)) message = 'Something isn’t filled in correctly. Check the fields and try again.';

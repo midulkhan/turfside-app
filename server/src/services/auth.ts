@@ -263,13 +263,13 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
   await q(`update ${S} set replaced_by = $2, revoked_at = now() where id = $1`, [s.id, nextId!.id]);
   // The phone's push registration belongs to the login, not to one rotation of it: carry it over,
   // or pushes stop a few minutes after opening the app (the old session reads as signed out).
-  if (realm === 'player') await q('update push_tokens set session_id = $2 where session_id = $1', [s.id, nextId!.id]);
+  await q(`update ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} set session_id = $2 where session_id = $1`, [s.id, nextId!.id]);
   return next;
 }
 
 export async function logout(sessionId: string, realm: Realm = 'player') {
   await q(`update ${T(realm).sessions} set revoked_at = now() where id = $1`, [sessionId]);
-  if (realm === 'player') await q('delete from push_tokens where session_id = $1', [sessionId]); // no pushes to a signed-out phone
+  await q(`delete from ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} where session_id = $1`, [sessionId]); // no pushes to a signed-out phone
   return { ok: true };
 }
 

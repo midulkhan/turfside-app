@@ -104,6 +104,7 @@ export const ReviewsTab = memo(function ReviewsTab({
               {data.mine.text}
             </Text>
           ) : null}
+          {data.mine.reply ? <TurfReply text={data.mine.reply.text} /> : null}
         </Card>
       ) : data.canReview ? (
         <Card style={styles.prompt}>
@@ -134,6 +135,7 @@ export const ReviewsTab = memo(function ReviewsTab({
               {r.text}
             </Text>
           ) : null}
+          {r.reply ? <TurfReply text={r.reply.text} /> : null}
         </Card>
       ))}
 
@@ -242,7 +244,20 @@ const styles = createStyles(() => ({
   prompt: { flexDirection: 'row', alignItems: 'center', gap: space[3], borderColor: colors.lime, backgroundColor: colors.limeSoft },
   mine: { gap: space[2], borderColor: colors.lime },
   item: { gap: space[2] },
+  reply: { marginTop: space[1], paddingLeft: space[3], borderLeftWidth: 2, borderLeftColor: colors.lime, gap: 2 },
   sheet: { padding: space[5], gap: space[3] },
   sheetHead: { gap: space[1], marginBottom: space[1] },
   pick: { flexDirection: 'row', justifyContent: 'center', gap: space[3], paddingTop: space[2] },
 }));
+
+/** The turf's reply under a review. */
+function TurfReply({ text }: { text: string }) {
+  return (
+    <View style={styles.reply}>
+      <Text variant="caption" color={colors.textMuted}>
+        Reply from the turf
+      </Text>
+      <Text variant="label">{text}</Text>
+    </View>
+  );
+}
