@@ -80,23 +80,37 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
 
   // ── Confirm with a code emailed to the account ──
   const [confirming, setConfirming] = useState(false);
-  const [sent, setSent] = useState<api.CodeTicket | null>(null);
+  // The code already sent stays usable when the sheet is closed and opened again (until it expires),
+  // so closing it never forces a new code (the server allows one every 30 seconds).
+  const [sent, setSent] = useState<(api.CodeTicket & { until: number }) | null>(null);
   const [code, setCode] = useState('');
-  const closeConfirm = () => (setConfirming(false), setSent(null), setCode(''), set.reset());
-  const start = useMutation({ mutationFn: api.confirmStart, onSuccess: setSent });
-  const resend = useMutation({ mutationFn: () => api.confirmResend(sent!.ticket), onSuccess: (r) => (setSent((s) => (s ? { ...s, ...r, ticket: s.ticket } : r)), setCode('')) });
+  const closeConfirm = () => (setConfirming(false), set.reset(), start.reset(), resend.reset());
+  const start = useMutation({ mutationFn: api.confirmStart, onSuccess: (r) => setSent({ ...r, until: Date.now() + r.expiresIn * 1000 }) });
+  const resend = useMutation({
+    mutationFn: () => api.confirmResend(sent!.ticket),
+    onSuccess: (r) => (setSent((s) => ({ ...s!, ...r, ticket: s!.ticket, until: Date.now() + (r.expiresIn ?? s!.expiresIn) * 1000 })), setCode('')),
+  });
+  const openConfirm = () => {
+    if (sent && Date.now() > sent.until) {
+      setSent(null);
+      setCode('');
+    }
+    setConfirming(true);
+  };
 
   const done = (confirmed: boolean) => {
     setConfirming(false);
+    setSent(null);
+    setCode('');
     Alert.alert('Saved', confirmed ? 'Payouts go to this account from tonight. We emailed you a note of the change.' : 'The name on the account is updated.');
     goBack();
   };
   const save = () => {
-    if (moves) return setConfirming(true);
+    if (moves) return openConfirm();
     set.mutate(body, {
       onSuccess: () => done(false),
       // The server wants a code after all (e.g. the account changed on another phone).
-      onError: (e) => void (e instanceof ApiError && e.field === 'code' && (set.reset(), setConfirming(true))),
+      onError: (e) => void (e instanceof ApiError && e.field === 'code' && (set.reset(), openConfirm())),
     });
   };
   const confirmAndSave = () => set.mutate({ ...body, ticket: sent!.ticket, code }, { onSuccess: () => done(true) });
