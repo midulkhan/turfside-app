@@ -123,6 +123,11 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
   if (res.ok) return data as T;
 
   const err = (data as { error?: { code?: string; message?: string; field?: string } } | null)?.error;
+  // Not an answer from TurfSides (a hosting firewall or error page in front of it): a connection
+  // problem, never a reason to sign out or blame the form.
+  if (!err && res.status !== 401) {
+    throw new ApiError(res.status >= 500 ? 'internal' : 'network', 'Can’t reach TurfSides right now. Try again in a minute.');
+  }
   const code = (
     err?.code && KNOWN_CODES.has(err.code as ApiErrorCode)
       ? err.code
