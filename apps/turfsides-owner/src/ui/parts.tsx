@@ -272,7 +272,10 @@ export function EntryLine({ x, last }: { x: EarningEntry; last?: boolean }) {
           {x.booking.code}
         </T>
         <T size={12} color={c.dim} numberOfLines={1}>
-          {shortDay(x.booking.day)}, {timeRange(x.booking.start, x.booking.end)}
+          {(() => {
+            const t = onCalendar({ day: x.booking.day, start: x.booking.start, end: x.booking.end });
+            return `${shortDay(t.day)}, ${timeRange(t.start, t.end)}`;
+          })()}
           {x.booking.customer ? ` · ${x.booking.customer}` : ''}
           {reversal ? ' · Cancelled · refunded' : ''}
         </T>

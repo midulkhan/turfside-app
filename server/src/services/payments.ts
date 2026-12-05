@@ -277,24 +277,35 @@ async function settleShare(p: PaymentRow, result: bkash.ExecRes) {
  * the payment row is locked and a completed payment is never processed twice.
  */
 /**
- * `status`: confirmed | pending | failed | refund_pending (paid, but the slot or spot was gone: the
- * money goes back). A pending answer says why in `check`: `unpaid` = bKash says it wasn't paid,
- * `unknown` = bKash couldn't be asked or its answer didn't match (never treat that as unpaid).
+ * `status`: confirmed | pending | failed, the values every app version knows. Paid but the slot or
+ * spot was gone (the money goes back): status `failed` as before, plus `refund` (pending = on its
+ * way, done = sent back) for apps that read it. A pending answer says why in `check`: `unpaid` =
+ * bKash says it wasn't paid, `unknown` = bKash couldn't be asked or its answer didn't match (never
+ * treat that as unpaid).
  */
-export type Finalized = { status: string; bookingId?: string; kind?: 'share'; matchId?: string; check?: 'unpaid' | 'unknown' };
+export type Finalized = { status: string; refund?: 'pending' | 'done'; bookingId?: string; kind?: 'share'; matchId?: string; check?: 'unpaid' | 'unknown' };
 
 /** A payment's stored status as the app sees it. */
-const shown = (status: string) =>
-  status === 'initiated' ? 'pending' : status === 'refund_required' ? 'refund_pending' : status === 'refunded' ? 'refunded' : 'failed';
+const shown = (status: string): Pick<Finalized, 'status' | 'refund'> =>
+  status === 'initiated'
+    ? { status: 'pending' }
+    : status === 'refund_required'
+      ? { status: 'failed', refund: 'pending' }
+      : status === 'refunded'
+        ? { status: 'failed', refund: 'done' }
+        : { status: 'failed' };
 
 export async function finalize(paymentId: string): Promise<Finalized> {
   const p = await one<PaymentRow>(`select ${P_COLS} from payments where id = $1`, [paymentId]);
   if (!p) return { status: 'failed' };
   if (p.status === 'completed') return p.kind === 'share' ? { status: 'confirmed', kind: 'share', matchId: p.match_id ?? undefined } : { status: 'confirmed', bookingId: p.booking_id };
-  if (p.status !== 'pending' || !p.provider_payment_id) return { status: shown(p.status) };
+  if (p.status !== 'pending' || !p.provider_payment_id) return shown(p.status);
 
   // 1) Ask bKash (outside the DB transaction: network calls never hold row locks).
   let result: bkash.ExecRes;
+  // Only a successful status answer from bKash naming a state that isn't Completed proves it wasn't
+  // paid. Error answers, missing fields or no answer leave it unknown (never failed).
+  let unpaid = false;
   if (bkash.isSimulated()) {
     const sim = await one<{ approved: boolean }>("select (last_response->>'simApproved')::boolean approved from payments where id = $1", [p.id]);
     if (!sim?.approved) return { status: 'pending', check: 'unpaid' };
@@ -306,6 +317,7 @@ export async function finalize(paymentId: string): Promise<Finalized> {
     if (result.transactionStatus !== 'Completed') {
       const status = await bkash.queryPayment(p.provider_payment_id); // already executed, or not yet authorised?
       if (status.transactionStatus === 'Completed') result = status;
+      else unpaid = bkash.isDefinitelyUnpaid(status);
     }
   }
 
@@ -315,7 +327,7 @@ export async function finalize(paymentId: string): Promise<Finalized> {
     (!result.merchantInvoiceNumber || result.merchantInvoiceNumber === p.invoice) &&
     !!result.trxID;
   if (!ok) {
-    if (result.transactionStatus !== 'Completed') return { status: 'pending', check: 'unpaid' };
+    if (result.transactionStatus !== 'Completed') return { status: 'pending', check: unpaid ? 'unpaid' : 'unknown' };
     // bKash took money but the amount or invoice doesn't match ours: keep it open for a person to check.
     await q(
       `insert into audit_log(action, entity, entity_id, data) select 'payment.mismatch', 'payment', $1, $2
@@ -327,7 +339,7 @@ export async function finalize(paymentId: string): Promise<Finalized> {
 
   if (p.kind === 'share') {
     const r = await settleShare(p, result);
-    return { status: r.status === 'refund_required' ? 'refund_pending' : r.status, kind: 'share', matchId: r.matchId ?? undefined };
+    return { ...(r.status === 'refund_required' ? shown('refund_required') : { status: r.status }), kind: 'share', matchId: r.matchId ?? undefined };
   }
 
   // 2) Record it atomically.
@@ -392,7 +404,7 @@ export async function finalize(paymentId: string): Promise<Finalized> {
   if ('days' in out && out.days) await refreshDays(out.days.map(([venueId, day]) => ({ venueId, day })));
   // Confirmation emails (player + turf owner): only from the call that confirmed it, in the background.
   if ('fresh' in out && out.fresh) void sendBookingEmails(p.id);
-  return { status: out.status === 'refund_required' ? 'refund_pending' : out.status, bookingId: out.bookingId };
+  return { ...(out.status === 'refund_required' ? shown('refund_required') : { status: out.status }), bookingId: out.bookingId };
 }
 
 /** Callback for cancel / failure from bKash: free the slot again for a retry. */
@@ -424,7 +436,7 @@ export async function paymentStatus(userId: string, paymentId: string) {
     const { check: _check, ...r } = await finalize(p.id);
     return r;
   }
-  return { status: shown(p.status) };
+  return shown(p.status);
 }
 
 /** Scheduled job: settle pending payments whose callback was missed, and release expired holds. */

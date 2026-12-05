@@ -825,7 +825,9 @@ export async function buildApp() {
   // ── Find players (matches) ────────────────────────────────────────────────
   const matchId = (req: FastifyRequest) => parse(z.object({ id: z.string().uuid() }), req.params).id;
   const level = z.enum(['casual', 'regular', 'competitive']);
-  app.get('/v1/matches', { preHandler: optionalUser }, async (req) => {
+  // Squads are for members (docs/WEBSITE-GUIDE.md §3.1: viewing and joining need an account); the
+  // app asks guests to sign in before opening any of them.
+  app.get('/v1/matches', { preHandler: requireUser }, async (req) => {
     const p = parse(
       z.object({
         lat: z.coerce.number().min(-90).max(90).optional(),
@@ -839,11 +841,11 @@ export async function buildApp() {
       }),
       req.query,
     );
-    return matches.feed(req.user?.userId ?? null, { ...p, nearby: p.nearby === 'true' });
+    return matches.feed(req.user!.userId, { ...p, nearby: p.nearby === 'true' });
   });
   // Explicit agreement to share your phone number in a squad (organiser ⇄ paid players only).
   const sharePhone = z.literal(true, { message: 'Agree to share your phone number to continue.' });
-  app.get('/v1/matches/:id', { preHandler: optionalUser }, async (req) => matches.getMatch(req.user?.userId ?? null, matchId(req)));
+  app.get('/v1/matches/:id', { preHandler: requireUser }, async (req) => matches.getMatch(req.user!.userId, matchId(req)));
   app.post('/v1/matches', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
     matches.createMatch(
       req.user!.userId,
@@ -913,7 +915,7 @@ export async function buildApp() {
       req.body,
     );
     const ids = 'slotIds' in body ? body.slotIds : [body.slotId];
-    return bookings.remembered(idem(req), req.user!.userId, 'hold', () => bookings.createHold(req.user!.userId, ids));
+    return bookings.createHold(req.user!.userId, ids, idem(req));
   });
   app.get('/v1/holds/:id', { preHandler: requireUser }, async (req) => bookings.getHold(req.user!.userId, (req.params as { id: string }).id));
   /** Leaving checkout without paying frees the slots for everyone straight away. */

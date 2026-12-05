@@ -124,24 +124,14 @@ const timeRange = (a: number, b: number) => {
 const duration = (m: number) => (m % 60 === 0 ? (m === 60 ? '1 hour' : `${m / 60} hours`) : m > 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 
 /**
- * Idempotency: the same key from the same user always gets the same stored response. The key is
- * locked for the whole request (a transaction-level advisory lock), so two requests with a new key
- * at the same moment can't both run: the second waits, then gets the first one's response.
+ * Idempotency for holds: the same key from the same user always gets the same hold back. The key is
+ * claimed inside the hold's own transaction (advisory lock + row written before commit), so the hold
+ * and its key commit together or not at all, on one database connection.
  */
-export async function remembered<T>(key: string | undefined, userId: string, route: string, make: () => Promise<T>): Promise<T> {
-  if (!key) return make();
-  if (!/^[A-Za-z0-9_-]{8,100}$/.test(key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
-  return tx(async (c) => {
-    await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${key}`]);
-    const prev = (await c.query<{ user_id: string; route: string; response: T }>('select user_id, route, response from idempotency_keys where key = $1', [key])).rows[0];
-    if (prev) {
-      if (prev.user_id !== userId || prev.route !== route) throw new ApiError('conflict', 'This request key was already used.');
-      return prev.response;
-    }
-    const res = await make();
-    await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4) on conflict (key) do nothing', [key, userId, route, JSON.stringify(res)]);
-    return res;
-  });
+type Idem = { key: string; route: string };
+const IDEM_KEY = /^[A-Za-z0-9_-]{8,100}$/;
+function checkIdem(prev: { user_id: string | null; route: string } | undefined, userId: string, route: string) {
+  if (prev && (prev.user_id !== userId || prev.route !== route)) throw new ApiError('conflict', 'This request key was already used.');
 }
 
 async function newCode(c: PoolClient, day: string) {
@@ -225,7 +215,16 @@ async function closeOpenOrder(c: PoolClient, userId: string) {
  * a new selection replaces the old cart, whose slots are freed for everyone
  * straight away. Sending exactly the slots already in the cart resumes it.
  */
-export async function createHold(userId: string, slotIds: string[]) {
+export async function createHold(userId: string, slotIds: string[], idemKey?: string) {
+  const idem: Idem | null = idemKey ? { key: idemKey, route: 'hold' } : null;
+  if (idem && !IDEM_KEY.test(idem.key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
+  if (idem) {
+    // A retry of a hold that was already made: the same hold, before any check that may now fail
+    // (the session started meanwhile, the price changed…).
+    const prev = await one<{ user_id: string | null; route: string; response: { holdId?: string } }>('select user_id, route, response from idempotency_keys where key = $1', [idem.key]);
+    checkIdem(prev ?? undefined, userId, idem.route);
+    if (prev) return replayHold(userId, prev.response);
+  }
   const ids = [...new Set(slotIds)];
   if (!ids.length) throw new ApiError('invalid', 'Pick at least one slot.');
   if (ids.length > MAX_SLOTS_PER_ORDER) throw new ApiError('invalid', `You can book up to ${MAX_SLOTS_PER_ORDER} slots at a time.`);
@@ -258,6 +257,13 @@ export async function createHold(userId: string, slotIds: string[]) {
   const want = picks.map((p) => `${p.day}:${p.start}`).join(',');
 
   const result = await tx(async (c) => {
+    if (idem) {
+      // Two requests with the same new key at once: the second waits here, then replays the first.
+      await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${idem.key}`]);
+      const prev = (await c.query<{ user_id: string | null; route: string; response: { holdId?: string } }>('select user_id, route, response from idempotency_keys where key = $1', [idem.key])).rows[0];
+      checkIdem(prev, userId, idem.route);
+      if (prev) return { replay: prev.response, order: null, freed: [] as { venue_id: string; day: string }[] };
+    }
     // Queue concurrent holds on the same pitch (released at commit). Without this, two players
     // racing for one slot can deadlock inside the exclusion-constraint check instead of one
     // cleanly getting "slot taken". The exclusion constraint remains the real guarantee.
@@ -274,7 +280,10 @@ export async function createHold(userId: string, slotIds: string[]) {
         [userId],
       )
     ).rows[0];
-    if (open && open.venue_id === venueId && open.slots === want) return { order: open as OrderRow, freed: [] as { venue_id: string; day: string }[] };
+    if (open && open.venue_id === venueId && open.slots === want) {
+      if (idem) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [idem.key, userId, idem.route, JSON.stringify({ holdId: open.id })]);
+      return { replay: null, order: open as OrderRow, freed: [] as { venue_id: string; day: string }[] };
+    }
 
     // Anything else replaces the cart: the old slots are freed right now.
     const freed = await closeOpenOrder(c, userId);
@@ -313,13 +322,22 @@ export async function createHold(userId: string, slotIds: string[]) {
         throw new ApiError('slot_taken', picks.length > 1 ? 'One of those slots just got taken. Pick again.' : 'Slot just got taken. Pick another time.');
       throw e;
     }
-    return { order, freed };
+    if (idem) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [idem.key, userId, idem.route, JSON.stringify({ holdId: order.id })]);
+    return { replay: null, order, freed };
   });
+  if (result.replay) return replayHold(userId, result.replay);
+  if (!result.order) throw new ApiError('internal', 'Could not hold the slot. Try again.');
   const days = new Map<string, string>();
   for (const f of result.freed) days.set(`${f.venue_id}|${f.day}`, f.venue_id);
   for (const p of picks) days.set(`${v.id}|${p.day}`, v.id);
   await refreshDays([...days.keys()].map((k) => ({ venueId: days.get(k)!, day: k.split('|')[1] })));
   return holdShape(result.order);
+}
+
+/** The hold a key already made, as it is now (older keys stored the whole answer; it has holdId too). */
+async function replayHold(userId: string, stored: { holdId?: string }) {
+  const o = stored.holdId ? await one<OrderRow>(`select ${ORDER_COLS} from orders where id = $1 and user_id = $2`, [stored.holdId, userId]) : null;
+  return o ? holdShape(o) : (stored as Awaited<ReturnType<typeof holdShape>>);
 }
 
 /** One price line per slot ("Sat 7 Nov · 9:00–10:30 AM"), plus the service fee only when there is one. */
@@ -471,7 +489,7 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
               ...(times.length > 1 ? { slots: times.map(onCalendar).map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
               name: holder.name,
               phone: maskPhone(holder.phone),
-              paid: Math.round(paid / 100),
+              paid: paid / 100, // exact taka (৳1,562.50 stays 1562.5), like the public ticket
               via: b.source === 'walkin' ? 'At the turf' : 'bKash',
               exp: Math.floor(endAt / 1000) + 6 * 3600,
             })

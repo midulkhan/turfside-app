@@ -193,11 +193,28 @@ export type Draft = {
   policy: string;
   published: boolean;
   /**
-   * Set for a turf priced per hour: prices here are per `len`-minute session, and `orig` maps each
-   * shown price back to its saved hourly rate, so unchanged prices save exactly as they were.
+   * Set for a turf priced per hour: prices here are per `len`-minute session. Each price field keeps
+   * its own saved hourly rate (and the price it was shown as), so a field left as it was saves exactly
+   * as before, even when two rates show as the same session price.
    */
-  perHour?: { len: number; orig: Record<string, number> } | null;
+  perHour?: PerHour | null;
 };
+
+/** A field's saved hourly rate and the whole-taka session price it was shown as. */
+export type OrigRate = { shown: number; hourly: number };
+export type PerHour = {
+  len: number;
+  standard?: OrigRate;
+  weekday: Partial<Record<Weekday, OrigRate>>;
+  /** By band id. */
+  bands: Record<string, OrigRate>;
+  /** By date. */
+  special: Record<string, OrigRate>;
+};
+/** The hourly rate to save for a field showing `shown` (its saved rate when unchanged). */
+export const hourlyFor = (len: number, o: OrigRate | undefined, shown: number) => (o && o.shown === shown ? o.hourly : Math.round((shown * 60) / len));
+/** The session price a field really stands for (the exact saved rate's share when unchanged; may have poisha). */
+export const exactSession = (len: number, o: OrigRate | undefined, shown: number) => (o && o.shown === shown ? (o.hourly * len) / 60 : shown);
 
 let seq = 0;
 export const uid = (p = 'x') => `${p}${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -260,13 +277,9 @@ const str = (n: number | null | undefined) => (n == null ? '' : String(n));
 export function draftFromVenue(v: Venue): Draft {
   const len = v.schedule.sessionMinutes || 60;
   const perHour = v.pricing.per !== 'slot';
-  const orig: Record<string, number> = {};
-  const conv = (n: number) => {
-    if (!perHour) return n;
-    const shown = Math.round((n * len) / 60);
-    orig[String(shown)] ??= n;
-    return shown;
-  };
+  const conv = (n: number) => (perHour ? Math.round((n * len) / 60) : n);
+  const keep = (n: number): OrigRate => ({ shown: conv(n), hourly: n });
+  const ph: PerHour = { len, weekday: {}, bands: {}, special: {} };
   const preset: LengthPreset = len === 60 ? '60' : len === 90 ? '90' : len === 120 ? '120' : 'custom';
   const mode = v.slots?.mode === 'custom' ? 'custom' : 'fixed';
   const slotDraft = (s: CustomSlotIn): SlotDraft => ({ id: uid('s'), start: s.start, end: s.end, price: str(s.price) });
@@ -276,8 +289,18 @@ export function draftFromVenue(v: Venue): Draft {
   const byPrice = new Map<number, Weekday[]>();
   for (const d of WEEKDAYS) {
     const p = v.pricing.byWeekday[d];
-    if (p != null) byPrice.set(conv(p), [...(byPrice.get(conv(p)) ?? []), d]);
+    if (p != null) {
+      byPrice.set(conv(p), [...(byPrice.get(conv(p)) ?? []), d]);
+      ph.weekday[d] = keep(p);
+    }
   }
+  ph.standard = keep(v.pricing.hourly);
+  const bands = (v.priceBands ?? []).map((b) => {
+    const id = uid('b');
+    ph.bands[id] = keep(b.hourly);
+    return { id, from: b.from, to: b.to, price: String(conv(b.hourly)), days: [...b.days] };
+  });
+  for (const [d, p] of Object.entries(v.pricing.specialDates ?? {})) ph.special[d] = keep(p);
   const amenities = [...v.amenities];
   if (v.floodlit && !amenities.includes(FLOODLIGHTS)) amenities.unshift(FLOODLIGHTS);
   return {
@@ -299,14 +322,14 @@ export function draftFromVenue(v: Venue): Draft {
     breakMin: String(v.schedule.breakMinutes ?? 0),
     sets,
     standard: String(conv(v.pricing.hourly)),
-    bands: (v.priceBands ?? []).map((b) => ({ id: uid('b'), from: b.from, to: b.to, price: String(conv(b.hourly)), days: [...b.days] })),
+    bands,
     weekday: [...byPrice.entries()].map(([price, days]) => ({ id: uid('w'), days, price: String(price) })),
     specialDates: Object.fromEntries(Object.entries(v.pricing.specialDates ?? {}).map(([d, p]) => [d, conv(p)])),
     amenities,
     rules: [...v.rules],
     policy: v.cancellationPolicy ?? '',
     published: v.status === 'published' || v.status === 'pending',
-    perHour: perHour ? { len, orig } : null,
+    perHour: perHour ? ph : null,
   };
 }
 
@@ -332,6 +355,9 @@ export function rulesOf(d: Draft): Rules {
   if (close <= open) close += 1440;
   const len = sessionMinutes(d);
   const brk = Number(d.breakMin);
+  // Per hour: an unchanged field previews at its exact saved rate (poisha included), not the rounded price.
+  const ph = d.perHour;
+  const exact = (shown: number, o?: OrigRate) => (ph ? exactSession(ph.len, o, shown) : shown);
   const sets: SetRow[] = d.sets.map((x) => ({
     id: x.id,
     name: x.name,
@@ -352,10 +378,10 @@ export function rulesOf(d: Draft): Rules {
       const from = dayMin(b.from, open);
       let to = toMin(b.to);
       while (to <= from) to += 1440;
-      return { from, to, price: parseTaka(b.price)!, days: b.days.map((w) => WEEKDAYS.indexOf(w)) };
+      return { from, to, price: exact(parseTaka(b.price)!, ph?.bands[b.id]), days: b.days.map((w) => WEEKDAYS.indexOf(w)) };
     });
   const weekday: Record<number, number> = {};
-  for (const w of d.weekday) if (!priceProblem(w.price)) for (const day of w.days) weekday[WEEKDAYS.indexOf(day)] ??= parseTaka(w.price)!;
+  for (const w of d.weekday) if (!priceProblem(w.price)) for (const day of w.days) weekday[WEEKDAYS.indexOf(day)] ??= exact(parseTaka(w.price)!, ph?.weekday[day]);
   return {
     openMin: open,
     closeMin: close,
@@ -364,7 +390,7 @@ export function rulesOf(d: Draft): Rules {
     mode: d.mode,
     sets,
     bands,
-    standard: parseTaka(d.standard) ?? 0,
+    standard: d.standard.trim() && parseTaka(d.standard) != null ? exact(parseTaka(d.standard)!, ph?.standard) : 0,
     weekday,
     perHourLen: d.perHour?.len ?? null,
   };
@@ -619,16 +645,16 @@ const DHAKA = { lat: 23.8103, lng: 90.4125 };
 /** The draft as the body the API saves: per session, or per hour again for a turf priced per hour. */
 export function toInput(d: Draft): VenueInput {
   const ph = d.perHour;
-  // A per-session price → its hourly rate (unchanged prices exactly as saved).
-  const rate = (n: number) => (ph ? (ph.orig[String(n)] ?? Math.round((n * 60) / ph.len)) : n);
+  // A per-session price → its hourly rate (each unchanged field exactly as saved).
+  const rate = (n: number, o?: OrigRate) => (ph ? hourlyFor(ph.len, o, n) : n);
   const slotOut = (s: SlotDraft): CustomSlotIn => ({ start: s.start, end: s.end, price: s.price.trim() ? parseTaka(s.price) : null });
   const sets: SessionSet[] = d.sets.map((x) => ({ id: x.id, name: x.name.trim(), live: x.live, days: x.days, slots: x.slots.map(slotOut) }));
   const custom = d.mode === 'custom';
   const liveSet = sets.find((x) => x.live && !x.days.length) ?? sets.find((x) => x.live) ?? sets[0];
   const len = sessionMinutes(d);
   const byWeekday: Partial<Record<Weekday, number>> = {};
-  for (const w of d.weekday) for (const day of w.days) byWeekday[day] ??= rate(parseTaka(w.price)!);
-  const bands: PriceBand[] = d.bands.map((b) => ({ from: b.from, to: b.to, hourly: rate(parseTaka(b.price)!), days: b.days }));
+  for (const w of d.weekday) for (const day of w.days) byWeekday[day] ??= rate(parseTaka(w.price)!, ph?.weekday[day]);
+  const bands: PriceBand[] = d.bands.map((b) => ({ from: b.from, to: b.to, hourly: rate(parseTaka(b.price)!, ph?.bands[b.id]), days: b.days }));
   const amenities = [...new Set(d.amenities.map((a) => a.trim()).filter(Boolean))];
   // Sets are validated on every save; in fixed mode send them only when they pass (left out = unchanged).
   const sendSets = custom || (sets.length > 0 && setProblems(d).length === 0);
@@ -652,10 +678,10 @@ export function toInput(d: Draft): VenueInput {
       ? { opens: d.opens, closes: d.opens, sessionMinutes: Math.min(240, Math.max(30, Number.isInteger(len) ? len : 60)), breakMinutes: 0 }
       : { opens: d.opens, closes: d.closes, sessionMinutes: len, breakMinutes: Number(d.breakMin) || 0 },
     pricing: {
-      hourly: rate(parseTaka(d.standard)!),
+      hourly: rate(parseTaka(d.standard)!, ph?.standard),
       per: ph ? 'hour' : 'slot',
       byWeekday,
-      specialDates: Object.fromEntries(Object.entries(d.specialDates).map(([day, p]) => [day, rate(p)])),
+      specialDates: Object.fromEntries(Object.entries(d.specialDates).map(([day, p]) => [day, rate(p, ph?.special[day])])),
     },
     photos: d.photos.map((x) => x.url).filter((u): u is string => !!u),
     status: d.published ? 'published' : 'draft',

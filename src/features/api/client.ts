@@ -191,8 +191,9 @@ export const startPayment = (
 /** Ask the server to verify the payment with bKash. Idempotent; safe to poll. */
 export const getPaymentStatus = (paymentId: string) =>
   request<{
-    /** refund_pending/refunded: bKash took the money but the slot or spot was gone, so it goes back. */
-    status: 'pending' | 'confirmed' | 'failed' | 'refund_pending' | 'refunded';
+    status: 'pending' | 'confirmed' | 'failed';
+    /** With `failed`: bKash took the money but the slot or spot was gone, so it goes back (done = sent). */
+    refund?: 'pending' | 'done';
     bookingId?: string;
     kind?: 'share';
     matchId?: string;

@@ -60,13 +60,22 @@ export const useVenues = () => useQuery({ queryKey: qk.venues, queryFn: ({ signa
 export const useArchivedVenues = () =>
   useQuery({ queryKey: [...qk.venues, 'archived'], queryFn: ({ signal }) => api.archivedVenues(signal), staleTime: 60_000, retry: false });
 
-export const useDaySheet = (venueId: string | undefined, day: string) =>
-  useQuery({
+/**
+ * A day's sessions and bookings. What's free changes every minute, so a day is never shown from
+ * memory: it isn't kept once no screen shows it, and until it has loaded fresh since it came into
+ * view (this day, this turf, this screen) `data` is empty, so nothing old can be acted on.
+ */
+export function useDaySheet(venueId: string | undefined, day: string) {
+  const q = useQuery({
     queryKey: qk.day(venueId ?? '', day),
     queryFn: ({ signal }) => api.daySheet(venueId!, day, signal),
     enabled: !!venueId,
     staleTime: 0,
+    gcTime: 0,
   });
+  // isFetchedAfterMount resets whenever the day or turf (the query key) changes.
+  return q.isFetchedAfterMount ? q : { ...q, data: undefined };
+}
 
 export const useBookings = (f: BookingFilter, enabled = true) =>
   useQuery({
@@ -229,7 +238,8 @@ export const useCreatePromo = () => useLiveMutation((b: PromoInput) => api.creat
 export const useUpdatePromo = () =>
   useLiveMutation((a: { id: string; active?: boolean; endsOn?: string | null; maxUses?: number | null }) => api.updatePromo(a.id, a));
 export const useDeletePromo = () => useLiveMutation((id: string) => api.deletePromo(id));
-export const useCollectPayment = () => useLiveMutation((a: { id: string; amount?: number; due?: number }) => api.collectPayment(a.id, a.amount, a.due));
+export const useCollectPayment = () =>
+  useLiveMutation((a: { id: string; amount?: number; due?: number; key?: string }) => api.collectPayment(a.id, a.amount, a.due, a.key));
 export const useWalkinSettings = (enabled = true) =>
   useQuery({ queryKey: qk.walkinSettings, queryFn: ({ signal }) => api.walkinSettings(signal), enabled });
 export const useSetWalkinSettings = () => useLiveMutation((on: boolean) => api.setWalkinSettings(on), [qk.walkinSettings]);

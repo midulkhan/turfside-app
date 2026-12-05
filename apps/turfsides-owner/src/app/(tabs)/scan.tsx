@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as api from '@/api/client';
 import { ApiError, type PassBooking } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { fromPoisha, relDay, shortDay, timeRange } from '@/lib/format';
+import { fromPoisha, onCalendar, relDay, shortDay, timeRange } from '@/lib/format';
 import { readPass, type PassTicket } from '@/lib/pass';
 import { Badge, Button, Card, Loading, T } from '@/ui/kit';
 import { AppHeader, statusLabel, statusTone, TimesList } from '@/ui/parts';
@@ -177,8 +177,9 @@ function ResultCard({
   const b = r.state === 'ready' || r.state === 'admitted' ? r.booking : null;
   const t = r.local;
   const name = b?.holder.name ?? t?.name ?? 'Player';
-  const day = b?.day ?? t?.date;
-  const when = b && day ? `${relDay(day)}, ${timeRange(b.start, b.end)}` : t ? `${shortDay(t.date)}, ${t.from}–${t.to}` : null;
+  // The calendar day it's played (a 1:00 AM session stored on Friday as 1500 is Saturday 1:00 AM).
+  const cal = b ? onCalendar({ day: b.day, start: b.start, end: b.end }) : null;
+  const when = cal ? `${relDay(cal.day)}, ${timeRange(cal.start, cal.end)}` : t ? `${shortDay(t.date)}, ${t.from}–${t.to}` : null;
   const due = b && b.dueAtVenue > 0 ? b.dueAtVenue : 0;
 
   const tone = r.state === 'admitted' || (r.state === 'ready' && r.ok) ? 'lime' : r.state === 'checking' ? undefined : 'orange';

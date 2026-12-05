@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Copy, ExternalLink, Mail, Phone } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
@@ -16,8 +16,9 @@ import {
   useResendTicket,
   useTicket,
 } from '@/api/queries';
-import type { Booking } from '@/api/types';
+import { ApiError, type Booking } from '@/api/types';
 import { localPhone } from '@/lib/customers';
+import { newIdempotencyKey } from '@/lib/ids';
 import { dhakaDateTime, taka } from '@/lib/format';
 import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
 import { statusLabel, statusTone, TimesList } from '@/ui/parts';
@@ -51,6 +52,9 @@ export default function BookingDetail() {
   const cancelSeries = useCancelSeries();
   const collect = useCollectPayment();
   const [part, setPart] = useState<string | null>(null);
+  // One key per cash collection, kept across retries until the server answers for sure: a retry
+  // after a lost answer gets that receipt back instead of recording the money twice.
+  const collectKey = useRef<string | null>(null);
   const staff = useIsStaff();
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
@@ -71,6 +75,23 @@ export default function BookingDetail() {
   const canCheckIn = b.status === 'confirmed' || b.status === 'completed';
   const done = (text: string) => setMsg({ tone: 'lime', text });
   const fail = (e: Error) => setMsg({ tone: 'orange', text: e.message });
+  const collectNow = (a: { amount?: number; due?: number }, ok: (r: Booking) => void) => {
+    collectKey.current ??= newIdempotencyKey();
+    collect.mutate(
+      { id: b.id, ...a, key: collectKey.current },
+      {
+        onSuccess: (r) => {
+          collectKey.current = null;
+          ok(r);
+        },
+        onError: (e) => {
+          // A clear refusal (balance changed, nothing due…) ends this attempt; a lost answer doesn't.
+          if (e instanceof ApiError && e.code !== 'network' && e.code !== 'internal') collectKey.current = null;
+          fail(e);
+        },
+      },
+    );
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -121,16 +142,10 @@ export default function BookingDetail() {
                   loading={collect.isPending}
                   disabled={!(Number(part) > 0)}
                   onPress={() =>
-                    collect.mutate(
-                      { id: b.id, amount: Number(part), due: b.balance?.due },
-                      {
-                        onSuccess: (r) => {
-                          setPart(null);
-                          done(r.balance?.due ? `Saved. ${taka(r.balance.due)} still due.` : 'Paid in full.');
-                        },
-                        onError: fail,
-                      },
-                    )
+                    collectNow({ amount: Number(part), due: b.balance?.due }, (r) => {
+                      setPart(null);
+                      done(r.balance?.due ? `Saved. ${taka(r.balance.due)} still due.` : 'Paid in full.');
+                    })
                   }
                 />
               </View>
@@ -142,7 +157,7 @@ export default function BookingDetail() {
                   label={`Paid ${taka(b.balance.due)}`}
                   style={{ flex: 1 }}
                   loading={collect.isPending}
-                  onPress={() => collect.mutate({ id: b.id, due: b.balance?.due }, { onSuccess: () => done('Paid in full.'), onError: fail })}
+                  onPress={() => collectNow({ due: b.balance?.due }, () => done('Paid in full.'))}
                 />
                 <Button small kind="outline" label="Part of it" style={{ flex: 1 }} onPress={() => setPart('')} />
               </View>

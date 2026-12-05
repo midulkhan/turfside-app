@@ -175,9 +175,15 @@ export const customers = (f: CustomerFilter, signal?: S) =>
 export const customer = (key: string, signal?: S) => request<CustomerSummary>('GET', `/v1/owner/customers/${enc(key)}`, { signal });
 export const setCustomerNote = (key: string, body: { note: string; tag: CustomerTag | null }) =>
   request<CustomerSummary>('PUT', `/v1/owner/customers/${enc(key)}/note`, { body });
-/** `due`: what the screen showed as due, so a retry can't record the same cash twice. */
-export const collectPayment = (id: string, amount?: number, due?: number) =>
-  request<Booking>('POST', `/v1/owner/bookings/${enc(id)}/collect`, { body: { ...(amount == null ? {} : { amount }), ...(due == null ? {} : { due }) } });
+/**
+ * `due`: what the screen showed as due. `idempotencyKey`: the same key for every retry of one tap, so
+ * a retry after a lost answer gets that receipt instead of recording the cash twice.
+ */
+export const collectPayment = (id: string, amount?: number, due?: number, idempotencyKey?: string) =>
+  request<Booking>('POST', `/v1/owner/bookings/${enc(id)}/collect`, {
+    body: { ...(amount == null ? {} : { amount }), ...(due == null ? {} : { due }) },
+    idempotencyKey,
+  });
 export const walkinSettings = (signal?: S) => request<{ reminders: boolean; sms: boolean }>('GET', '/v1/owner/walkin-settings', { signal });
 export const setWalkinSettings = (reminders: boolean) =>
   request<{ reminders: boolean; sms: boolean }>('PUT', '/v1/owner/walkin-settings', { body: { reminders } });

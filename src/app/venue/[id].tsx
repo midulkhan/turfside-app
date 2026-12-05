@@ -148,17 +148,16 @@ export default function VenueScreen() {
   );
   const [viewAt, setViewAt] = useState(() => Date.now()); // when this day came into view
   const horizon = useAppConfig().data?.horizonDays ?? DAYS_AHEAD;
-  // After midnight (till 6 AM), yesterday's late sessions that haven't started yet (e.g. Friday's
-  // 1:00 AM session) are still bookable: a "Late" chip comes first while there are any.
-  const lateNight = new Date(viewAt + 6 * 3600_000).getUTCHours() < 6; // Dhaka time, when this day came into view
+  // Yesterday's sessions that haven't started yet (e.g. Friday's 1:00 AM session, or a turf open
+  // 6 PM–10 AM) are still bookable: a "Late" chip comes first while there are any. The API lists
+  // only sessions still ahead, so this works for any opening hours.
   const lastNightDay = addDays(today, -1);
   const lastNight = useQuery({
     queryKey: [...qk.slots(id, lastNightDay), 'peek'],
     queryFn: ({ signal }) => api.getSlots(id, lastNightDay, signal),
-    enabled: lateNight,
     staleTime: 60_000,
   });
-  const hasLastNight = lateNight && (lastNight.data?.slots.length ?? 0) > 0;
+  const hasLastNight = (lastNight.data?.slots.length ?? 0) > 0;
   const days = useMemo(
     () => [...(hasLastNight ? [lastNightDay] : []), ...Array.from({ length: Math.max(1, horizon) }, (_, i) => addDays(today, i))],
     [today, horizon, hasLastNight, lastNightDay],

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBlocks, useRemoveBlock } from '@/api/queries';
 import { useVenue } from '@/api/venue';
-import { addDays, shortDay, timeRange, todayDhaka } from '@/lib/format';
+import { addDays, onCalendar, shortDay, timeRange, todayDhaka } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Header, Loading, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { tournamentClosure } from '@/ui/session-row';
@@ -44,7 +44,8 @@ export default function Closures() {
           <Empty title="No closures coming up" body="Close time for maintenance, events or holidays, and players can’t book it." />
         ) : (
           q.data.map((b) => {
-            const label = `${shortDay(b.day)}, ${timeRange(b.start, b.end)}`;
+            const t = onCalendar(b); // a closure past midnight is on the next calendar day
+            const label = `${shortDay(t.day)}, ${timeRange(t.start, t.end)}`;
             return (
               <Card key={b.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={{ flex: 1 }}>

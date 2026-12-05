@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import { ApiError } from '../errors';
 import { sendWalkinTicket } from '../services/booking-emails';
-import { remembered } from '../services/bookings';
 import * as dash from '../services/owner-dash';
 import * as payouts from '../services/payouts';
 import { ticketForOwner } from '../services/tickets';
@@ -113,7 +112,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     // The app sends an Idempotency-Key: a retry after a timeout gets the walk-in it already made.
     const key = req.headers['idempotency-key'];
     const body = parse(dash.walkinInput, req.body);
-    const r = await remembered(typeof key === 'string' ? key : undefined, req.user!.userId, 'owner-walkin', () => dash.createWalkin(me(req), body, req.user!.userId));
+    const r = await dash.createWalkin(me(req), body, req.user!.userId, typeof key === 'string' ? key : undefined);
     return { ...r, bookings: r.bookings.map((b) => forStaff(req, b)) };
   });
   // Edit a booking the owner added (walk-in / phone). App bookings can't be edited.
@@ -132,7 +131,8 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   // A walk-in's money taken at the counter (an advance, then the rest).
   app.post('/v1/owner/bookings/:id/collect', write, async (req) => {
     const body = parse(dash.collectInput, req.body ?? {});
-    return forStaff(req, await dash.collectPayment(me(req), id(req), body.amount, { due: body.due, actorId: req.user!.userId }));
+    const key = req.headers['idempotency-key'];
+    return forStaff(req, await dash.collectPayment(me(req), id(req), body.amount, { due: body.due, actorId: req.user!.userId, key: typeof key === 'string' ? key : undefined }));
   });
   // Customers: everyone who booked the owner's turfs, with a private note and tag.
   const ckey = (req: FastifyRequest) => (req.params as { key: string }).key;

@@ -364,14 +364,17 @@ export async function getBooking(ownerId: string, id: string, whole = true) {
  */
 export async function refundIfCancelled(ownerId: string, id: string) {
   const ids = await ticketBookingIds(id);
-  const r = await one<{ back: string; paid: string | null }>(
+  const r = await one<{ back: string; paid: string | null; all: boolean }>(
     `select coalesce(sum(coalesce(b.paid_online, b.total)) filter (where b.status = 'confirmed' and upper(b.during) > now()), 0) back,
-            (select max(p.amount) from payments p where p.booking_id = any($1::uuid[]) and p.status = 'completed') paid
+            (select max(p.amount) from payments p where p.booking_id = any($1::uuid[]) and p.status = 'completed') paid,
+            -- every time still on the ticket would be cancelled: the whole payment goes back (fee too)
+            bool_and(b.status = 'cancelled' or (b.status = 'confirmed' and upper(b.during) > now())) "all"
        from bookings b join venues v on v.id = b.venue_id where v.owner_id = $2 and b.id = any($1::uuid[])`,
     [ids, ownerId],
   );
   if (!r?.paid) return null;
-  return { amount: taka(Math.min(Number(r.back), Number(r.paid))), whole: Number(r.back) >= Number(r.paid) };
+  const amount = r.all ? Number(r.paid) : Math.min(Number(r.back), Number(r.paid));
+  return { amount: taka(amount), whole: amount >= Number(r.paid) };
 }
 
 // ── Day sheet: the day as it really is ───────────────────────────────────────────────────
@@ -555,7 +558,39 @@ async function newCode(c: PoolClient, day: string) {
 }
 
 /** `actorId`: who added it (the owner, or a staff member working for them). */
-export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>, actorId: string = ownerId) {
+/** A walk-in this Idempotency-Key already made (the first week's ticket, and its weekly series). */
+type WalkinKey = { bookingId?: string; seriesId?: string | null };
+class AlreadyMade extends Error {
+  constructor(readonly stored: WalkinKey) {
+    super('already made');
+  }
+}
+const IDEM_KEY = /^[A-Za-z0-9_-]{8,100}$/;
+type KeyRow = { user_id: string | null; route: string; response: WalkinKey };
+function sameCaller(prev: KeyRow | undefined, actorId: string) {
+  if (prev && (prev.user_id !== actorId || prev.route !== 'owner-walkin')) throw new ApiError('conflict', 'This request key was already used.');
+}
+async function replayWalkin(ownerId: string, stored: WalkinKey) {
+  // Keys saved before Dec 2026 hold the whole answer.
+  if (!stored.bookingId) return stored as unknown as Awaited<ReturnType<typeof createWalkin>>;
+  const weeks = stored.seriesId ? Number((await one<{ n: string }>('select count(*) n from orders where series_id = $1', [stored.seriesId]))?.n ?? 1) : 0;
+  return { bookings: [await getBooking(ownerId, stored.bookingId)], ...(stored.seriesId ? { series: { id: stored.seriesId, weeks, skipped: [] as { day: string; reason: string }[] } } : {}) };
+}
+
+/**
+ * `key`: the app's Idempotency-Key. It is saved in the first week's own transaction, so a retry after
+ * a lost answer gets the walk-in that was made, never a second one.
+ */
+export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>, actorId: string = ownerId, key?: string): Promise<{
+  bookings: Awaited<ReturnType<typeof getBooking>>[];
+  series?: { id: string; weeks: number; skipped: { day: string; reason: string }[] };
+}> {
+  if (key && !IDEM_KEY.test(key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
+  if (key) {
+    const prev = await one<KeyRow>('select user_id, route, response from idempotency_keys where key = $1', [key]);
+    sameCaller(prev ?? undefined, actorId);
+    if (prev) return replayWalkin(ownerId, prev.response);
+  }
   const v = await getOwnedVenueRow(ownerId, b.venueId);
   const today = dhakaToday();
   if (b.day < addDays(today, -7) || b.day > addDays(today, config.BOOKING_HORIZON_DAYS))
@@ -563,7 +598,13 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   const weeks = b.repeatWeeks ?? 1;
   const seriesId = weeks > 1 ? randomUUID() : null;
   // The first week must work (errors go back to the owner as they are).
-  const ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100), actorId);
+  let ids: string[];
+  try {
+    ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100), actorId, key);
+  } catch (e) {
+    if (e instanceof AlreadyMade) return replayWalkin(ownerId, e.stored); // the same key, at the same moment
+    throw e;
+  }
   // Later weeks: each its own booking; a week that's taken or closed is skipped and reported.
   const skipped: { day: string; reason: string }[] = [];
   let made = 1;
@@ -598,6 +639,8 @@ async function walkinOn(
   paid: number | null = null,
   /** Who added it (the owner, or their staff member). */
   actorId: string = ownerId,
+  /** Idempotency-Key to save with this week (the first week only). */
+  key?: string,
 ) {
   const sessions = sessionsFor(slotRules(v), day);
   const prices = rules(v);
@@ -615,6 +658,12 @@ async function walkinOn(
   shares[shares.length - 1]! += charged - shares.reduce((n, x) => n + x, 0);
 
   return tx(async (c) => {
+    if (key) {
+      await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${key}`]);
+      const prev = (await c.query<KeyRow>('select user_id, route, response from idempotency_keys where key = $1', [key])).rows[0];
+      sameCaller(prev, actorId);
+      if (prev) throw new AlreadyMade(prev.response);
+    }
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
     const player = await playerFor(c, b.guestPhone, b.guestEmail);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
@@ -676,6 +725,7 @@ async function walkinOn(
       amount: charged / 100,
       player: !!player,
     });
+    if (key) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [key, actorId, 'owner-walkin', JSON.stringify({ bookingId: out[0], seriesId })]);
     return out;
   });
 }
@@ -850,23 +900,39 @@ export async function cancelBooking(ownerId: string, id: string, reason: string,
       [ids, ownerId],
     );
     if (!done.rowCount) throw new ApiError('conflict', 'This booking can no longer be cancelled.');
+    // A walk-in cancelled part-way (some times already played): the order now costs only the times
+    // that stay, and what the customer paid counts toward those (paid them all = nothing due).
+    if (b.source === 'walkin' && b.orderId) {
+      const left = await c.query("select 1 from bookings where order_id = $1 and status <> 'cancelled' limit 1", [b.orderId]);
+      if (left.rowCount) {
+        const dropped = done.rows.reduce((n, r) => n + Number(r.paid), 0);
+        await c.query(
+          `update orders set total = greatest(0, total - $2::bigint),
+                  paid_amount = case when coalesce(paid_amount, total) >= greatest(0, total - $2::bigint) then null else paid_amount end
+            where id = $1`,
+          [b.orderId, dropped],
+        );
+      }
+    }
     // Paid in the app: the player gets back what they paid for the cancelled times (payments marks it;
     // finance pays it out). Times already played aren't refunded: the turf still earns those.
+    // Nothing of the ticket is left (no time played): everything paid goes back, service fee included.
+    const nothingLeft = !(await c.query("select 1 from bookings where id = any($1::uuid[]) and status <> 'cancelled' limit 1", [ids])).rowCount;
     const back = done.rows.reduce((n, r) => n + Number(r.paid), 0);
     const pay = (
-      await c.query<{ amount: string }>(
-        `update payments set status = 'refund_required', refund_amount = least(amount, $2::bigint), updated_at = now()
-          where booking_id = any($1::uuid[]) and status = 'completed' returning amount`,
-        [ids, back],
+      await c.query<{ amount: string; refund_amount: string }>(
+        `update payments set status = 'refund_required', refund_amount = case when $3 then amount else least(amount, $2::bigint) end, updated_at = now()
+          where booking_id = any($1::uuid[]) and status = 'completed' returning amount, refund_amount`,
+        [ids, back, nothingLeft],
       )
     ).rows[0];
-    const whole = !pay || back >= Number(pay.amount);
+    const whole = !pay || Number(pay.refund_amount) >= Number(pay.amount);
     const user = done.rows.find((r) => r.user_id)?.user_id;
     if (user)
       await c.query("insert into notifications (user_id, kind, title, body) values ($1, 'booking', 'Booking cancelled by the turf', $2)", [
         user,
         `${b.venue.name} cancelled your booking ${b.code}${reason ? `: ${reason}` : '.'}${
-          b.source === 'walkin' || !pay ? '' : whole ? ' A full refund is on its way.' : ` A refund of ৳${(Math.min(back, Number(pay.amount)) / 100).toLocaleString('en-US')} for the cancelled time is on its way.`
+          b.source === 'walkin' || !pay ? '' : whole ? ' A full refund is on its way.' : ` A refund of ৳${(Number(pay.refund_amount) / 100).toLocaleString('en-US')} for the cancelled time is on its way.`
         }`,
       ]);
     for (const r of done.rows) await audit(c, actorId, 'booking.owner_cancel', 'booking', r.id, { reason });
@@ -1671,13 +1737,26 @@ export const collectInput = z.object({
 });
 
 /** Record money the customer paid at the turf for a walk-in (an advance, then the rest). */
-export async function collectPayment(ownerId: string, id: string, amount?: number, opts: { due?: number; actorId?: string } = {}) {
+export async function collectPayment(ownerId: string, id: string, amount?: number, opts: { due?: number; actorId?: string; key?: string } = {}) {
+  const actor = opts.actorId ?? ownerId;
+  // A retry of a tap whose answer was lost (Idempotency-Key): the receipt it made, not a second payment.
+  if (opts.key && !IDEM_KEY.test(opts.key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
+  if (opts.key) {
+    const prev = await one<{ user_id: string | null; route: string }>('select user_id, route from idempotency_keys where key = $1', [opts.key]);
+    if (prev && (prev.user_id !== actor || prev.route !== `owner-collect:${id}`)) throw new ApiError('conflict', 'This request key was already used.');
+    if (prev) return getBooking(ownerId, id);
+  }
   const b = await getBooking(ownerId, id);
   if (b.source !== 'walkin' || !b.orderId) throw new ApiError('invalid', 'Only bookings you added are paid at the counter.');
   if (b.status === 'cancelled') throw new ApiError('invalid', 'This booking was cancelled.');
   const add = amount == null ? null : Math.round(amount * 100);
   const due = opts.due == null ? null : Math.round(opts.due * 100);
   const r = await tx(async (c) => {
+    if (opts.key) {
+      await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${opts.key}`]);
+      if ((await c.query('select 1 from idempotency_keys where key = $1', [opts.key])).rowCount) return { replay: true };
+      await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [opts.key, actor, `owner-collect:${id}`, JSON.stringify({ bookingId: id })]);
+    }
     const o = (
       await c.query<{ id: string; due: string }>(
         `select o.id, greatest(0, o.total - coalesce(o.paid_amount, o.total)) due from orders o join venues v on v.id = o.venue_id
@@ -1696,7 +1775,7 @@ export async function collectPayment(ownerId: string, id: string, amount?: numbe
       [b.orderId, add],
     );
     // Who took the money (the owner or a staff member), and how much.
-    await audit(c, opts.actorId ?? ownerId, 'booking.collect', 'booking', id, { amount: add ?? Number(o.due), dueBefore: Number(o.due) });
+    await audit(c, actor, 'booking.collect', 'booking', id, { amount: add ?? Number(o.due), dueBefore: Number(o.due) });
     return o;
   });
   if (!r) throw new ApiError('conflict', 'Nothing is due on this booking.');

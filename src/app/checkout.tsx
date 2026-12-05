@@ -324,7 +324,7 @@ export default function Checkout() {
           router.dismissTo({ pathname: '/booking/[id]', params: { id: res.bookingId, fresh: '1' } });
           return;
         }
-        if (res.status === 'refund_pending' || res.status === 'refunded') {
+        if (res.refund) {
           // Charged, but the time (or squad spot) was taken before the payment landed.
           payKey.current = newIdempotencyKey();
           qc.invalidateQueries({ queryKey: ['notifications'] });

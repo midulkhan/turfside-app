@@ -11,6 +11,8 @@ import { signAccess } from '../lib/tokens';
 const OTP_TTL_MIN = 5;
 const OTP_MAX_ATTEMPTS = 5;
 const REFRESH_DAYS = 30;
+/** How long after a refresh the old token may still be retried (its answer was lost on the way). */
+const RETRY_GRACE_MS = 30 * 60_000;
 
 type Purpose = 'signup' | 'reset' | 'phone_change' | 'login';
 export type UserRow = { id: string; name: string; phone: string; email: string | null; roles: string[]; password_hash: string; avatar_key?: string | null };
@@ -267,7 +269,9 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
           [s.replaced_by],
         )
       ).rows[0];
-      if (next && !next.replaced_by && !next.revoked_at && new Date(next.expires_at) > new Date()) {
+      // Only shortly after the swap (a retry, not a token found later) and while both are unexpired.
+      const recent = !!s.revoked_at && Date.now() - new Date(s.revoked_at).getTime() < RETRY_GRACE_MS;
+      if (next && !next.replaced_by && !next.revoked_at && recent && new Date(s.expires_at) > new Date() && new Date(next.expires_at) > new Date()) {
         from = next.id;
       } else if (next?.replaced_by) {
         // The new token was used too, so two copies are in use: end every session (theft response).

@@ -19,6 +19,7 @@ import { pdfName, ticketById, timesLine, type TicketView } from './tickets';
 
 type SlotRow = {
   id: string;
+  paid_online?: string | number | null;
   code: string;
   day: string;
   start_min: number;
@@ -93,7 +94,7 @@ export async function sendBookingEmails(paymentId: string) {
     );
     if (!p) return;
     const rows = await q<SlotRow>(
-      `select b.id, b.code, b.day::text, b.start_min, b.end_min, b.total, b.note, b.user_id, b.venue_id,
+      `select b.id, b.code, b.day::text, b.start_min, b.end_min, b.total, b.paid_online, b.note, b.user_id, b.venue_id,
               (select name from pitches pi where pi.id = b.pitch_id) as pitch,
               v.name as venue, v.area, v.city, v.address, v.lat, v.lng, v.map_url, v.formats, v.owner_id
          from bookings b join venues v on v.id = b.venue_id
@@ -116,7 +117,8 @@ export async function sendBookingEmails(paymentId: string) {
       venue: { name: v.venue, area: v.area ?? '', city: v.city ?? '', address: v.address ?? '', lat: v.lat, lng: v.lng, mapUrl: v.map_url, format: v.formats?.[0] ?? '' },
       tickets,
       paid: p.amount / 100,
-      due: Math.max(0, rows.reduce((n, r) => n + Number(r.total), 0) - p.amount) / 100,
+      // What's left to pay at the turf, slot by slot (the service fee is paid online, never due here).
+      due: rows.reduce((n, r) => n + Math.max(0, Number(r.total) - Number(r.paid_online ?? r.total)), 0) / 100,
       trxId: p.trx_id,
       note: rows.find((r) => r.note)?.note ?? null,
       bookedAt: new Date(),

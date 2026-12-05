@@ -35,7 +35,8 @@ async function call<T>(path: string, body: unknown, headers: Record<string, stri
     signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json().catch(() => ({}))) as T;
-  if (!res.ok) throw new ApiError('payment_failed', 'bKash is not responding. You have not been charged.');
+  // No promise about charges here: this also runs after the player approved on bKash (execute/status).
+  if (!res.ok) throw new ApiError('payment_failed', 'bKash isn’t answering right now. Try again in a minute.');
   return json;
 }
 
@@ -68,6 +69,14 @@ export async function createPayment(p: { amountPoisha: number; invoice: string; 
 export async function executePayment(paymentID: string) {
   return call<ExecRes>('/execute', { paymentID }, await authHeaders());
 }
+
+/**
+ * A status answer that proves the payment was NOT taken: bKash answered successfully (statusCode
+ * 0000) and names a state other than Completed (Initiated = not approved yet, Cancelled, Failed,
+ * Expired). Anything else (an error code, a missing state) proves nothing.
+ */
+export const isDefinitelyUnpaid = (r: Partial<ExecRes> | null | undefined) =>
+  !!r && r.statusCode === '0000' && typeof r.transactionStatus === 'string' && r.transactionStatus.length > 0 && r.transactionStatus !== 'Completed';
 
 export async function queryPayment(paymentID: string) {
   return call<ExecRes>('/payment/status', { paymentID }, await authHeaders());

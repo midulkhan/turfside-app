@@ -156,7 +156,7 @@ d('find players', () => {
     expect(after.pass).toEqual({ code: hostTicket.code, passToken: hostTicket.passToken });
     expect(after.pass.passToken).toMatch(/^TSP2\./);
     expect((await call('GET', `/v1/matches/${matchId}`, undefined, p2.accessToken)).json.pass).toBeUndefined();
-    expect((await call('GET', `/v1/matches/${matchId}`)).json.pass).toBeUndefined();
+    expect((await call('GET', `/v1/matches/${matchId}`)).status).toBe(401); // guests can't open squads
     // Phone numbers: the paid player gets the organiser's; the organiser gets paid players' only;
     // nobody else gets any, and no player ever sees another player's number.
     // …the squad number they chose, not their account number.
