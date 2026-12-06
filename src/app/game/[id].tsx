@@ -22,7 +22,9 @@ import {
   versusLabel,
   whenLabel,
 } from '@/components/match/match-ui';
+import { Alert } from '@/components/ui/dialog';
 import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
 import { Card, Divider } from '@/components/ui/card';
 import { ScreenHeader } from '@/components/ui/headers';
 import { IconButton } from '@/components/ui/icon-button';
@@ -31,7 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
-import { useMatch } from '@/features/api/queries';
+import { useMatch, useMoreSpots } from '@/features/api/queries';
 import { useLiveMatch, useRefreshAt } from '@/features/api/realtime';
 import type { Match } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
@@ -192,6 +194,9 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
         </Card>
       ) : null}
 
+      {/* Already in the squad: ask the organiser for more spots (more friends coming). */}
+      {m.my === 'paid' && !isOpponent(m) && m.status !== 'cancelled' ? <MoreSpots m={m} /> : null}
+
       {/* You paid for a spot: the organiser's own entry pass gets you in too. */}
       {m.my === 'paid' && m.pass?.passToken ? (
         <EntryPass
@@ -298,6 +303,99 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
         </Card>
       ) : null}
     </>
+  );
+}
+
+/**
+ * In the squad already: ask for more spots from the ones still open. The organiser gets a request
+ * and accepts or declines it; accepted spots are added to yours (2 + 2 = 4).
+ */
+function MoreSpots({ m }: { m: Match }) {
+  const more = useMoreSpots();
+  const [n, setN] = useState(1);
+  const have = m.mySpots ?? 1;
+  const asked = m.myExtraSpots ?? 0;
+  const max = m.spotsLeft;
+  const count = Math.min(Math.max(1, n), Math.max(1, max));
+  const fail = (e: unknown) => Alert.alert('Couldn’t send that', e instanceof Error ? e.message : 'Please try again.');
+
+  if (asked > 0)
+    return (
+      <Card style={styles.moreCard}>
+        <View style={styles.moreHead}>
+          <View style={styles.flex}>
+            <Text variant="title">
+              Asked for {asked} more {asked === 1 ? 'spot' : 'spots'}
+            </Text>
+            <Text variant="label" color={colors.textMuted}>
+              Waiting for the organiser. You have {have} {have === 1 ? 'spot' : 'spots'} now; you’ll be notified when they answer.
+            </Text>
+          </View>
+        </View>
+        <Button
+          label="Cancel request"
+          variant="outline"
+          small
+          loading={more.isPending}
+          onPress={() => more.mutate({ id: m.id, spots: 0 }, { onError: fail })}
+        />
+      </Card>
+    );
+  if (m.status !== 'open' || max <= 0) return null;
+  return (
+    <Card style={styles.moreCard}>
+      <View style={styles.counter}>
+        <View style={styles.flex}>
+          <Text variant="title">Bringing more friends?</Text>
+          <Text variant="label" color={colors.textMuted}>
+            You have {have} {have === 1 ? 'spot' : 'spots'} · {max} still open
+          </Text>
+        </View>
+        <IconButton
+          icon={Minus}
+          label="Fewer spots"
+          size={44}
+          disabled={count <= 1}
+          onPress={() => {
+            haptic.select();
+            setN(count - 1);
+          }}
+        />
+        <Text variant="number" style={styles.count} accessibilityLiveRegion="polite">
+          {count}
+        </Text>
+        <IconButton
+          icon={Plus}
+          label="More spots"
+          size={44}
+          disabled={count >= max}
+          onPress={() => {
+            haptic.select();
+            setN(count + 1);
+          }}
+        />
+      </View>
+      <Button
+        label={`Ask for ${count} more ${count === 1 ? 'spot' : 'spots'} · ${formatTaka(m.share * count)}`}
+        small
+        loading={more.isPending}
+        onPress={() =>
+          more.mutate(
+            { id: m.id, spots: count },
+            {
+              onSuccess: () => {
+                haptic.success();
+                setN(1);
+              },
+              onError: fail,
+            },
+          )
+        }
+      />
+      <Text variant="caption" color={colors.textMuted}>
+        The organiser accepts or declines, like your first request. Accepted spots are added to yours and paid at the turf.
+      </Text>
+    </Card>
   );
 }
 
@@ -430,6 +528,8 @@ const styles = createStyles(() => ({
   priceText: { fontFamily: font.bold },
   barLine: { width: 1, height: 36, backgroundColor: colors.border },
   counter: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  moreCard: { gap: space[3] },
+  moreHead: { flexDirection: 'row', gap: space[3] },
   hidden: { display: 'none' },
   count: { minWidth: 32, textAlign: 'center', fontVariant: ['tabular-nums'] },
   timer: {

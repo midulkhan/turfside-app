@@ -206,6 +206,8 @@ export type Match = {
   my: MatchMine;
   /** Spots the viewer asked for / holds / paid for (1 = just them). */
   mySpots?: number;
+  /** Confirmed players: more spots they asked the organiser for, not answered yet (0 or absent = none). */
+  myExtraSpots?: number;
   /** Accepted, not yet paid: pay before this (ms). */
   payBy: number | null;
   /** When the next held (unpaid) spot is released back to everyone (ms). */
@@ -225,7 +227,20 @@ export type Match = {
 };
 export type MatchType = 'players' | 'opponent';
 /** On opponent posts the person is the captain of `teamName` (`teamSize` players). */
-export type MatchPerson = { userId: string; name: string; avatar: string | null; position: MatchPosition; level: MatchLevel; games: number; spots?: number; teamName?: string; teamSize?: number | null };
+export type MatchPerson = {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  position: MatchPosition;
+  level: MatchLevel;
+  games: number;
+  spots?: number;
+  teamName?: string;
+  teamSize?: number | null;
+  /** In `requests`: a squad member asking for `spots` MORE (they have `currentSpots` already). */
+  more?: boolean;
+  currentSpots?: number;
+};
 export type MatchManage = Match & {
   booking: { id: string; code: string };
   requests: MatchPerson[];

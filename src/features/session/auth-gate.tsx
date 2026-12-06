@@ -25,13 +25,15 @@ type Pending = { returnTo: Href; run?: () => void };
 let pending: Pending | null = null;
 
 /**
- * Called by the auth screens once the account is signed in: back to where the person was, then
- * the action they started. With nothing pending (they opened Sign in from the menu), Explore.
+ * Called by the auth screens once the account is signed in. If they were in the middle of something
+ * (booking a slot, saving a turf, opening a game), back there and carry on. A plain sign-in (from the
+ * menu, a members-only tab, or after signing out) always starts on the home page.
  */
 export function finishAuth() {
   const p = pending;
   pending = null;
-  if (!p) {
+  if (!p?.run) {
+    if (router.canDismiss()) router.dismissAll();
     router.replace('/explore');
     return;
   }

@@ -27,6 +27,7 @@ import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Avatar } from '@/components/ui/avatar';
 import { Card, Divider } from '@/components/ui/card';
 import { Overline } from '@/components/ui/headers';
+import { formatPhone } from '@/components/match/contact-row';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { useSettings, useUpdateSettings } from '@/features/api/queries';
@@ -194,7 +195,7 @@ function Profile() {
                 {user?.name}
               </Text>
               <Text variant="label" color={colors.textMuted}>
-                +880 {user?.phone}
+                {user?.phone ? formatPhone(user.phone) : ''}
               </Text>
             </View>
             <View style={styles.editBtn}>

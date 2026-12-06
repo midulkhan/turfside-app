@@ -10,12 +10,16 @@ export type NotificationData = { type?: string; matchId?: string; kind?: string;
  * anything else → the notifications list.
  */
 export function notificationTarget(d: NotificationData | undefined): (() => void) | null {
-  if (d?.kind === 'waitlist' && d.venueId)
-    return () => router.push({ pathname: '/venue/[id]', params: d.day ? { id: d.venueId, day: d.day } : { id: d.venueId } });
+  const venueId = d?.kind === 'waitlist' ? d.venueId : undefined;
+  if (venueId) {
+    const day = d?.day;
+    return () => router.push({ pathname: '/venue/[id]', params: day ? { id: venueId, day } : { id: venueId } });
+  }
   const id = d?.matchId;
   if (!id) return null;
   switch (d?.type) {
     case 'match_accepted':
+    case 'match_more_declined':
       return () => router.push({ pathname: '/game/[id]', params: { id } });
     case 'match_request':
     case 'match_member_paid':

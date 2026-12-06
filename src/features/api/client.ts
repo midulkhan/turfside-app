@@ -244,6 +244,9 @@ export type JoinMatchInput = { position: MatchPosition; level: MatchLevel; spots
 export const joinMatch = (id: string, b: JoinMatchInput) =>
   request<Match>('POST', `/v1/matches/${enc(id)}/join`, { auth: 'required', body: { ...b, sharePhone: true } });
 export const leaveMatch = (id: string) => request<Match>('DELETE', `/v1/matches/${enc(id)}/join`, { auth: 'required' });
+/** Already in the squad: ask the organiser for `spots` more (they accept or decline like a new request). */
+export const askMoreSpots = (id: string, spots: number) => request<Match>('POST', `/v1/matches/${enc(id)}/more`, { auth: 'required', body: { spots } });
+export const cancelMoreSpots = (id: string) => request<Match>('DELETE', `/v1/matches/${enc(id)}/more`, { auth: 'required' });
 /** Pay your share of a match you were accepted into (bKash, like a booking). */
 export const startSharePayment = (id: string, idempotencyKey: string, returnUrl?: string) =>
   request<{ paymentId: string; checkoutUrl: string | null }>('POST', `/v1/matches/${enc(id)}/pay`, {

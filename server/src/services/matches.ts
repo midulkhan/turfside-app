@@ -74,6 +74,7 @@ type Row = {
   my_status: string | null;
   my_pay_by: Date | null;
   my_spots: number | null;
+  my_extra: number | null;
   faces: { name: string; avatar_key: string | null }[];
   organiser_name: string;
   organiser_avatar: string | null;
@@ -96,7 +97,7 @@ const SELECT = `
          (select coalesce(sum(m.spots), 0) from player_request_members m where m.request_id = r.id and m.status = 'paid')::int paid,
          (select coalesce(sum(m.spots), 0) from player_request_members m where m.request_id = r.id and ${HOLDING})::int reserved,
          (select min(m.pay_by) from player_request_members m where m.request_id = r.id and m.status = 'accepted' and m.pay_by > now()) reserved_until,
-         me.status my_status, me.pay_by my_pay_by, me.spots my_spots,
+         me.status my_status, me.pay_by my_pay_by, me.spots my_spots, me.extra_spots my_extra,
          coalesce((select json_agg(x) from (
            select u.name, u.avatar_key from player_request_members m join users u on u.id = m.user_id
             where m.request_id = r.id and m.status = 'paid' order by m.paid_at limit 2) x), '[]'::json) faces,
@@ -115,12 +116,15 @@ async function shape(r: Row, viewerId: string | null) {
   const spotsLeft = Math.max(0, r.spots_total - r.paid - r.reserved);
   const opponent = r.type === 'opponent';
   // Opponent posts: the host's side is in; the other half arrives with the team that pays.
-  const playersIn = opponent ? Math.ceil(r.players_total / 2) + (r.paid > 0 ? Math.floor(r.players_total / 2) : 0) : r.players_total - r.spots_total + r.paid;
+  const playersIn = opponent
+    ? Math.ceil(r.players_total / 2) + (r.paid > 0 ? Math.floor(r.players_total / 2) : 0)
+    : r.players_total - r.spots_total + r.paid;
   // Guests (not signed in) see the game, never who's in it: no names or photos.
   const guest = !viewerId;
-  const faces = [{ name: r.organiser_name, avatar: avatar(r.organiser_avatar) }, ...r.faces.map((f) => ({ name: f.name, avatar: avatar(f.avatar_key) }))].map((f) =>
-    guest ? { name: 'Player', avatar: null } : f,
-  );
+  const faces = [
+    { name: r.organiser_name, avatar: avatar(r.organiser_avatar) },
+    ...r.faces.map((f) => ({ name: f.name, avatar: avatar(f.avatar_key) })),
+  ].map((f) => (guest ? { name: 'Player', avatar: null } : f));
   let my: MyStatus = viewerId && r.user_id === viewerId ? 'owner' : ((r.my_status as MyStatus | null) ?? 'none');
   // An accepted player who let the payment window pass is no longer holding a spot.
   if (my === 'accepted' && r.my_pay_by && new Date(r.my_pay_by) < new Date()) my = 'expired';
@@ -153,6 +157,8 @@ async function shape(r: Row, viewerId: string | null) {
     my,
     /** How many spots the viewer asked for / holds / paid for. */
     mySpots: r.my_spots ?? 1,
+    /** Confirmed players: more spots they've asked the organiser for, waiting for an answer (0 = none). */
+    myExtraSpots: my === 'paid' ? (r.my_extra ?? 0) : 0,
     payBy: my === 'accepted' && r.my_pay_by ? new Date(r.my_pay_by).getTime() : null,
     /** When the next held spot is released if unpaid: the app refreshes then. */
     reservedUntil: r.reserved_until ? new Date(r.reserved_until).getTime() : null,
@@ -177,13 +183,32 @@ export type MatchOut = Awaited<ReturnType<typeof shape>>;
 
 const kickoff = (r: { day: string; start_min: number }) => instant(r.day, r.start_min).getTime();
 
-async function notify(c: { query: (s: string, p: unknown[]) => Promise<unknown> }, userId: string, title: string, body: string, data: Record<string, unknown>) {
-  await c.query("insert into notifications (user_id, kind, title, body, data) values ($1, 'match', $2, $3, $4)", [userId, title, body, JSON.stringify(data)]);
+async function notify(
+  c: { query: (s: string, p: unknown[]) => Promise<unknown> },
+  userId: string,
+  title: string,
+  body: string,
+  data: Record<string, unknown>,
+) {
+  await c.query("insert into notifications (user_id, kind, title, body, data) values ($1, 'match', $2, $3, $4)", [
+    userId,
+    title,
+    body,
+    JSON.stringify(data),
+  ]);
 }
 
 const timeLabel = (day: string, startMin: number) => {
   const d = instant(day, startMin);
-  return d.toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  return d.toLocaleString('en-GB', {
+    timeZone: 'Asia/Dhaka',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
 };
 const taka = (poisha: number) => `৳${Math.round(poisha / 100).toLocaleString('en-IN')}`;
 
@@ -246,7 +271,11 @@ export async function getMatch(viewerId: string | null, id: string) {
     `select u.name, coalesce(r.contact_phone, u.phone) phone from player_requests r join users u on u.id = r.user_id where r.id = $1 and r.phone_consent_at is not null`,
     [id],
   );
-  return { ...m, pass: t ? { code: t.code, passToken: t.passToken } : null, ...(host ? { host: { name: host.name, phone: host.phone } } : {}) };
+  return {
+    ...m,
+    pass: t ? { code: t.code, passToken: t.passToken } : null,
+    ...(host ? { host: { name: host.name, phone: host.phone } } : {}),
+  };
 }
 
 /** Spots paid for or held right now (inside a transaction that has locked the match row). */
@@ -276,11 +305,16 @@ export async function mine(userId: string) {
       order by coalesce(b.order_id::text, b.id::text), b.day, b.start_min limit 40`,
     [userId],
   );
-  const tickets = (await Promise.all(open.map((b) => squadTicket(userId, b.id)))).filter((t): t is NonNullable<typeof t> => !!t && t.blocks === 1);
+  const tickets = (await Promise.all(open.map((b) => squadTicket(userId, b.id)))).filter(
+    (t): t is NonNullable<typeof t> => !!t && t.blocks === 1,
+  );
   const taken = new Set(
-    (await q<{ booking_id: string }>("select booking_id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'", [tickets.flatMap((t) => t.ids)])).map(
-      (x) => x.booking_id,
-    ),
+    (
+      await q<{ booking_id: string }>(
+        "select booking_id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'",
+        [tickets.flatMap((t) => t.ids)],
+      )
+    ).map((x) => x.booking_id),
   );
   const free = tickets
     .filter((t) => !t.ids.some((id) => taken.has(id)) && kickoff(t) - Date.now() > 60 * 60_000)
@@ -316,11 +350,17 @@ export async function joined(userId: string) {
  * post lives), every live slot, the full price and how many game times (blocks) it has.
  */
 async function squadTicket(userId: string, bookingId: string) {
-  const own = await one<{ id: string }>("select id from bookings where id = $1 and user_id = $2 and status in ('confirmed', 'checked_in')", [bookingId, userId]);
+  const own = await one<{ id: string }>(
+    "select id from bookings where id = $1 and user_id = $2 and status in ('confirmed', 'checked_in')",
+    [bookingId, userId],
+  );
   if (!own) return null;
   const live = (await ticketSlots(own.id)).filter((x) => x.status === 'confirmed' || x.status === 'checked_in');
   if (!live.length) return null;
-  const rows = await q<{ id: string; venue_id: string; total: string }>('select id, venue_id, total from bookings where id = any($1::uuid[])', [live.map((x) => x.id)]);
+  const rows = await q<{ id: string; venue_id: string; total: string }>(
+    'select id, venue_id, total from bookings where id = any($1::uuid[])',
+    [live.map((x) => x.id)],
+  );
   const first = live[0]!;
   return {
     id: first.id,
@@ -352,10 +392,19 @@ export async function createMatch(
   const type: MatchType = input.type ?? 'players';
   const b = await squadTicket(userId, input.bookingId);
   if (!b) throw new ApiError('not_found', 'Booking not found.');
-  if (b.blocks > 1) throw new ApiError('invalid', 'Squads are for one game time. This booking has more than one, so it can’t take players.');
+  if (b.blocks > 1)
+    throw new ApiError('invalid', 'Squads are for one game time. This booking has more than one, so it can’t take players.');
   if (kickoff(b) - Date.now() < 60 * 60_000)
-    throw new ApiError('forbidden', type === 'opponent' ? 'An opponent can be found up to an hour before kick-off.' : 'Players can be found up to an hour before kick-off.');
-  const existing = await one<{ id: string }>("select id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'", [b.ids]);
+    throw new ApiError(
+      'forbidden',
+      type === 'opponent'
+        ? 'An opponent can be found up to an hour before kick-off.'
+        : 'Players can be found up to an hour before kick-off.',
+    );
+  const existing = await one<{ id: string }>(
+    "select id from player_requests where booking_id = any($1::uuid[]) and status <> 'cancelled'",
+    [b.ids],
+  );
   if (existing) return getMatch(userId, existing.id);
 
   const v = await getVenueRow(b.venue_id);
@@ -365,7 +414,8 @@ export async function createMatch(
   const teamName = input.teamName?.trim().slice(0, 40) || null;
   if (opponent && (!teamName || teamName.length < 2)) throw new ApiError('invalid', 'Give your team a name.');
   const percent = input.opponentPercent ?? 50;
-  if (opponent && !(OPPONENT_PERCENTS as readonly number[]).includes(percent)) throw new ApiError('invalid', 'Choose how the turf cost is split.');
+  if (opponent && !(OPPONENT_PERCENTS as readonly number[]).includes(percent))
+    throw new ApiError('invalid', 'Choose how the turf cost is split.');
   const openSpots = opponent ? 1 : (input.openSpots ?? 0);
   if (!opponent && (openSpots < 1 || openSpots >= players)) throw new ApiError('invalid', `Open between 1 and ${players - 1} spots.`);
   const hour = Math.floor(b.start_min / 60) % 24;
@@ -419,8 +469,9 @@ export async function manage(userId: string, id: string) {
     phone: string | null;
     team_name: string | null;
     team_size: number | null;
+    extra_spots: number;
   }>(
-    `select m.user_id, u.name, u.avatar_key, m.position, m.level, m.status, m.pay_by, ${HOLDING} holding, m.spots, m.team_name, m.team_size,
+    `select m.user_id, u.name, u.avatar_key, m.position, m.level, m.status, m.pay_by, ${HOLDING} holding, m.spots, m.extra_spots, m.team_name, m.team_size,
             -- The organiser sees a player's number only once they've paid (and agreed when asking).
             case when m.status = 'paid' and m.phone_consent_at is not null then coalesce(m.contact_phone, u.phone) end phone,
             ((select count(*) from bookings x where x.user_id = m.user_id and x.status in ('checked_in','completed','confirmed') and x.day < (now() at time zone 'Asia/Dhaka')::date)
@@ -446,7 +497,13 @@ export async function manage(userId: string, id: string) {
   return {
     ...(await shape(r, userId)),
     booking: { id: r.booking_id, code: b?.code ?? '' },
-    requests: people.filter((x) => x.status === 'pending').map(person),
+    // New players asking to join, then squad members asking for more spots ("+2 more", answered the same way).
+    requests: [
+      ...people.filter((x) => x.status === 'pending').map(person),
+      ...people
+        .filter((x) => x.status === 'paid' && x.extra_spots > 0)
+        .map((x) => ({ ...person(x), spots: x.extra_spots, more: true as const, currentSpots: x.spots })),
+    ],
     squad: people
       .filter((x) => x.status === 'paid' || x.holding)
       .map((x) => ({
@@ -460,7 +517,8 @@ export async function manage(userId: string, id: string) {
 
 export async function updateMatch(userId: string, id: string, input: { title?: string; paused?: boolean }) {
   const r = await ownMatch(userId, id);
-  if (input.title !== undefined) await q('update player_requests set title = $2, updated_at = now() where id = $1', [id, input.title.trim().slice(0, 60)]);
+  if (input.title !== undefined)
+    await q('update player_requests set title = $2, updated_at = now() where id = $1', [id, input.title.trim().slice(0, 60)]);
   if (input.paused !== undefined && (r.status === 'open' || r.status === 'paused'))
     await q('update player_requests set status = $2, updated_at = now() where id = $1', [id, input.paused ? 'paused' : 'open']);
   return manage(userId, id);
@@ -470,7 +528,17 @@ export async function updateMatch(userId: string, id: string, input: { title?: s
 export async function decide(userId: string, id: string, memberId: string, accept: boolean) {
   await tx(async (c) => {
     const r = (
-      await c.query<{ user_id: string; spots_total: number; status: string; day: string; start_min: number; share: number; venue_id: string; type: MatchType; team_name: string | null }>(
+      await c.query<{
+        user_id: string;
+        spots_total: number;
+        status: string;
+        day: string;
+        start_min: number;
+        share: number;
+        venue_id: string;
+        type: MatchType;
+        team_name: string | null;
+      }>(
         `select r.user_id, r.spots_total, r.status, b.day::text, b.start_min, r.share, b.venue_id, r.type, r.team_name
            from player_requests r join bookings b on b.id = r.booking_id
           where r.id = $1 and b.status in ('confirmed', 'checked_in') for update of r`,
@@ -478,11 +546,70 @@ export async function decide(userId: string, id: string, memberId: string, accep
       )
     ).rows[0];
     if (!r || r.user_id !== userId || r.status === 'cancelled') throw new ApiError('not_found', 'Match not found.');
-    const m = (await c.query<{ status: string; spots: number }>('select status, spots from player_request_members where request_id = $1 and user_id = $2 for update', [id, memberId])).rows[0];
-    if (!m || m.status !== 'pending') throw new ApiError('conflict', 'This request was already answered or withdrawn.');
+    const m = (
+      await c.query<{ status: string; spots: number; extra_spots: number }>(
+        'select status, spots, extra_spots from player_request_members where request_id = $1 and user_id = $2 for update',
+        [id, memberId],
+      )
+    ).rows[0];
     const venue = (await getVenueRow(r.venue_id).catch(() => null))?.name ?? 'the turf';
+    // A squad member asking for more spots: add them to what they already have (or say no, keeping what they have).
+    if (m && m.status === 'paid' && m.extra_spots > 0) {
+      if (!accept) {
+        await c.query('update player_request_members set extra_spots = 0, extra_at = null where request_id = $1 and user_id = $2', [
+          id,
+          memberId,
+        ]);
+        await notify(
+          c,
+          memberId,
+          'No extra spots this time',
+          `The organiser couldn't add more spots for the game at ${venue}. Your ${m.spots === 1 ? 'spot is' : `${m.spots} spots are`} still confirmed.`,
+          {
+            type: 'match_more_declined',
+            matchId: id,
+          },
+        );
+        return;
+      }
+      if (kickoff(r) - Date.now() < (CLOSE_BEFORE_MIN + 5) * 60_000)
+        throw new ApiError('forbidden', 'It is too close to kick-off to add players.');
+      const taken = await spotsTaken(c, id);
+      const free = r.spots_total - taken;
+      if (m.extra_spots > free)
+        throw new ApiError(
+          'conflict',
+          free <= 0
+            ? 'All spots are taken right now.'
+            : `They asked for ${m.extra_spots} more but only ${free} ${free === 1 ? 'is' : 'are'} free right now.`,
+        );
+      const total = m.spots + m.extra_spots;
+      await c.query(
+        'update player_request_members set spots = $3, extra_spots = 0, extra_at = null, decided_at = now() where request_id = $1 and user_id = $2',
+        [id, memberId, total],
+      );
+      await c.query(
+        "update player_requests set spots_filled = $2, status = case when $2 >= spots_total and status = 'open' then 'full' else status end, updated_at = now() where id = $1",
+        [id, taken + m.extra_spots],
+      );
+      await notify(
+        c,
+        memberId,
+        'More spots confirmed',
+        `You now have ${total} spots at ${venue}, ${timeLabel(r.day, r.start_min)}. Pay ${taka(r.share * total)} to the host at the turf.`,
+        {
+          type: 'match_accepted',
+          matchId: id,
+        },
+      );
+      return;
+    }
+    if (!m || m.status !== 'pending') throw new ApiError('conflict', 'This request was already answered or withdrawn.');
     if (!accept) {
-      await c.query("update player_request_members set status = 'declined', decided_at = now() where request_id = $1 and user_id = $2", [id, memberId]);
+      await c.query("update player_request_members set status = 'declined', decided_at = now() where request_id = $1 and user_id = $2", [
+        id,
+        memberId,
+      ]);
       await notify(
         c,
         memberId,
@@ -495,7 +622,8 @@ export async function decide(userId: string, id: string, memberId: string, accep
       return;
     }
     const start = kickoff(r);
-    if (start - Date.now() < (CLOSE_BEFORE_MIN + 5) * 60_000) throw new ApiError('forbidden', 'It is too close to kick-off to add players.');
+    if (start - Date.now() < (CLOSE_BEFORE_MIN + 5) * 60_000)
+      throw new ApiError('forbidden', 'It is too close to kick-off to add players.');
     const taken = await spotsTaken(c, id);
     const free = r.spots_total - taken;
     if (free <= 0)
@@ -505,7 +633,8 @@ export async function decide(userId: string, id: string, memberId: string, accep
           ? 'You already accepted a team. If they don’t pay in time, you can accept another.'
           : 'All spots are taken right now. Someone may still be paying; try again in a few minutes.',
       );
-    if (m.spots > free) throw new ApiError('conflict', `This request is for ${m.spots} spots but only ${free} ${free === 1 ? 'is' : 'are'} free right now.`);
+    if (m.spots > free)
+      throw new ApiError('conflict', `This request is for ${m.spots} spots but only ${free} ${free === 1 ? 'is' : 'are'} free right now.`);
     // No payment in the app: accepting confirms the player (or team) straight away. They pay their
     // share to the host at the turf. ('paid' is the confirmed-member status the app understands.)
     await c.query(
@@ -541,12 +670,30 @@ export async function decide(userId: string, id: string, memberId: string, accep
 export async function requestToJoin(
   userId: string,
   id: string,
-  input: { position: Position; level: Level; spots?: number; sharePhone?: true; contactPhone?: string; teamName?: string; teamSize?: number },
+  input: {
+    position: Position;
+    level: Level;
+    spots?: number;
+    sharePhone?: true;
+    contactPhone?: string;
+    teamName?: string;
+    teamSize?: number;
+  },
 ) {
   let spots = Math.max(1, Math.floor(input.spots ?? 1));
   await tx(async (c) => {
     const r = (
-      await c.query<{ user_id: string; status: string; spots_total: number; day: string; start_min: number; title: string; venue_id: string; type: MatchType; players_total: number }>(
+      await c.query<{
+        user_id: string;
+        status: string;
+        spots_total: number;
+        day: string;
+        start_min: number;
+        title: string;
+        venue_id: string;
+        type: MatchType;
+        players_total: number;
+      }>(
         `select r.user_id, r.status, r.spots_total, b.day::text, b.start_min, r.title, b.venue_id, r.type, r.players_total
            from player_requests r join bookings b on b.id = r.booking_id
           where r.id = $1 and b.status in ('confirmed', 'checked_in') for update of r`,
@@ -561,32 +708,118 @@ export async function requestToJoin(
     const side = Math.floor(r.players_total / 2);
     if (opponent) {
       if (!teamName || teamName.length < 2) throw new ApiError('invalid', 'Give your team a name.');
-      if (!input.teamSize || input.teamSize < 1 || input.teamSize > side) throw new ApiError('invalid', `Your team can have up to ${side} players.`);
+      if (!input.teamSize || input.teamSize < 1 || input.teamSize > side)
+        throw new ApiError('invalid', `Your team can have up to ${side} players.`);
       spots = 1;
     }
     if (r.status !== 'open') throw new ApiError('forbidden', 'The organiser has paused new requests.');
     if (kickoff(r) - Date.now() < CLOSE_BEFORE_MIN * 60_000) throw new ApiError('forbidden', 'Requests have closed for this game.');
-    const m = (await c.query<{ status: string }>('select status from player_request_members where request_id = $1 and user_id = $2 for update', [id, userId])).rows[0];
+    const m = (
+      await c.query<{ status: string }>('select status from player_request_members where request_id = $1 and user_id = $2 for update', [
+        id,
+        userId,
+      ])
+    ).rows[0];
     if (m && ['pending', 'accepted', 'paid'].includes(m.status)) return; // already asked: idempotent
     // Declined, withdrawn or let the pay window pass: asking again is fine.
     const free = r.spots_total - (await spotsTaken(c, id));
     if (free <= 0) throw new ApiError('conflict', opponent ? 'This game already has an opponent.' : 'This game is full.');
-    if (spots > free) throw new ApiError('conflict', `Only ${free} ${free === 1 ? 'spot is' : 'spots are'} left. Lower the number and try again.`);
+    if (spots > free)
+      throw new ApiError('conflict', `Only ${free} ${free === 1 ? 'spot is' : 'spots are'} left. Lower the number and try again.`);
     await c.query(
       `insert into player_request_members (request_id, user_id, status, position, level, spots, created_at, phone_consent_at, contact_phone, team_name, team_size)
        values ($1,$2,'pending',$3,$4,$5, now(), now(), $6, $7, $8)
        on conflict (request_id, user_id) do update set status = 'pending', position = $3, level = $4, spots = $5, created_at = now(), decided_at = null, pay_by = null,
          phone_consent_at = now(), contact_phone = $6, team_name = $7, team_size = $8`,
       // A different number for this squad (10 national digits, already validated), or null for their account number.
-      [id, userId, input.position, input.level, spots, input.contactPhone ? `+880${input.contactPhone}` : null, opponent ? teamName : null, opponent ? input.teamSize : null],
+      [
+        id,
+        userId,
+        input.position,
+        input.level,
+        spots,
+        input.contactPhone ? `+880${input.contactPhone}` : null,
+        opponent ? teamName : null,
+        opponent ? input.teamSize : null,
+      ],
     );
     const who = (await c.query<{ name: string }>('select name from users where id = $1', [userId])).rows[0]?.name ?? 'A player';
-    if (opponent) await notify(c, r.user_id, 'New challenge', `${teamName} (captain ${who}) wants to play you in "${r.title}".`, { type: 'match_request', matchId: id });
+    if (opponent)
+      await notify(c, r.user_id, 'New challenge', `${teamName} (captain ${who}) wants to play you in "${r.title}".`, {
+        type: 'match_request',
+        matchId: id,
+      });
     else {
       const n = spots === 1 ? '' : ` with ${spots - 1} friend${spots === 2 ? '' : 's'}`;
       await notify(c, r.user_id, 'New request to join', `${who} wants to join "${r.title}"${n}.`, { type: 'match_request', matchId: id });
     }
   });
+  return getMatch(userId, id);
+}
+
+/**
+ * A confirmed player asks for more spots in the same squad (more friends coming). The organiser
+ * answers like a new request; accepting adds them to the spots the player already has. Asking
+ * again before an answer replaces the number. Player squads only (an opponent post is one team).
+ */
+export async function askMoreSpots(userId: string, id: string, extra: number) {
+  await tx(async (c) => {
+    const r = (
+      await c.query<{
+        user_id: string;
+        status: string;
+        spots_total: number;
+        day: string;
+        start_min: number;
+        title: string;
+        type: MatchType;
+      }>(
+        `select r.user_id, r.status, r.spots_total, b.day::text, b.start_min, r.title, r.type
+           from player_requests r join bookings b on b.id = r.booking_id
+          where r.id = $1 and b.status in ('confirmed', 'checked_in') for update of r`,
+        [id],
+      )
+    ).rows[0];
+    if (!r || r.status === 'cancelled') throw new ApiError('not_found', 'This match is no longer available.');
+    if (r.user_id === userId) throw new ApiError('forbidden', 'This is your own match.');
+    if (r.type === 'opponent') throw new ApiError('forbidden', 'A team game has one opponent team; there are no extra spots to ask for.');
+    if (kickoff(r) - Date.now() < CLOSE_BEFORE_MIN * 60_000) throw new ApiError('forbidden', 'Requests have closed for this game.');
+    const m = (
+      await c.query<{ status: string; spots: number }>(
+        'select status, spots from player_request_members where request_id = $1 and user_id = $2 for update',
+        [id, userId],
+      )
+    ).rows[0];
+    if (!m || m.status !== 'paid')
+      throw new ApiError('forbidden', 'Join the squad first. You can ask for more spots once the organiser accepts you.');
+    if (r.status === 'paused') throw new ApiError('forbidden', 'The organiser has paused new requests.');
+    const free = r.spots_total - (await spotsTaken(c, id));
+    if (free <= 0) throw new ApiError('conflict', 'This game is full.');
+    if (extra > free)
+      throw new ApiError('conflict', `Only ${free} ${free === 1 ? 'spot is' : 'spots are'} left. Lower the number and try again.`);
+    await c.query('update player_request_members set extra_spots = $3, extra_at = now() where request_id = $1 and user_id = $2', [
+      id,
+      userId,
+      extra,
+    ]);
+    const who = (await c.query<{ name: string }>('select name from users where id = $1', [userId])).rows[0]?.name ?? 'A player';
+    await notify(
+      c,
+      r.user_id,
+      'Request for more spots',
+      `${who} wants ${extra} more ${extra === 1 ? 'spot' : 'spots'} in "${r.title}" (has ${m.spots} now).`,
+      { type: 'match_request', matchId: id },
+    );
+  });
+  return getMatch(userId, id);
+}
+
+/** Take back a request for more spots that the organiser hasn't answered yet. */
+export async function cancelMoreSpots(userId: string, id: string) {
+  await q("update player_request_members set extra_spots = 0, extra_at = null where request_id = $1 and user_id = $2 and status = 'paid'", [
+    id,
+    userId,
+  ]);
   return getMatch(userId, id);
 }
 
@@ -618,15 +851,28 @@ export async function withdraw(userId: string, id: string) {
     ).rows[0];
     if (!r || r.status === 'cancelled') return;
     if (kickoff(r) <= Date.now()) throw new ApiError('forbidden', 'This game has already started.');
-    await c.query("update player_request_members set status = 'withdrawn' where request_id = $1 and user_id = $2", [id, userId]);
-    const filled = (await c.query<{ n: number }>("select coalesce(sum(spots), 0)::int n from player_request_members where request_id = $1 and status = 'paid'", [id])).rows[0].n;
-    await c.query("update player_requests set spots_filled = $2, status = case when status = 'full' then 'open' else status end, updated_at = now() where id = $1", [id, filled]);
+    await c.query(
+      "update player_request_members set status = 'withdrawn', extra_spots = 0, extra_at = null where request_id = $1 and user_id = $2",
+      [id, userId],
+    );
+    const filled = (
+      await c.query<{ n: number }>(
+        "select coalesce(sum(spots), 0)::int n from player_request_members where request_id = $1 and status = 'paid'",
+        [id],
+      )
+    ).rows[0].n;
+    await c.query(
+      "update player_requests set spots_filled = $2, status = case when status = 'full' then 'open' else status end, updated_at = now() where id = $1",
+      [id, filled],
+    );
     const who = (await c.query<{ name: string }>('select name from users where id = $1', [userId])).rows[0]?.name ?? 'A player';
     await notify(
       c,
       r.user_id,
       r.type === 'opponent' ? 'Your opponent pulled out' : 'A player left',
-      r.type === 'opponent' ? `${m.team_name ?? who} can't play "${r.title}" any more. Your post is open again.` : `${who} left "${r.title}". The spot is open again.`,
+      r.type === 'opponent'
+        ? `${m.team_name ?? who} can't play "${r.title}" any more. Your post is open again.`
+        : `${who} left "${r.title}". The spot is open again.`,
       { type: 'match_member_left', matchId: id },
     );
   });
@@ -641,22 +887,43 @@ export async function expireUnpaid() {
       returning m.request_id, m.user_id`,
   );
   for (const g of gone)
-    await notify({ query: (s, p) => q(s, p as unknown[]) }, g.user_id, 'Spot released', 'The time to pay for your spot ran out, so it went back to the game.', {
-      type: 'match_expired',
-      matchId: g.request_id,
-    });
+    await notify(
+      { query: (s, p) => q(s, p as unknown[]) },
+      g.user_id,
+      'Spot released',
+      'The time to pay for your spot ran out, so it went back to the game.',
+      {
+        type: 'match_expired',
+        matchId: g.request_id,
+      },
+    );
   return gone.length;
 }
 
 /** The organiser cancelled the booking: the match is off; anyone who paid is flagged for a refund. */
 export async function onBookingCancelled(bookingId: string) {
-  const r = await one<{ id: string }>("update player_requests set status = 'cancelled', updated_at = now() where booking_id = $1 and status <> 'cancelled' returning id", [bookingId]);
+  const r = await one<{ id: string }>(
+    "update player_requests set status = 'cancelled', updated_at = now() where booking_id = $1 and status <> 'cancelled' returning id",
+    [bookingId],
+  );
   if (!r) return;
-  const paid = await q<{ user_id: string }>("select user_id from player_request_members where request_id = $1 and status in ('paid', 'accepted', 'pending')", [r.id]);
-  await q("update payments set status = 'refund_required', updated_at = now() where match_id = $1 and kind = 'share' and status = 'completed'", [r.id]);
+  const paid = await q<{ user_id: string }>(
+    "select user_id from player_request_members where request_id = $1 and status in ('paid', 'accepted', 'pending')",
+    [r.id],
+  );
+  await q(
+    "update payments set status = 'refund_required', updated_at = now() where match_id = $1 and kind = 'share' and status = 'completed'",
+    [r.id],
+  );
   for (const p of paid)
-    await notify({ query: (s, x) => q(s, x as unknown[]) }, p.user_id, 'Game cancelled', "The organiser cancelled this game. If you paid, a full refund is on its way.", {
-      type: 'match_cancelled',
-      matchId: r.id,
-    });
+    await notify(
+      { query: (s, x) => q(s, x as unknown[]) },
+      p.user_id,
+      'Game cancelled',
+      'The organiser cancelled this game. If you paid, a full refund is on its way.',
+      {
+        type: 'match_cancelled',
+        matchId: r.id,
+      },
+    );
 }

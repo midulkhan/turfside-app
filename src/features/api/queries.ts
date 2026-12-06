@@ -418,6 +418,18 @@ export function useLeaveMatch() {
   });
 }
 
+/** Ask for more spots in a squad you're in (`spots` > 0), or take the ask back (`spots` = 0). */
+export function useMoreSpots() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, spots }: { id: string; spots: number }) => (spots > 0 ? api.askMoreSpots(id, spots) : api.cancelMoreSpots(id)),
+    onSuccess: (m) => {
+      qc.setQueryData(qk.match(m.id), m);
+      touchMatches(qc, m.id);
+    },
+  });
+}
+
 export function useDecideRequest(id: string) {
   const qc = useQueryClient();
   return useMutation({

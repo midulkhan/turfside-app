@@ -247,3 +247,54 @@ d('find players', () => {
     expect(((await call('GET', '/v1/me/notifications', undefined, p1.accessToken)).json as Json[]).some((x) => x.data?.type === 'match_cancelled')).toBe(true);
   });
 });
+
+d('more spots for a player already in the squad', () => {
+  it('ask → organiser accepts → spots add up; decline and cancel keep what they had', async () => {
+    const [host, pl, other] = await Promise.all([newUser('Host More'), newUser('Player More'), newUser('Not In')]);
+    const booking = await paidBooking(host.accessToken, 'v_kickoff_uttara', 7);
+    const made = await call('POST', '/v1/matches', { bookingId: booking, level: 'casual', openSpots: 5, sharePhone: true }, host.accessToken);
+    expect(made.status, JSON.stringify(made.json)).toBe(200);
+    const id = made.json.id as string;
+    // Not in the squad yet: can't ask for "more".
+    expect((await call('POST', `/v1/matches/${id}/more`, { spots: 1 }, pl.accessToken)).status).toBe(403);
+    await call('POST', `/v1/matches/${id}/join`, { spots: 2, sharePhone: true }, pl.accessToken);
+    await call('POST', `/v1/matches/${id}/requests/${pl.user.id}/accept`, undefined, host.accessToken);
+
+    // Too many, then a fair ask: the organiser sees it as a request, marked "more".
+    expect((await call('POST', `/v1/matches/${id}/more`, { spots: 4 }, pl.accessToken)).status).toBe(409);
+    const asked = await call('POST', `/v1/matches/${id}/more`, { spots: 2 }, pl.accessToken);
+    expect(asked.status, JSON.stringify(asked.json)).toBe(200);
+    expect(asked.json).toMatchObject({ my: 'paid', mySpots: 2, myExtraSpots: 2, spotsLeft: 3 });
+    let managed = (await call('GET', `/v1/matches/${id}/manage`, undefined, host.accessToken)).json;
+    expect(managed.requests).toEqual([expect.objectContaining({ userId: pl.user.id, spots: 2, more: true, currentSpots: 2 })]);
+    const note = ((await call('GET', '/v1/me/notifications', undefined, host.accessToken)).json as Json[]).find((x) => x.title === 'Request for more spots');
+    expect(note?.body).toContain('2 more spots');
+
+    // Taking it back removes the request.
+    expect((await call('DELETE', `/v1/matches/${id}/more`, undefined, pl.accessToken)).json.myExtraSpots).toBe(0);
+    expect((await call('GET', `/v1/matches/${id}/manage`, undefined, host.accessToken)).json.requests).toEqual([]);
+
+    // Declined: still 2 spots, request gone.
+    await call('POST', `/v1/matches/${id}/more`, { spots: 1 }, pl.accessToken);
+    await call('POST', `/v1/matches/${id}/requests/${pl.user.id}/decline`, undefined, host.accessToken);
+    expect((await call('GET', `/v1/matches/${id}`, undefined, pl.accessToken)).json).toMatchObject({ my: 'paid', mySpots: 2, myExtraSpots: 0 });
+
+    // Accepted: 2 + 2 = 4, the open spots go down, they're told the new total.
+    await call('POST', `/v1/matches/${id}/more`, { spots: 2 }, pl.accessToken);
+    const acc = await call('POST', `/v1/matches/${id}/requests/${pl.user.id}/accept`, undefined, host.accessToken);
+    expect(acc.status, JSON.stringify(acc.json)).toBe(200);
+    expect(acc.json.squad.find((x: Json) => x.userId === pl.user.id)).toMatchObject({ spots: 4, paid: true });
+    expect(acc.json.requests).toEqual([]);
+    const after = (await call('GET', `/v1/matches/${id}`, undefined, pl.accessToken)).json;
+    expect(after).toMatchObject({ my: 'paid', mySpots: 4, myExtraSpots: 0, spotsLeft: 1 });
+    const told = ((await call('GET', '/v1/me/notifications', undefined, pl.accessToken)).json as Json[]).find((x) => x.title === 'More spots confirmed');
+    expect(told?.body).toContain('4 spots');
+    // Someone else still sees only the one spot left.
+    expect((await call('GET', `/v1/matches/${id}`, undefined, other.accessToken)).json.spotsLeft).toBe(1);
+    // Leaving gives all four back.
+    const left = await call('DELETE', `/v1/matches/${id}/join`, undefined, pl.accessToken);
+    expect(left.json.spotsLeft).toBe(5);
+    managed = (await call('GET', `/v1/matches/${id}/manage`, undefined, host.accessToken)).json;
+    expect(managed.squad).toEqual([]);
+  });
+});

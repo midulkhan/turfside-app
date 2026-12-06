@@ -9,6 +9,7 @@ import { Alert } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Overline, ScreenHeader } from '@/components/ui/headers';
+import { formatPhone } from '@/components/match/contact-row';
 import { EmailConfirm } from '@/components/auth/email-confirm';
 import { Input, PhoneInput } from '@/components/ui/input';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
@@ -21,7 +22,7 @@ import { isBdMobile, isName } from '@/lib/validation';
 import { createStyles } from '@/theme/styles';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 
-const pretty = (p: string) => (p.length === 10 ? `+880 ${p.slice(0, 4)} ${p.slice(4)}` : `+880 ${p}`);
+const pretty = (p: string) => formatPhone(p);
 
 /** Edit your name, and change your mobile number (confirmed with a code from your email). */
 export default function EditProfile() {

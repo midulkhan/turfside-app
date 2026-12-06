@@ -384,7 +384,7 @@ export default function Checkout() {
   };
 
   const scrolled = useScrolled();
-  const phoneMasked = user?.phone ? `+880 ${user.phone.slice(0, 4)}••••${user.phone.slice(-2)}` : '';
+  const phoneMasked = user?.phone ? `0${user.phone.slice(0, 4)} ••••${user.phone.slice(-2)}` : '';
 
   return (
     <View style={styles.root}>

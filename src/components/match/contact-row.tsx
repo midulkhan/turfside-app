@@ -19,11 +19,10 @@ export function fullPhone(p: string) {
   return p;
 }
 
-/** "1762345908" / "+8801762345908" → "+880 1762 345 908" (readable; other formats are shown as they are). */
+/** "1762345908" / "+8801762345908" → "01762 345908": the full local number, as people write it. */
 export function formatPhone(p: string) {
-  const full = fullPhone(p);
-  const m = /^\+880(\d{4})(\d{3})(\d{3})$/.exec(full);
-  return m ? `+880 ${m[1]} ${m[2]} ${m[3]}` : p;
+  const m = /^\+880(1\d{3})(\d{6})$/.exec(fullPhone(p));
+  return m ? `0${m[1]} ${m[2]}` : p;
 }
 
 /** A tel: link that dials from any phone (with the country code). */
@@ -43,7 +42,7 @@ export function ContactRow({ name, phone, avatar, caption }: { name: string; pho
         <Text variant="bodyStrong" numberOfLines={1}>
           {name}
         </Text>
-        <Text variant="label" color={colors.textMuted} selectable>
+        <Text variant="label" color={colors.textMuted} selectable numberOfLines={1}>
           {formatPhone(phone)}
         </Text>
       </View>

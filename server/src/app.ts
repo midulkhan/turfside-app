@@ -899,6 +899,11 @@ export async function buildApp() {
     ),
   );
   app.delete('/v1/matches/:id/join', { preHandler: requireUser }, async (req) => matches.withdraw(req.user!.userId, matchId(req)));
+  // A confirmed player asks the organiser for more spots (more friends coming), or takes the ask back.
+  app.post('/v1/matches/:id/more', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
+    matches.askMoreSpots(req.user!.userId, matchId(req), parse(z.object({ spots: z.number().int().min(1).max(29) }), req.body ?? {}).spots),
+  );
+  app.delete('/v1/matches/:id/more', { preHandler: requireUser }, async (req) => matches.cancelMoreSpots(req.user!.userId, matchId(req)));
   app.post('/v1/matches/:id/pay', { preHandler: requireUser, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
     const { returnUrl } = parse(z.object({ returnUrl: z.string().max(300).optional() }), req.body ?? {});
     return payments.startSharePayment(req.user!.userId, matchId(req), idem(req) ?? '', returnUrl);

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import * as api from '@/features/api/client';
@@ -118,6 +119,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await tokens.clear();
     await clearUserData();
     setUser(null);
+    // Back to the home page, so signing in again starts there and not on the page they left.
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/explore');
   }, []);
 
   const updateUser = useCallback((u: User) => {

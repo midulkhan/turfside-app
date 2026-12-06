@@ -5,7 +5,19 @@ import { Linking, Pressable, RefreshControl, ScrollView, Share, View } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Alert } from '@/components/ui/dialog';
-import { SquadBar, Tag, VersusCard, VsTag, isOpponent, matchTitle, levelLabel, positionLabel, shareMatchContent, versusLabel, whenLabel } from '@/components/match/match-ui';
+import {
+  SquadBar,
+  Tag,
+  VersusCard,
+  VsTag,
+  isOpponent,
+  matchTitle,
+  levelLabel,
+  positionLabel,
+  shareMatchContent,
+  versusLabel,
+  whenLabel,
+} from '@/components/match/match-ui';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -16,6 +28,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { ErrorState } from '@/components/ui/states';
+import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
 import { useDecideRequest, useMatchManage, useUpdateMatch } from '@/features/api/queries';
 import { useLiveMatch, useRefreshAt } from '@/features/api/realtime';
@@ -55,7 +68,21 @@ export default function ManageMatch() {
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.ink} />}
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[8] }]}
           showsVerticalScrollIndicator={false}>
-          {m ? <Body m={m} onEditTitle={() => setEditing(true)} pausing={update.isPending} onPause={(p) => update.mutate({ paused: p }, { onError: (e) => Alert.alert(p ? 'Could not pause it' : 'Could not open it again', e.message) })} /> : <Loading />}
+          {m ? (
+            <Body
+              m={m}
+              onEditTitle={() => setEditing(true)}
+              pausing={update.isPending}
+              onPause={(p) =>
+                update.mutate(
+                  { paused: p },
+                  { onError: (e) => Alert.alert(p ? 'Could not pause it' : 'Could not open it again', e.message) },
+                )
+              }
+            />
+          ) : (
+            <Loading />
+          )}
         </ScrollView>
       )}
       <TitleSheet
@@ -63,7 +90,9 @@ export default function ManageMatch() {
         initial={m?.title ?? ''}
         saving={update.isPending}
         onClose={() => setEditing(false)}
-        onSave={(title) => update.mutate({ title }, { onSuccess: () => setEditing(false), onError: (e) => Alert.alert('Could not rename', e.message) })}
+        onSave={(title) =>
+          update.mutate({ title }, { onSuccess: () => setEditing(false), onError: (e) => Alert.alert('Could not rename', e.message) })
+        }
       />
     </View>
   );
@@ -108,7 +137,17 @@ function StatusPill({ status, opponent }: { status: MatchManage['status']; oppon
   );
 }
 
-function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitle: () => void; onPause: (paused: boolean) => void; pausing: boolean }) {
+function Body({
+  m,
+  onEditTitle,
+  onPause,
+  pausing,
+}: {
+  m: MatchManage;
+  onEditTitle: () => void;
+  onPause: (paused: boolean) => void;
+  pausing: boolean;
+}) {
   const decide = useDecideRequest(m.id);
   const reserved = m.squad.filter((s) => !s.paid).length;
   const canPause = m.status === 'open' || m.status === 'paused';
@@ -172,7 +211,12 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
 
       {/* The match */}
       <Card style={styles.matchCard}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Rename ${m.title}`} onPress={onEditTitle} style={styles.titleRow} hitSlop={6}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Rename ${m.title}`}
+          onPress={onEditTitle}
+          style={styles.titleRow}
+          hitSlop={6}>
           <Text variant="h2" numberOfLines={1} style={styles.titleText}>
             {matchTitle(m)}
           </Text>
@@ -185,7 +229,13 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
             right={
               opponentTeam
                 ? { name: opponentTeam.teamName ?? opponentTeam.name, caption: `Captain ${opponentTeam.name}`, avatar: opponentTeam }
-                : { name: 'Opponent?', caption: m.requests.length ? `${m.requests.length} challenge${m.requests.length === 1 ? '' : 's'} waiting` : 'Waiting for challenges', muted: true }
+                : {
+                    name: 'Opponent?',
+                    caption: m.requests.length
+                      ? `${m.requests.length} challenge${m.requests.length === 1 ? '' : 's'} waiting`
+                      : 'Waiting for challenges',
+                    muted: true,
+                  }
             }
           />
         ) : (
@@ -246,10 +296,12 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
                   </Text>
                   {p.teamName ? null : <SpotsTag n={p.spots} />}
                 </View>
-                <Text variant="label" color={colors.textMuted} numberOfLines={1}>
-                  {p.teamName
-                    ? `Captain ${p.name} · ${levelLabel(p.level)}`
-                    : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
+                <Text variant="label" color={p.more ? colors.limeText : colors.textMuted}>
+                  {p.more
+                    ? `Already in · wants ${p.spots} more (has ${p.currentSpots ?? 1})`
+                    : p.teamName
+                      ? `Captain ${p.name} · ${levelLabel(p.level)}`
+                      : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
                 </Text>
                 <Text variant="caption" color={colors.textMuted}>
                   {p.games === 0 ? 'New player' : p.games === 1 ? '1 game played' : `${p.games} games played`}
@@ -257,8 +309,21 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
               </View>
             </View>
             <View style={styles.decide}>
-              <Button label="Decline" variant="outline" small onPress={() => answer(p, false)} disabled={decide.isPending} style={styles.flex} />
-              <Button label="Accept" small onPress={() => answer(p, true)} disabled={decide.isPending || m.spotsLeft < (p.spots ?? 1)} style={styles.flex} />
+              <Button
+                label="Decline"
+                variant="outline"
+                small
+                onPress={() => answer(p, false)}
+                disabled={decide.isPending}
+                style={styles.flex}
+              />
+              <Button
+                label="Accept"
+                small
+                onPress={() => answer(p, true)}
+                disabled={decide.isPending || m.spotsLeft < (p.spots ?? 1)}
+                style={styles.flex}
+              />
             </View>
           </Card>
         ))
@@ -266,7 +331,9 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
         <Card style={styles.emptyCard}>
           <UsersRound size={20} color={colors.textMuted} strokeWidth={1.8} />
           <Text variant="label" color={colors.textMuted} style={styles.flex}>
-            {opp ? 'No challenges yet. Share your post so teams nearby see it.' : 'No requests yet. Share the invite to fill your spots faster.'}
+            {opp
+              ? 'No challenges yet. Share your post so teams nearby see it.'
+              : 'No requests yet. Share the invite to fill your spots faster.'}
           </Text>
         </Card>
       )}
@@ -295,9 +362,7 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
                     {p.teamName ?? p.name}
                   </Text>
                   <Text variant="label" color={colors.textMuted} numberOfLines={1}>
-                    {p.teamName
-                      ? `Captain ${p.name}`
-                      : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
+                    {p.teamName ? `Captain ${p.name}` : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
                   </Text>
                 </View>
                 {p.teamName ? null : <SpotsTag n={p.spots} always />}
@@ -310,17 +375,14 @@ function Body({ m, onEditTitle, onPause, pausing }: { m: MatchManage; onEditTitl
                 </View>
                 {/* Their number appears once you accept them (they agreed when asking). Only you see it. */}
                 {p.phone ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Call ${p.name}`}
-                    hitSlop={8}
+                  // A round call button: tapping it dials them straight away.
+                  <IconButton
+                    icon={Phone}
+                    label={`Call ${p.name}, ${formatPhone(p.phone)}`}
+                    variant="lime"
+                    size={40}
                     onPress={() => Linking.openURL(telLink(p.phone!))}
-                    style={({ pressed }) => [styles.call, pressed && styles.callPressed]}>
-                    <Phone size={14} color={colors.ink} strokeWidth={2} />
-                    <Text variant="label" numberOfLines={1}>
-                      {formatPhone(p.phone)}
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             </Card>
@@ -356,7 +418,19 @@ function Loading() {
   );
 }
 
-function TitleSheet({ visible, initial, saving, onClose, onSave }: { visible: boolean; initial: string; saving: boolean; onClose: () => void; onSave: (t: string) => void }) {
+function TitleSheet({
+  visible,
+  initial,
+  saving,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  initial: string;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (t: string) => void;
+}) {
   const [value, setValue] = useState(initial);
   const [shown, setShown] = useState(visible);
   if (visible !== shown) {
@@ -368,7 +442,15 @@ function TitleSheet({ visible, initial, saving, onClose, onSave }: { visible: bo
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.sheet}>
         <Text variant="h2">Match name</Text>
-        <Input value={value} onChangeText={setValue} maxLength={60} placeholder="e.g., Friday night crew" autoFocus returnKeyType="done" onSubmitEditing={() => ok && onSave(value.trim())} />
+        <Input
+          value={value}
+          onChangeText={setValue}
+          maxLength={60}
+          placeholder="e.g., Friday night crew"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={() => ok && onSave(value.trim())}
+        />
         <Button label="Save" onPress={() => onSave(value.trim())} disabled={!ok} loading={saving} />
       </View>
     </Sheet>
@@ -384,7 +466,16 @@ const styles = createStyles(() => ({
   spotsTagText: { fontFamily: font.semibold },
   content: { paddingHorizontal: gutter, paddingTop: space[3], gap: space[3] },
   loading: { gap: space[4] },
-  pill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.limeSoft },
+  pill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeSoft,
+  },
   pillMuted: { backgroundColor: colors.surfaceMuted },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.limeText },
   dotMuted: { backgroundColor: colors.textMuted },
@@ -407,18 +498,6 @@ const styles = createStyles(() => ({
   member: { gap: space[3] },
   // Lines up with the name (avatar 44 + gap).
   memberFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2], marginLeft: 44 + space[3] },
-  call: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: space[3],
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexShrink: 1,
-  },
-  callPressed: { backgroundColor: colors.surfaceMuted },
   request: { gap: space[3] },
   decide: { flexDirection: 'row', gap: space[3] },
   emptyCard: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
