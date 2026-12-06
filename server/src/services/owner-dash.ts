@@ -558,8 +558,13 @@ async function newCode(c: PoolClient, day: string) {
 }
 
 /** `actorId`: who added it (the owner, or a staff member working for them). */
-/** A walk-in this Idempotency-Key already made (the first week's ticket, and its weekly series). */
-type WalkinKey = { bookingId?: string; seriesId?: string | null };
+/**
+ * A walk-in this Idempotency-Key already made: the first week's ticket and its weekly series. A weekly
+ * booking also keeps what was asked (`body`) until every week has been tried (`done`), so a retry after
+ * a lost answer or a crash part-way finishes the missing weeks instead of stopping at the first.
+ */
+type Skipped = { day: string; reason: string }[];
+type WalkinKey = { bookingId?: string; seriesId?: string | null; body?: z.infer<typeof walkinInput>; done?: boolean; skipped?: Skipped };
 class AlreadyMade extends Error {
   constructor(readonly stored: WalkinKey) {
     super('already made');
@@ -570,26 +575,61 @@ type KeyRow = { user_id: string | null; route: string; response: WalkinKey };
 function sameCaller(prev: KeyRow | undefined, actorId: string) {
   if (prev && (prev.user_id !== actorId || prev.route !== 'owner-walkin')) throw new ApiError('conflict', 'This request key was already used.');
 }
-async function replayWalkin(ownerId: string, stored: WalkinKey) {
+type WalkinResult = {
+  bookings: Awaited<ReturnType<typeof getBooking>>[];
+  series?: { id: string; weeks: number; skipped: Skipped };
+};
+async function replayWalkin(ownerId: string, stored: WalkinKey, actorId: string, key: string): Promise<WalkinResult> {
   // Keys saved before Dec 2026 hold the whole answer.
-  if (!stored.bookingId) return stored as unknown as Awaited<ReturnType<typeof createWalkin>>;
+  if (!stored.bookingId) return stored as unknown as WalkinResult;
+  let skipped = stored.skipped ?? [];
+  if (stored.seriesId && stored.body && !stored.done) {
+    // The weekly series was cut short: try the weeks that aren't there yet.
+    const v = await getOwnedVenueRow(ownerId, stored.body.venueId);
+    skipped = await laterWeeks(ownerId, v, stored.body, stored.seriesId, actorId, key);
+  }
   const weeks = stored.seriesId ? Number((await one<{ n: string }>('select count(*) n from orders where series_id = $1', [stored.seriesId]))?.n ?? 1) : 0;
-  return { bookings: [await getBooking(ownerId, stored.bookingId)], ...(stored.seriesId ? { series: { id: stored.seriesId, weeks, skipped: [] as { day: string; reason: string }[] } } : {}) };
+  return { bookings: [await getBooking(ownerId, stored.bookingId)], ...(stored.seriesId ? { series: { id: stored.seriesId, weeks, skipped } } : {}) };
+}
+
+/**
+ * Weeks 2..n of a weekly walk-in: each its own booking; a week that's taken or closed is skipped and
+ * reported. A week the series already has is left as it is, so running this again only fills gaps.
+ * With a key, the outcome is saved on it once every week has been tried.
+ */
+async function laterWeeks(
+  ownerId: string,
+  v: Awaited<ReturnType<typeof getOwnedVenueRow>>,
+  b: z.infer<typeof walkinInput>,
+  seriesId: string,
+  actorId: string,
+  key?: string,
+) {
+  const skipped: Skipped = [];
+  for (let k = 1; k < (b.repeatWeeks ?? 1); k++) {
+    const day = addDays(b.day, 7 * k);
+    try {
+      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0, actorId);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      skipped.push({ day, reason: e.message });
+    }
+  }
+  if (key)
+    await q(`update idempotency_keys set response = response || $2::jsonb where key = $1`, [key, JSON.stringify({ done: true, skipped })]);
+  return skipped;
 }
 
 /**
  * `key`: the app's Idempotency-Key. It is saved in the first week's own transaction, so a retry after
  * a lost answer gets the walk-in that was made, never a second one.
  */
-export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>, actorId: string = ownerId, key?: string): Promise<{
-  bookings: Awaited<ReturnType<typeof getBooking>>[];
-  series?: { id: string; weeks: number; skipped: { day: string; reason: string }[] };
-}> {
+export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInput>, actorId: string = ownerId, key?: string): Promise<WalkinResult> {
   if (key && !IDEM_KEY.test(key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
   if (key) {
     const prev = await one<KeyRow>('select user_id, route, response from idempotency_keys where key = $1', [key]);
     sameCaller(prev ?? undefined, actorId);
-    if (prev) return replayWalkin(ownerId, prev.response);
+    if (prev) return replayWalkin(ownerId, prev.response, actorId, key);
   }
   const v = await getOwnedVenueRow(ownerId, b.venueId);
   const today = dhakaToday();
@@ -602,29 +642,17 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   try {
     ids = await walkinOn(ownerId, v, b, b.day, seriesId, b.paid == null ? null : Math.round(b.paid * 100), actorId, key);
   } catch (e) {
-    if (e instanceof AlreadyMade) return replayWalkin(ownerId, e.stored); // the same key, at the same moment
+    if (e instanceof AlreadyMade) return replayWalkin(ownerId, e.stored, actorId, key!); // the same key, at the same moment
     throw e;
   }
-  // Later weeks: each its own booking; a week that's taken or closed is skipped and reported.
-  const skipped: { day: string; reason: string }[] = [];
-  let made = 1;
-  for (let k = 1; k < weeks; k++) {
-    const day = addDays(b.day, 7 * k);
-    try {
-      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0, actorId);
-      made++;
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      skipped.push({ day, reason: e.message });
-    }
-  }
+  const skipped = seriesId ? await laterWeeks(ownerId, v, b, seriesId, actorId, key) : [];
   // The customer's ticket email (with the PDF): in the background, so the owner isn't kept waiting.
   // A weekly booking emails the first week now; the rest are in the app and on the reminder.
   void sendWalkinTicket(ids);
   // All the slots are one ticket (one QR, one link): returned once, with every time on it.
   return {
     bookings: [await getBooking(ownerId, ids[0]!)],
-    ...(seriesId ? { series: { id: seriesId, weeks: made, skipped } } : {}),
+    ...(seriesId ? { series: { id: seriesId, weeks: weeks - skipped.length, skipped } } : {}),
   };
 }
 
@@ -665,6 +693,14 @@ async function walkinOn(
       if (prev) throw new AlreadyMade(prev.response);
     }
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
+    if (seriesId && !key) {
+      // A later week this series already has (a retry finishing the series): keep it.
+      const have = await c.query<{ id: string }>(
+        `select b.id from bookings b join orders o on o.id = b.order_id where o.series_id = $1 and b.day = $2 order by b.start_min`,
+        [seriesId, day],
+      );
+      if (have.rowCount) return have.rows.map((r) => r.id);
+    }
     const player = await playerFor(c, b.guestPhone, b.guestEmail);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (
@@ -725,7 +761,7 @@ async function walkinOn(
       amount: charged / 100,
       player: !!player,
     });
-    if (key) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [key, actorId, 'owner-walkin', JSON.stringify({ bookingId: out[0], seriesId })]);
+    if (key) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [key, actorId, 'owner-walkin', JSON.stringify(seriesId ? { bookingId: out[0], seriesId, body: b, done: false } : { bookingId: out[0], seriesId })]);
     return out;
   });
 }
@@ -1736,15 +1772,25 @@ export const collectInput = z.object({
   due: z.number().min(0).max(1_000_000).optional(),
 });
 
+type CollectKey = { user_id: string | null; route: string; response: { bookingId: string; amount?: number | null; due?: number | null } };
+/** A key is one collection: the same caller, booking and amounts. Keys from before Dec 2026 hold no amounts. */
+function sameCollect(prev: CollectKey, actor: string, id: string, amount?: number, due?: number) {
+  const r = prev.response;
+  const differs = 'amount' in r && ((r.amount ?? null) !== (amount ?? null) || (r.due ?? null) !== (due ?? null));
+  if (prev.user_id !== actor || prev.route !== `owner-collect:${id}` || differs) throw new ApiError('conflict', 'This request key was already used.');
+}
+
 /** Record money the customer paid at the turf for a walk-in (an advance, then the rest). */
 export async function collectPayment(ownerId: string, id: string, amount?: number, opts: { due?: number; actorId?: string; key?: string } = {}) {
   const actor = opts.actorId ?? ownerId;
   // A retry of a tap whose answer was lost (Idempotency-Key): the receipt it made, not a second payment.
   if (opts.key && !IDEM_KEY.test(opts.key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
   if (opts.key) {
-    const prev = await one<{ user_id: string | null; route: string }>('select user_id, route from idempotency_keys where key = $1', [opts.key]);
-    if (prev && (prev.user_id !== actor || prev.route !== `owner-collect:${id}`)) throw new ApiError('conflict', 'This request key was already used.');
-    if (prev) return getBooking(ownerId, id);
+    const prev = await one<CollectKey>('select user_id, route, response from idempotency_keys where key = $1', [opts.key]);
+    if (prev) {
+      sameCollect(prev, actor, id, amount, opts.due);
+      return getBooking(ownerId, id);
+    }
   }
   const b = await getBooking(ownerId, id);
   if (b.source !== 'walkin' || !b.orderId) throw new ApiError('invalid', 'Only bookings you added are paid at the counter.');
@@ -1754,8 +1800,17 @@ export async function collectPayment(ownerId: string, id: string, amount?: numbe
   const r = await tx(async (c) => {
     if (opts.key) {
       await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${opts.key}`]);
-      if ((await c.query('select 1 from idempotency_keys where key = $1', [opts.key])).rowCount) return { replay: true };
-      await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [opts.key, actor, `owner-collect:${id}`, JSON.stringify({ bookingId: id })]);
+      const prev = (await c.query<CollectKey>('select user_id, route, response from idempotency_keys where key = $1', [opts.key])).rows[0];
+      if (prev) {
+        sameCollect(prev, actor, id, amount, opts.due);
+        return { replay: true };
+      }
+      await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [
+        opts.key,
+        actor,
+        `owner-collect:${id}`,
+        JSON.stringify({ bookingId: id, amount: amount ?? null, due: opts.due ?? null }),
+      ]);
     }
     const o = (
       await c.query<{ id: string; due: string }>(

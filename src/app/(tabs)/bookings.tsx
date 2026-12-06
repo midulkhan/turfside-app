@@ -164,7 +164,7 @@ const BookingRow = memo(function BookingRow({ b }: { b: Booking; today: string }
       title={b.venue.name}
       lines={whenLines(times)}
       status={live ? OPEN() : CLOSED()}
-      amount={formatTaka(b.amountPaid)}
+      amount={formatTaka(b.totalPaid ?? b.amountPaid)}
       onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
       label={`${b.venue.name}, ${timesText(times)}, ${live ? 'open' : 'closed'}`}
       // "Book again" goes to the turf itself, not this booking.

@@ -263,12 +263,13 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
       // A rotated token coming back. If the token it was swapped for has never been used, the phone
       // just never got the answer (bad network, app sent to the background, a timeout, two refreshes
       // at once): carry on from that one instead of signing the player out.
-      const next = (
-        await c.query<{ id: string; expires_at: Date; revoked_at: Date | null; replaced_by: string | null }>(
-          `select id, expires_at, revoked_at, replaced_by from ${S} where id = $1 for update`,
-          [s.replaced_by],
-        )
-      ).rows[0];
+      // Each later answer can be lost too (A→B lost, retry A→C lost, retry A again): follow the swaps
+      // made for retries (rotated_on_retry: that token never reached the phone) to the newest one.
+      type Next = { id: string; expires_at: Date; revoked_at: Date | null; replaced_by: string | null; rotated_on_retry: boolean };
+      const load = async (id: string) =>
+        (await c.query<Next>(`select id, expires_at, revoked_at, replaced_by, rotated_on_retry from ${S} where id = $1 for update`, [id])).rows[0];
+      let next = await load(s.replaced_by);
+      for (let hops = 0; next?.replaced_by && next.rotated_on_retry && hops < 10; hops++) next = await load(next.replaced_by);
       // Only shortly after the swap (a retry, not a token found later) and while both are unexpired.
       const recent = !!s.revoked_at && Date.now() - new Date(s.revoked_at).getTime() < RETRY_GRACE_MS;
       if (next && !next.replaced_by && !next.revoked_at && recent && new Date(s.expires_at) > new Date() && new Date(next.expires_at) > new Date()) {
@@ -292,7 +293,7 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
         [u.id, sha256(refreshToken), REFRESH_DAYS, meta.ua?.slice(0, 200) ?? null, meta.ip, meta.device ?? null],
       )
     ).rows[0]!;
-    await c.query(`update ${S} set replaced_by = $2, revoked_at = now() where id = $1`, [from, next.id]);
+    await c.query(`update ${S} set replaced_by = $2, revoked_at = now(), rotated_on_retry = $3 where id = $1`, [from, next.id, from !== s.id]);
     // The phone's push registration belongs to the login, not to one rotation of it: carry it over,
     // or pushes stop a few minutes after opening the app (the old session reads as signed out).
     await c.query(`update ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} set session_id = $2 where session_id = any($1::uuid[])`, [

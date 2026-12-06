@@ -232,7 +232,7 @@ export default function BookingTicket() {
               <View style={styles.paid}>
                 <Check size={20} color={colors.charcoal} strokeWidth={2.6} />
                 <Text variant="bodyStrong" color={colors.charcoal} style={styles.flex}>
-                  Paid {formatTaka(b.amountPaid)}
+                  Paid {formatTaka(b.totalPaid ?? b.amountPaid)}
                 </Text>
                 <Text variant="label" color={colors.charcoal} style={styles.onLimeMuted}>
                   via {b.method}

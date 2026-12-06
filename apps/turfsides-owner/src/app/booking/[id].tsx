@@ -54,7 +54,8 @@ export default function BookingDetail() {
   const [part, setPart] = useState<string | null>(null);
   // One key per cash collection, kept across retries until the server answers for sure: a retry
   // after a lost answer gets that receipt back instead of recording the money twice.
-  const collectKey = useRef<string | null>(null);
+  /** The key for a collection whose answer hasn't come back, and what it asked for. */
+  const collectKey = useRef<{ key: string; ask: string } | null>(null);
   const staff = useIsStaff();
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
@@ -76,9 +77,12 @@ export default function BookingDetail() {
   const done = (text: string) => setMsg({ tone: 'lime', text });
   const fail = (e: Error) => setMsg({ tone: 'orange', text: e.message });
   const collectNow = (a: { amount?: number; due?: number }, ok: (r: Booking) => void) => {
-    collectKey.current ??= newIdempotencyKey();
+    // A retry of the same collection keeps its key; a different amount is a new collection (the
+    // balance it sends then stops it if the first one did go through).
+    const ask = JSON.stringify([a.amount ?? null, a.due ?? null]);
+    if (collectKey.current?.ask !== ask) collectKey.current = { key: newIdempotencyKey(), ask };
     collect.mutate(
-      { id: b.id, ...a, key: collectKey.current },
+      { id: b.id, ...a, key: collectKey.current.key },
       {
         onSuccess: (r) => {
           collectKey.current = null;

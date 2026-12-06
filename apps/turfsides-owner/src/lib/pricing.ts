@@ -213,8 +213,12 @@ export type PerHour = {
 };
 /** The hourly rate to save for a field showing `shown` (its saved rate when unchanged). */
 export const hourlyFor = (len: number, o: OrigRate | undefined, shown: number) => (o && o.shown === shown ? o.hourly : Math.round((shown * 60) / len));
-/** The session price a field really stands for (the exact saved rate's share when unchanged; may have poisha). */
-export const exactSession = (len: number, o: OrigRate | undefined, shown: number) => (o && o.shown === shown ? (o.hourly * len) / 60 : shown);
+/**
+ * The session price a field really stands for: the share of the hourly rate that will be saved (its
+ * saved rate when unchanged, else the rounded rate), so the preview matches what players are charged.
+ * May have poisha.
+ */
+export const exactSession = (len: number, o: OrigRate | undefined, shown: number) => Math.round((hourlyFor(len, o, shown) * 100 * len) / 60) / 100; // the API rounds to whole poisha
 
 let seq = 0;
 export const uid = (p = 'x') => `${p}${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;

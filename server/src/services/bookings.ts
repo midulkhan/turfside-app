@@ -430,6 +430,16 @@ export async function getHold(userId: string, holdId: string) {
   return holdShape(o);
 }
 
+/** A paid app order's service fee in poisha: its total beyond the slots on it. */
+async function serviceFeeOf(orderId: string) {
+  const r = await one<{ fee: string }>(
+    `select greatest(0, o.total - coalesce((select sum(total) from bookings where order_id = o.id and status <> 'expired'), 0)) fee
+       from orders o where o.id = $1 and o.status = 'confirmed'`,
+    [orderId],
+  );
+  return Number(r?.fee ?? 0);
+}
+
 const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
 
 export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] = [], others: ReturnType<typeof otherTickets> = []) {
@@ -443,6 +453,8 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
   const total = merged ? run.reduce((t, x) => t + x.total, 0) : Number(b.total);
   // Walk-ins never go through the app: what the turf took so far (an advance leaves the rest due).
   const paid = b.source === 'walkin' ? Math.max(0, total - (await walkinDue(b.order_id, b.source))) : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total);
+  // The TurfSides service fee paid with an app booking: the order's charges beyond its slots.
+  const fee = b.source === 'walkin' || !b.order_id ? 0 : await serviceFeeOf(b.order_id);
   const v = await getVenueRow(b.venue_id).catch(() => null);
   const endAt = instant(lastTime.day, lastTime.end).getTime();
   const status = merged ? ticketStatus(run) : b.status === 'confirmed' && endAt < Date.now() ? 'completed' : b.status;
@@ -457,7 +469,12 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     end,
     /** Every time on this ticket, in order (one entry per block of back-to-back slots). */
     times,
+    /** Paid toward the turf's price (the service fee is not included; see `totalPaid`). */
     amountPaid: paid,
+    /** The TurfSides service fee paid with this booking (0 when there is none). */
+    serviceFee: fee,
+    /** Everything the player paid for this ticket: the turf's share and the service fee, as on the receipt. */
+    totalPaid: paid + fee,
     /** The ticket's full price; `dueAtVenue` is what's left to pay at the turf (partial payment). */
     total,
     dueAtVenue: Math.max(0, total - paid),
@@ -489,7 +506,7 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
               ...(times.length > 1 ? { slots: times.map(onCalendar).map((t) => ({ date: t.day, from: hhmm(t.start), to: hhmm(t.end) })) } : {}),
               name: holder.name,
               phone: maskPhone(holder.phone),
-              paid: paid / 100, // exact taka (৳1,562.50 stays 1562.5), like the public ticket
+              paid: (paid + fee) / 100, // exact taka (৳1,562.50 stays 1562.5), like the public ticket
               via: b.source === 'walkin' ? 'At the turf' : 'bKash',
               exp: Math.floor(endAt / 1000) + 6 * 3600,
             })

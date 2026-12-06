@@ -232,10 +232,17 @@ d('review fixes', () => {
     const c1 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 500, due: 1300 }, o.accessToken, { 'Idempotency-Key': ck });
     expect(c1.status, JSON.stringify(c1.json)).toBe(200);
     expect(c1.json.balance.due).toBe(800);
-    // The answer was lost; the screen now shows ৳800 due and the owner taps Save again (same key).
-    const c2 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 500, due: 800 }, o.accessToken, { 'Idempotency-Key': ck });
+    // The answer was lost and the owner taps Save again: the same key and amounts get that receipt.
+    const c2 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 500, due: 1300 }, o.accessToken, { 'Idempotency-Key': ck });
     expect(c2.status).toBe(200);
     expect(c2.json.balance.due).toBe(800);
+    // The same key with another amount is not that collection: refused, nothing recorded.
+    const c3 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 300, due: 1300 }, o.accessToken, { 'Idempotency-Key': ck });
+    expect(c3.status).toBe(409);
+    // A new key for it, still sending the old balance: the balance check stops it.
+    const c4 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 300, due: 1300 }, o.accessToken, { 'Idempotency-Key': randomUUID() });
+    expect(c4.status).toBe(409);
+    expect((await call('GET', `/v1/owner/bookings/${id}`, undefined, o.accessToken)).json.balance.due).toBe(800);
   });
 
   it('a walk-in cancelled part-way: money paid counts toward the time that stays', async () => {
@@ -270,5 +277,72 @@ d('review fixes', () => {
     }
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: p.refreshToken })).status).toBe(401);
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: r1.refreshToken })).status).toBe(200);
+  });
+
+  it('a weekly walk-in cut short: a retry with the same key makes the missing weeks', async () => {
+    const o = await newUser('owner');
+    const day = dayIn(2);
+    const v = await turf(o, day);
+    const key = randomUUID();
+    const body = { venueId: v.id, day, starts: [690], guestName: 'Weekly Guest', guestPhone: '01711000321', guestEmail: 'weekly@walkin.test', repeatWeeks: 3 };
+    const w = await call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': key });
+    expect(w.status, JSON.stringify(w.json)).toBe(200);
+    expect(w.json.series.weeks).toBe(3);
+    const series = w.json.series.id as string;
+    // As if the server stopped after week one: weeks 2 and 3 never made, the key not finished.
+    const c = await db();
+    try {
+      const later = (await c.query<{ order_id: string }>('select distinct b.order_id from bookings b join orders o on o.id = b.order_id where o.series_id = $1 and b.day > $2', [series, day])).rows.map((r) => r.order_id);
+      expect(later).toHaveLength(2);
+      await c.query('delete from bookings where order_id = any($1::uuid[])', [later]);
+      await c.query('delete from orders where id = any($1::uuid[])', [later]);
+      await c.query(`update idempotency_keys set response = response - 'skipped' || '{"done": false}'::jsonb where key = $1`, [key]);
+    } finally {
+      await c.end();
+    }
+    const [r1, r2] = await Promise.all([1, 2].map(() => call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': key })));
+    expect(r1.status, JSON.stringify(r1.json)).toBe(200);
+    expect(r2.status, JSON.stringify(r2.json)).toBe(200);
+    expect(r1.json.bookings[0].id).toBe(w.json.bookings[0].id);
+    expect(r1.json.series).toMatchObject({ id: series, weeks: 3, skipped: [] });
+    const c2 = await db();
+    try {
+      const n = (await c2.query<{ n: string }>('select count(*) n from orders where series_id = $1', [series])).rows[0]!.n;
+      expect(Number(n)).toBe(3); // two retries at once still made each week once
+    } finally {
+      await c2.end();
+    }
+    // Finished: a later retry just answers, with the same series.
+    const r3 = await call('POST', '/v1/owner/bookings', body, o.accessToken, { 'Idempotency-Key': key });
+    expect(r3.json.series).toMatchObject({ id: series, weeks: 3, skipped: [] });
+  });
+
+  it('two lost refresh answers in a row: the third try still keeps the player signed in', async () => {
+    const p = await newUser('player');
+    const b = await call('POST', '/v1/auth/refresh', { refreshToken: p.refreshToken }); // answer lost
+    const c = await call('POST', '/v1/auth/refresh', { refreshToken: p.refreshToken }); // lost too
+    expect([b.status, c.status]).toEqual([200, 200]);
+    const d3 = await call('POST', '/v1/auth/refresh', { refreshToken: p.refreshToken });
+    expect(d3.status, JSON.stringify(d3.json)).toBe(200);
+    const next = await call('POST', '/v1/auth/refresh', { refreshToken: d3.json.refreshToken });
+    expect(next.status).toBe(200);
+    expect((await call('GET', '/v1/me', undefined, next.json.accessToken)).status).toBe(200);
+    // Once the phone has really used a newer token, the old one coming back is a stolen copy.
+    expect((await call('POST', '/v1/auth/refresh', { refreshToken: p.refreshToken })).status).toBe(401);
+    expect((await call('POST', '/v1/auth/refresh', { refreshToken: next.json.refreshToken })).status).toBe(401);
+  });
+
+  it('a ticket shows everything paid: the turf price and the service fee', async () => {
+    const o = await newUser('owner');
+    const p = await newUser('player');
+    const v = await turf(o, dayIn(11));
+    const hold = await call('POST', '/v1/holds', { slotIds: [v.slots[3].id] }, p.accessToken);
+    const fee = ((hold.json.priceLines ?? hold.json.lines ?? []) as Json[]).find((l) => l.label === 'Service fee')?.amount ?? 0;
+    await call('DELETE', `/v1/holds/${hold.json.holdId}`, undefined, p.accessToken);
+    const { bookingId } = await pay(p.accessToken, [v.slots[3].id]);
+    const t = (await call('GET', `/v1/bookings/${bookingId}`, undefined, p.accessToken)).json;
+    expect(t.serviceFee).toBe(fee);
+    expect(t.totalPaid).toBe(t.amountPaid + fee);
+    expect(t.dueAtVenue).toBe(0);
   });
 });

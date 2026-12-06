@@ -113,7 +113,11 @@ export type Booking = {
   day: DayKey;
   start: number;
   end: number;
+  /** Paid toward the turf's price (no service fee). */
   amountPaid: Poisha;
+  /** The service fee paid with it, and everything paid (as on the receipt and email); older servers omit them. */
+  serviceFee?: Poisha;
+  totalPaid?: Poisha;
   /** The ticket's full price, and what's left to pay at the turf (partial payment; older servers omit them). */
   total?: Poisha;
   dueAtVenue?: Poisha;
