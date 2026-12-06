@@ -344,6 +344,38 @@ d('owner dashboard', () => {
     const x = await newUser('owner');
     expect((await call('POST', `/v1/owner/series/${w.json.series.id}/cancel`, {}, x.accessToken)).status).toBe(404);
   });
+  it('a weekly walk-in: later weeks paid now, or each paid at the turf', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const weekly = async (start: number, extra: Json) => {
+      const w = await call(
+        'POST',
+        '/v1/owner/bookings',
+        { venueId: v.id, day: dayIn(3), starts: [start], guestName: 'Weekly Team', guestPhone: '01711000556', guestEmail: 'weekly2@walkin.test', amount: 1500, repeatWeeks: 3, ...extra },
+        o.accessToken,
+      );
+      expect(w.status, JSON.stringify(w.json)).toBe(200);
+      const list = (await call('GET', `/v1/owner/bookings?venueId=${v.id}&group=ticket&sort=day_asc`, undefined, o.accessToken)).json.items as Json[];
+      return list.filter((b) => b.series?.id === w.json.series.id).map((b) => b.balance.due);
+    };
+    // Paid for every week now.
+    expect(await weekly(420, { laterWeeks: 'paid' })).toEqual([0, 0, 0]);
+    // Each week paid at the turf: this week fully paid now, the rest due.
+    expect(await weekly(510, { laterWeeks: 'due' })).toEqual([0, 1500, 1500]);
+    // An advance this week, the rest of every week paid now.
+    expect(await weekly(600, { paid: 500, laterWeeks: 'paid' })).toEqual([1000, 0, 0]);
+    // Older apps (no laterWeeks): as before.
+    expect(await weekly(690, {})).toEqual([0, 0, 0]);
+    expect(await weekly(780, { paid: 500 })).toEqual([1000, 1500, 1500]);
+    // Anything else is refused.
+    const bad = await call(
+      'POST',
+      '/v1/owner/bookings',
+      { venueId: v.id, day: dayIn(3), starts: [870], guestName: 'Weekly Team', guestPhone: '01711000556', guestEmail: 'weekly2@walkin.test', repeatWeeks: 2, laterWeeks: 'later' },
+      o.accessToken,
+    );
+    expect(bad.status).toBe(400);
+  });
   it('walk-ins, closures, owner cancel and check-in, stats and inbox', async () => {
     const o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;

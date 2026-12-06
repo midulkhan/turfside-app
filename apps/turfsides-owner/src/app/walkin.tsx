@@ -51,12 +51,15 @@ export default function Walkin() {
   const [done, setDone] = useState<{ bookings: Booking[]; series?: SeriesResult } | null>(null);
   // A regular booking: the same times every week (1 = just this once).
   const [weeks, setWeeks] = useState(1);
+  // A regular booking: did they pay for the later weeks now, or will they pay each week at the turf?
+  const [later, setLater] = useState<'due' | 'paid'>('due');
 
   const chosen = open.filter((s) => picked.includes(s.start));
   const listed = chosen.reduce((n, s) => n + s.price, 0);
   const custom = amount !== null;
   const amountNum = custom ? (amount.trim() === '' ? NaN : Number(amount.replace(/[, ]/g, ''))) : listed;
 
+  const perWeek = Number.isFinite(amountNum) ? amountNum : 0;
   const paidNum = paidNow.trim() === '' ? null : Number(paidNow.replace(/[, ]/g, ''));
   const problems = {
     sessions: chosen.length === 0 ? 'Pick at least one open session.' : null,
@@ -111,6 +114,7 @@ export default function Walkin() {
           note: note.trim() || undefined,
           repeatWeeks: weeks > 1 ? weeks : undefined,
           paid: paidNum != null && paidNum < amountNum ? paidNum : undefined,
+          laterWeeks: weeks > 1 ? later : undefined,
         },
       },
       { onSuccess: (r) => setDone(r), onError: (e) => setError(e.message) },
@@ -258,8 +262,7 @@ export default function Walkin() {
         </View>
         {paidNum != null && Number.isFinite(paidNum) && Number.isFinite(amountNum) && paidNum < amountNum ? (
           <T size={12} color={c.orange}>
-            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' this week; later weeks are paid each week' : ''}. You can mark it paid
-            on the booking.
+            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' for this week' : ''}. You can mark it paid on the booking.
           </T>
         ) : null}
         <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
@@ -293,11 +296,31 @@ export default function Walkin() {
           />
           {weeks > 1 ? (
             <T size={12} color={c.dim}>
-              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(Number.isFinite(amountNum) ? amountNum : 0)} each week. Each week is
-              its own ticket; weeks that are already taken or closed are skipped.
+              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(perWeek)} each week. Each week is its own ticket; weeks that are
+              already taken or closed are skipped.
             </T>
           ) : null}
         </View>
+        {weeks > 1 ? (
+          <View style={{ gap: 8 }}>
+            <T size={13} weight="medium" color={c.dim}>
+              Later weeks
+            </T>
+            <Segments
+              items={[
+                { key: 'due', label: 'Pay each week at the turf' },
+                { key: 'paid', label: 'Paid for all weeks now' },
+              ]}
+              value={later}
+              onChange={setLater}
+            />
+            <T size={12} color={c.dim}>
+              {later === 'due'
+                ? `Weeks 2–${weeks} show ${taka(perWeek)} due. Mark each one paid when they pay that week.`
+                : `Weeks 2–${weeks} are marked paid. Collect ${taka(perWeek * (weeks - 1))} for them now, on top of this week.`}
+            </T>
+          </View>
+        ) : null}
       </ScrollView>
       {/* Errors sit next to the button, where the owner is looking. */}
       {error ? (
@@ -342,9 +365,10 @@ export default function Walkin() {
         <View style={{ flex: 1 }}>
           <T size={12} color={c.dim}>
             {chosen.length === 1 ? '1 session' : `${chosen.length} sessions`}
+            {weeks > 1 ? (later === 'paid' ? ` · all ${weeks} weeks` : ' · this week') : ''}
           </T>
           <T size={20} weight="bold">
-            {taka(Number.isFinite(amountNum) ? amountNum : 0)}
+            {taka(weeks > 1 && later === 'paid' ? perWeek * weeks : perWeek)}
           </T>
         </View>
         <Button label="Book & email ticket" loading={create.isPending} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />

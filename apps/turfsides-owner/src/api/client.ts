@@ -167,6 +167,8 @@ export const createWalkin = (
     note?: string;
     repeatWeeks?: number;
     paid?: number;
+    /** A weekly booking: later weeks paid now, or each paid at the turf. */
+    laterWeeks?: 'paid' | 'due';
   },
   idempotencyKey: string,
 ) => request<{ bookings: Booking[]; series?: SeriesResult }>('POST', '/v1/owner/bookings', { body, idempotencyKey });

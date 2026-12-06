@@ -530,9 +530,14 @@ export const walkinInput = z.object({
   repeatWeeks: z.number().int().min(1).max(26).optional(),
   /**
    * Taka the customer paid now (an advance); the rest is due at the turf. Left out = paid in full.
-   * A weekly booking: this is for the first week; later weeks are collected each week.
+   * A weekly booking: this is for the first week; later weeks follow `laterWeeks`.
    */
   paid: z.number().min(0).max(1_000_000).optional(),
+  /**
+   * A weekly booking: 'paid' = the customer paid for every later week now; 'due' = each later week is
+   * paid at the turf that week. Left out (older apps): paid unless `paid` was given.
+   */
+  laterWeeks: z.enum(['paid', 'due']).optional(),
 });
 
 /**
@@ -592,6 +597,9 @@ async function replayWalkin(ownerId: string, stored: WalkinKey, actorId: string,
   return { bookings: [await getBooking(ownerId, stored.bookingId)], ...(stored.seriesId ? { series: { id: stored.seriesId, weeks, skipped } } : {}) };
 }
 
+/** Whether weeks 2..n of a weekly walk-in are already paid (else all due at the turf). */
+const laterPaid = (b: z.infer<typeof walkinInput>) => (b.laterWeeks ? b.laterWeeks === 'paid' : b.paid == null);
+
 /**
  * Weeks 2..n of a weekly walk-in: each its own booking; a week that's taken or closed is skipped and
  * reported. A week the series already has is left as it is, so running this again only fills gaps.
@@ -609,7 +617,7 @@ async function laterWeeks(
   for (let k = 1; k < (b.repeatWeeks ?? 1); k++) {
     const day = addDays(b.day, 7 * k);
     try {
-      await walkinOn(ownerId, v, b, day, seriesId, b.paid == null ? null : 0, actorId);
+      await walkinOn(ownerId, v, b, day, seriesId, laterPaid(b) ? null : 0, actorId);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       skipped.push({ day, reason: e.message });
