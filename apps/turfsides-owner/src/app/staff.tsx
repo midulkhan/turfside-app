@@ -1,11 +1,11 @@
 import { UserPlus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAddStaff, useRemoveStaff, useStaff } from '@/api/queries';
 import { ago, initials } from '@/lib/format';
-import { Avatar, Button, Card, ErrorNote, Field, Header, Loading, T } from '@/ui/kit';
+import { Avatar, Button, Card, ErrorNote, Field, Header, Loading, T, KeyboardScreen } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
@@ -41,7 +41,7 @@ export default function Staff() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Staff" subtitle="People who work the gate" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
@@ -122,6 +122,6 @@ export default function Staff() {
           </T>
         )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSaveTournament, useTournament } from '@/api/queries';
 import type { Tournament, TournamentInput, TournamentStatus } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, longDay, todayDhaka, validBdPhone } from '@/lib/format';
-import { Button, Card, ErrorNote, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
+import { Button, Card, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { Switch } from '@/ui/switch';
 import { CoverPhoto } from '@/ui/tournament/cover-photo';
 import { DEFAULT_TERMS, isDay, isTime, STATUS, STATUS_ORDER, tournamentHref } from '@/ui/tournament/meta';
@@ -193,7 +193,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title={existing ? 'Edit tournament' : 'New tournament'} subtitle={existing?.title} />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <KeyboardScreen style={{ flex: 1 }}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 14 }}>
@@ -477,7 +477,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
             </T>
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScreen>
     </View>
   );
 }

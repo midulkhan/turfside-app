@@ -6,8 +6,10 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Children, useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -23,6 +25,7 @@ import {
   type TextInputProps,
   type TextProps,
   type TextStyle,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -235,6 +238,44 @@ export function Avatar({
 export function Screen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { c } = useTheme();
   return <View style={[{ flex: 1, backgroundColor: c.bg }, style]}>{children}</View>;
+}
+
+/**
+ * A form screen that keeps its fields and footer above the keyboard, also inside iOS page-sheet
+ * modals (walk-in, close time), where the stock KeyboardAvoidingView misses the sheet's top gap
+ * and the keyboard covers the footer.
+ * The bottom safe-area gap of a footer slides under the keyboard, so the footer sits right on it.
+ */
+export function KeyboardScreen({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const ref = useRef<ViewInstance>(null);
+  const [pad, setPad] = useState(0);
+  const bottomGap = useSafeAreaInsets().bottom;
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      // iOS: these screens always reach the bottom of the screen, but inside a page sheet
+      // measureInWindow reports the sheet's own frame (y 0), so go by the screen instead.
+      ref.current?.measureInWindow((_x, y, _w, h) => {
+        const bottom = ios ? Dimensions.get('window').height : y + h;
+        const cover = Math.max(0, Math.round(bottom - e.endCoordinates.screenY - bottomGap));
+        if (ios && e.duration) LayoutAnimation.configureNext({ duration: e.duration, update: { type: 'keyboard' } });
+        setPad(cover);
+      });
+    });
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', (e) => {
+      if (ios && e.duration) LayoutAnimation.configureNext({ duration: e.duration, update: { type: 'keyboard' } });
+      setPad(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [bottomGap]);
+  return (
+    <View ref={ref} style={[{ flex: 1 }, style, { paddingBottom: pad }]}>
+      {children}
+    </View>
+  );
 }
 
 /** Title bar for pushed screens: back arrow, title, optional right-hand action. */

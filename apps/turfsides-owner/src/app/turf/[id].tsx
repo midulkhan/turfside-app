@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams, usePreventRemove, type Href } from 'expo-router';
 import { CheckCircle2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { Alert, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsStaff, useSaveVenue, useVenueDetail } from '@/api/queries';
@@ -21,7 +21,7 @@ import {
   type FieldKey,
   type Section,
 } from '@/lib/pricing';
-import { Button, Card, Empty, ErrorNote, Header, Loading, T, goBack } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Header, Loading, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { Basics } from '@/ui/turf/basics';
 import type { EditorProps } from '@/ui/turf/bits';
@@ -173,7 +173,7 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
   const title = draft.name.trim() || venue?.name || 'New turf';
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header
         title={title}
         subtitle={isNew ? 'Add a turf' : venue.ref}
@@ -231,6 +231,6 @@ function Editor({ id, venue }: { id: string; venue: Venue | undefined }) {
           <Button label={isNew ? 'Create turf' : 'Save changes'} loading={save.isPending} disabled={!dirty} onPress={submit} />
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

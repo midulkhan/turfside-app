@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsStaff, useReplyToReview, useReviews } from '@/api/queries';
@@ -7,7 +7,7 @@ import { ShowMore } from '@/ui/show-more';
 import type { Review } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { dhakaDateTime } from '@/lib/format';
-import { Button, Card, Empty, ErrorNote, Field, Header, Loading, T } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Field, Header, Loading, T, KeyboardScreen } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
@@ -22,7 +22,7 @@ export default function Reviews() {
   const max = Math.max(1, ...dist.map((d) => d.count));
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Reviews" subtitle="Only players who booked and played can review." />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 10 }}
@@ -82,7 +82,7 @@ export default function Reviews() {
           </>
         )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

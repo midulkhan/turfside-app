@@ -1,12 +1,12 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBooking, useDaySheet, useEditWalkin } from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { addDays, clock, dayNum, shortDay, taka, todayDhaka, validBdPhone, validEmail, weekdayShort } from '@/lib/format';
-import { Button, Card, ErrorNote, Field, goBack, Header, Loading, T } from '@/ui/kit';
+import { Button, Card, ErrorNote, Field, goBack, Header, Loading, T, KeyboardScreen } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
 /** Edit a walk-in (like the website's "Edit walk-in"): customer, amount, note, or move it to another free session. */
@@ -92,7 +92,7 @@ function Form({ b }: { b: Booking }) {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Edit walk-in" subtitle={`${b.code} · ${shortDay(b.day)}, ${clock(b.start)}`} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled">
         <Field label="Customer name" value={name} onChangeText={setName} autoCapitalize="words" />
@@ -204,6 +204,6 @@ function Form({ b }: { b: Booking }) {
         <Button kind="outline" label="Cancel" style={{ flex: 1 }} onPress={goBack} />
         <Button label="Save changes" style={{ flex: 1 }} loading={edit.isPending} disabled={start < 0} onPress={save} />
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

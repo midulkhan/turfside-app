@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { Copy, Share2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
+import { Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -11,7 +11,7 @@ import type { Booking, SeriesResult } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
 import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
-import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack } from '@/ui/kit';
+import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { TimesList, TurfPicker } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
 import { useTheme } from '@/ui/theme';
@@ -123,7 +123,7 @@ export default function Walkin() {
   if (done) return <Done bookings={done.bookings} series={done.series} />;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header
         title="Walk-in booking"
         subtitle={`${venue?.name ?? ''} · ${relDay(day) === shortDay(day) ? shortDay(day) : `${relDay(day)}, ${shortDay(day)}`}`}
@@ -349,7 +349,7 @@ export default function Walkin() {
         </View>
         <Button label="Book & email ticket" loading={create.isPending} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

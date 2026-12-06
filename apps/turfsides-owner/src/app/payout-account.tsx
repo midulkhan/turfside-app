@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -15,7 +15,7 @@ import {
 } from '@/api/types';
 import { dhakaDateTime } from '@/lib/format';
 import { PAYOUT_METHODS, payoutAccountShort } from '@/lib/payout';
-import { Button, Card, ErrorNote, Field, Header, Loading, Segments, Sheet, T, goBack } from '@/ui/kit';
+import { Button, Card, ErrorNote, Field, Header, Loading, Segments, Sheet, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
 /**
@@ -138,7 +138,7 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
   const confirmAndSave = () => set.mutate({ ...body, ticket: sent!.ticket, code }, { onSuccess: () => done(true) });
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Payout account" subtitle="Where we send your app booking money" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 12 }}
@@ -289,7 +289,7 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
           </>
         )}
       </Sheet>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

@@ -5,7 +5,6 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
   BackHandler,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -20,7 +19,7 @@ import Animated, { FadeIn, FadeInLeft, FadeInRight, useAnimatedStyle, useSharedV
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect, SvgXml } from 'react-native-svg';
 
-import { T } from './kit';
+import { KeyboardScreen, T } from './kit';
 import { WORDMARK_SVG } from './logo-svg';
 import { font, useTheme } from './theme';
 
@@ -122,7 +121,7 @@ export function AuthShell({
   const back = useStepBack(onBack);
   return (
     <GestureDetector gesture={back}>
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: k.background }} behavior="padding">
+      <KeyboardScreen style={{ flex: 1, backgroundColor: k.background }}>
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, paddingHorizontal: 24 }}
           keyboardShouldPersistTaps="handled"
@@ -210,7 +209,7 @@ export function AuthShell({
             </View>
           </View>
         </Modal>
-      </KeyboardAvoidingView>
+      </KeyboardScreen>
     </GestureDetector>
   );
 }

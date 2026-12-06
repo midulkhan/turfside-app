@@ -1,13 +1,13 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAddBlock } from '@/api/queries';
 import type { BlockKind } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, shortDay, todayDhaka } from '@/lib/format';
-import { Button, Card, Field, Header, Segments, T, goBack } from '@/ui/kit';
+import { Button, Card, Field, Header, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
@@ -67,7 +67,7 @@ export default function CloseTime() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Close time" subtitle="Players can’t book closed time" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 24, gap: 18 }} keyboardShouldPersistTaps="handled">
         {venues.length > 1 ? (
@@ -120,6 +120,6 @@ export default function CloseTime() {
         ) : null}
         <Button label="Close this time" loading={add.isPending} onPress={save} />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

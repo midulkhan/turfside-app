@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Camera, ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -13,7 +13,7 @@ import { useSession } from '@/api/session';
 import { uploadPhoto } from '@/api/uploads';
 import { useVenue } from '@/api/venue';
 import { ago, initials } from '@/lib/format';
-import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
+import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T, KeyboardScreen } from '@/ui/kit';
 import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
@@ -104,7 +104,7 @@ export default function Profile() {
   const rating = reviewCount ? rated.reduce((n, v) => n + v.rating * v.reviewCount, 0) / reviewCount : null;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Profile & security" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }} keyboardShouldPersistTaps="handled">
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 20 }}>
@@ -252,7 +252,7 @@ export default function Profile() {
           </T>
         ) : null}
       </Sheet>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
