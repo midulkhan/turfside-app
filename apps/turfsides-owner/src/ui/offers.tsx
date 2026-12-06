@@ -5,9 +5,9 @@ import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { useCreateOffer, useDeleteOffer, useOffers, useUpdateOffer } from '@/api/queries';
 import type { Offer } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { addDays, clock, shortDay, taka, todayDhaka } from '@/lib/format';
+import { clock, shortDay, taka, todayDhaka } from '@/lib/format';
 import { isTime, toMin } from '@/lib/pricing';
-import { RangeCalendar } from '@/ui/calendar';
+import { EndDateSheet, endsLabel, newRun, runDates, RunPicker, type Run } from '@/ui/ends';
 import { Badge, Button, Card, Empty, ErrorNote, Field, Loading, Sheet, T } from '@/ui/kit';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
@@ -35,11 +35,12 @@ function daysLabel(days: number[] | null) {
   const run = idx.every((x, i) => i === 0 || x === idx[i - 1]! + 1);
   return run && order.length > 2 ? `${DAYS[order[0]!]}–${DAYS[order.at(-1)!]}` : order.map((d) => DAYS[d]).join(', ');
 }
-export function offerRules(o: Pick<Offer, 'weekdays' | 'from' | 'to' | 'startsOn' | 'endsOn'>) {
+/** Days, hours and start date (the end date has its own line). */
+export function offerRules(o: Pick<Offer, 'weekdays' | 'from' | 'to' | 'startsOn'>) {
   return [
     daysLabel(o.weekdays),
     o.from != null && o.to != null ? `${clock(o.from)} – ${clock(o.to)}` : 'All day',
-    o.startsOn || o.endsOn ? `${o.startsOn ? shortDay(o.startsOn) : 'Now'} – ${o.endsOn ? shortDay(o.endsOn) : 'no end'}` : null,
+    o.startsOn && o.startsOn > todayDhaka() ? `From ${shortDay(o.startsOn)}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -73,6 +74,7 @@ function OfferCard({ o }: { o: Offer }) {
   const { venues } = useVenue();
   const update = useUpdateOffer();
   const del = useDeleteOffer();
+  const [ending, setEnding] = useState(false);
   const st = STATE[o.state];
   const where = o.venueIds
     ? venues
@@ -113,6 +115,7 @@ function OfferCard({ o }: { o: Offer }) {
       <T size={12.5} color={c.dim}>
         {offerRules(o)}
       </T>
+      <EndLine endsOn={o.endsOn} ended={o.state === 'ended'} onChange={() => setEnding(true)} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {[
           ['Bookings', String(o.bookings)],
@@ -155,7 +158,31 @@ function OfferCard({ o }: { o: Offer }) {
           }
         />
       </View>
+      {ending ? (
+        <EndDateSheet
+          visible
+          onClose={() => setEnding(false)}
+          title={`When ${o.name} ends`}
+          endsOn={o.endsOn}
+          startsOn={o.startsOn}
+          saving={update.isPending}
+          onSave={(endsOn, done, fail) => update.mutate({ id: o.id, endsOn }, { onSuccess: done, onError: fail })}
+        />
+      ) : null}
     </Card>
+  );
+}
+
+/** "Ends 30 Dec" or "No end date", with a button to change it. */
+export function EndLine({ endsOn, ended, onChange }: { endsOn: string | null; ended: boolean; onChange: () => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <T size={13} weight="medium" color={ended ? c.dim : c.text}>
+        {ended && endsOn ? `Ended ${shortDay(endsOn)}` : endsLabel(endsOn)}
+      </T>
+      <Button small kind="outline" label={endsOn ? 'Change end date' : 'Add end date'} onPress={onChange} />
+    </View>
   );
 }
 
@@ -189,15 +216,13 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
   const { c } = useTheme();
   const { venues } = useVenue();
   const create = useCreateOffer();
-  const today = todayDhaka();
   const [name, setName] = useState('');
   const [percent, setPercent] = useState('10');
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [hours, setHours] = useState(false);
   const [from, setFrom] = useState('07:00');
   const [to, setTo] = useState('12:00');
-  const [dates, setDates] = useState(false);
-  const [range, setRange] = useState({ from: today, to: addDays(today, 6) });
+  const [run, setRun] = useState<Run>(newRun);
   const [only, setOnly] = useState<string[] | null>(null);
 
   const n = Number(percent);
@@ -205,14 +230,14 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
   // An end at or before the start runs past midnight (11:00 PM – 2:00 AM); sent as minutes past 24:00.
   const timesOk = !hours || (isTime(from) && isTime(to) && toMin(to) !== toMin(from));
   const endMin = (f: string, t: string) => (toMin(t) > toMin(f) ? toMin(t) : toMin(t) + 1440);
-  const ok = name.trim().length >= 2 && pctOk && days.length > 0 && timesOk && (!only || only.length > 0);
+  const datesOk = run.mode !== 'range' || !!run.to;
+  const ok = name.trim().length >= 2 && pctOk && days.length > 0 && timesOk && datesOk && (!only || only.length > 0);
   const weekdays = days.length === 7 ? null : days;
   const preview = offerRules({
     weekdays,
     from: hours && timesOk ? toMin(from) : null,
     to: hours && timesOk ? endMin(from, to) : null,
-    startsOn: dates ? range.from : null,
-    endsOn: dates ? range.to || range.from : null,
+    ...runDates(run),
   });
 
   const reset = () => {
@@ -220,7 +245,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
     setPercent('10');
     setDays([0, 1, 2, 3, 4, 5, 6]);
     setHours(false);
-    setDates(false);
+    setRun(newRun());
     setOnly(null);
     create.reset();
   };
@@ -233,8 +258,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
         weekdays,
         from: hours ? toMin(from) : null,
         to: hours ? endMin(from, to) : null,
-        startsOn: dates ? range.from : null,
-        endsOn: dates ? range.to || range.from : null,
+        ...runDates(run),
       },
       {
         onSuccess: () => {
@@ -298,11 +322,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
           </View>
         ) : null}
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <T weight="medium">Only on some dates</T>
-          <Switch value={dates} onValueChange={setDates} accessibilityLabel="Only on some dates" />
-        </View>
-        {dates ? <RangeCalendar from={range.from} to={range.to} onChange={setRange} /> : null}
+        <RunPicker value={run} onChange={setRun} what="It runs" />
 
         {venues.length > 1 ? (
           <View style={{ gap: 8 }}>
@@ -332,6 +352,9 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
           <T weight="semibold">{pctOk ? `${n}% off` : '— % off'} for everyone</T>
           <T size={12.5} color={c.dim}>
             {preview}
+          </T>
+          <T size={12.5} color={c.dim}>
+            {endsLabel(runDates(run).endsOn)}
           </T>
         </Card>
         {create.error ? (

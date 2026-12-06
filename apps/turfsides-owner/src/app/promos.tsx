@@ -8,10 +8,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCreatePromo, useDeletePromo, useOffers, usePromos, useUpdatePromo } from '@/api/queries';
 import type { Promo } from '@/api/types';
 import { useVenue } from '@/api/venue';
-import { addDays, shortDay, taka, todayDhaka } from '@/lib/format';
-import { RangeCalendar } from '@/ui/calendar';
+import { shortDay, taka, todayDhaka } from '@/lib/format';
+import { EndDateSheet, newRun, runDates, RunPicker, type Run } from '@/ui/ends';
 import { Badge, Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, Sheet, T } from '@/ui/kit';
-import { NewOffer, OffersTab } from '@/ui/offers';
+import { EndLine, NewOffer, OffersTab } from '@/ui/offers';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -89,6 +89,7 @@ function PromoCard({ p }: { p: Promo }) {
   const { venues } = useVenue();
   const update = useUpdatePromo();
   const del = useDeletePromo();
+  const [ending, setEnding] = useState(false);
   const st = STATE[p.state];
   const where = p.venueIds
     ? venues
@@ -99,7 +100,7 @@ function PromoCard({ p }: { p: Promo }) {
       ? 'All your turfs'
       : null;
   const rules = [
-    p.startsOn || p.endsOn ? `${p.startsOn ? shortDay(p.startsOn) : 'Now'} – ${p.endsOn ? shortDay(p.endsOn) : 'no end'}` : null,
+    p.startsOn && p.startsOn > todayDhaka() ? `From ${shortDay(p.startsOn)}` : null,
     p.maxUses ? `${p.uses}/${p.maxUses} used` : null,
     p.perPlayer > 1 ? `${p.perPlayer} times per player` : 'Once per player',
     p.minSpend ? `On ${taka(p.minSpend)}+` : null,
@@ -142,6 +143,7 @@ function PromoCard({ p }: { p: Promo }) {
       <T size={12.5} color={c.dim}>
         {rules.join(' · ')}
       </T>
+      <EndLine endsOn={p.endsOn} ended={p.state === 'ended'} onChange={() => setEnding(true)} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {[
           ['Used', String(p.uses)],
@@ -185,6 +187,17 @@ function PromoCard({ p }: { p: Promo }) {
           }
         />
       </View>
+      {ending ? (
+        <EndDateSheet
+          visible
+          onClose={() => setEnding(false)}
+          title={`When ${p.code} ends`}
+          endsOn={p.endsOn}
+          startsOn={p.startsOn}
+          saving={update.isPending}
+          onSave={(endsOn, done, fail) => update.mutate({ id: p.id, endsOn }, { onSuccess: done, onError: fail })}
+        />
+      ) : null}
     </Card>
   );
 }
@@ -193,15 +206,13 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
   const { c } = useTheme();
   const { venues } = useVenue();
   const create = useCreatePromo();
-  const today = todayDhaka();
   const [code, setCode] = useState('');
   const [kind, setKind] = useState<Promo['kind']>('percent');
   const [value, setValue] = useState('');
   const [limit, setLimit] = useState('');
   const [minSpend, setMinSpend] = useState('');
   const [perPlayer, setPerPlayer] = useState<'1' | '3' | '100'>('1');
-  const [dates, setDates] = useState(false);
-  const [range, setRange] = useState({ from: today, to: addDays(today, 6) });
+  const [run, setRun] = useState<Run>(newRun);
   const [only, setOnly] = useState<string[] | null>(null);
 
   const reset = () => {
@@ -209,7 +220,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
     setValue('');
     setLimit('');
     setMinSpend('');
-    setDates(false);
+    setRun(newRun());
     setOnly(null);
     create.reset();
   };
@@ -224,8 +235,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
         kind,
         value: n,
         venueIds: only && only.length ? only : null,
-        startsOn: dates ? range.from : null,
-        endsOn: dates ? range.to || range.from : null,
+        ...runDates(run),
         maxUses: limit.trim() ? Number(limit) : null,
         perPlayer: Number(perPlayer),
         minSpend: minSpend.trim() ? Number(minSpend) : null,
@@ -298,18 +308,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
           maxLength={7}
         />
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <T weight="medium">Only on some dates</T>
-          <Switch value={dates} onValueChange={setDates} accessibilityLabel="Only on some dates" />
-        </View>
-        {dates ? (
-          <>
-            <RangeCalendar from={range.from} to={range.to} onChange={setRange} />
-            <T size={12} color={c.dim}>
-              Players can use it from {shortDay(range.from)} to {shortDay(range.to || range.from)} (the day they book).
-            </T>
-          </>
-        ) : null}
+        <RunPicker value={run} onChange={setRun} what="Players can use it" />
 
         {venues.length > 1 ? (
           <View style={{ gap: 8 }}>
@@ -356,7 +355,7 @@ function NewPromo({ visible, onClose }: { visible: boolean; onClose: () => void 
         <Button
           label="Create code"
           loading={create.isPending}
-          disabled={!codeOk || !valueOk || (only !== null && only.length === 0) || (dates && range.from < today)}
+          disabled={!codeOk || !valueOk || (only !== null && only.length === 0) || (run.mode === 'range' && !run.to)}
           onPress={save}
         />
       </ScrollView>

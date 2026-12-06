@@ -19,7 +19,18 @@ function shiftMonth(day: string, n: number) {
  * Pick a date range on a month calendar: tap the first day, then the last. A tap before the first
  * day moves the start; a tap once both are set starts a new range.
  */
-export function RangeCalendar({ from, to, onChange }: { from: string; to: string; onChange: (r: { from: string; to: string }) => void }) {
+export function RangeCalendar({
+  from,
+  to,
+  onChange,
+  min,
+}: {
+  from: string;
+  to: string;
+  onChange: (r: { from: string; to: string }) => void;
+  /** Days before this are greyed out and can't be picked. */
+  min?: string;
+}) {
   const { c, dark } = useTheme();
   const today = todayDhaka();
   const [month, setMonth] = useState(() => shiftMonth(to || from || today, 0));
@@ -62,6 +73,7 @@ export function RangeCalendar({ from, to, onChange }: { from: string; to: string
         {cells.map((d, i) => {
           if (!d) return <View key={`e${i}`} style={{ width: `${100 / 7}%`, height: 38 }} />;
           const end = d === from || d === to;
+          const out = !!min && d < min;
           const inside = !!from && !!to && d > from && d < to;
           // The light band joins the days between the ends; it starts or stops halfway into an end cell.
           const bandLeft = (inside || (d === to && from && to && from !== to)) as boolean;
@@ -74,11 +86,12 @@ export function RangeCalendar({ from, to, onChange }: { from: string; to: string
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={d}
-                accessibilityState={{ selected: end }}
+                accessibilityState={{ selected: end, disabled: out }}
+                disabled={out}
                 onPress={() => tap(d)}
                 style={{ alignSelf: 'center', width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: end ? strong : 'transparent', borderWidth: d === today && !end ? 1 : 0, borderColor: c.line }}
               >
-                <T size={14} weight={end || d === today ? 'semibold' : 'regular'} color={end ? onStrong : c.text}>
+                <T size={14} weight={end || d === today ? 'semibold' : 'regular'} color={end ? onStrong : out ? c.muted : c.text}>
                   {String(Number(d.slice(8)))}
                 </T>
               </Pressable>
