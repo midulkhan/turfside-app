@@ -24,10 +24,10 @@
 - Turfs: sessions per weekday, prices per slot, Google Maps link, photos, booking pause, archive, part-payment amount per turf.
 - Customers (regulars, notes), discounts (automatic offers + promo codes), extras, reviews, tournaments, stats & reports, daily summary (bookings and money in).
 - Staff accounts (gate and walk-ins), push notifications, branded emails (reminder, staff invite, payout).
-- Removed on purpose: expenses (server endpoints kept so old app versions don't break).
+- Removed on purpose: expenses — app, web and API (endpoints and the `owner_expenses` table were dropped in migration 055, Dec 2026).
 
 ### API — `server/` (Node 22, Fastify 5, zod, Postgres)
-- Deploys on push to `main` (paths `server/**`) via `.github/workflows/deploy-server.yml`: tests → cPanel → restart. Migrations run on start (001…049).
+- Deploys on push to `main` (paths `server/**`) via `.github/workflows/deploy-server.yml`: tests → cPanel → restart. Migrations run on start (001…055).
 - Health check: `https://api.turfsides.com/health`.
 
 ### turfsides.com

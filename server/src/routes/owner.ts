@@ -15,7 +15,7 @@ import { replyInput, replyToReview } from '../services/owner-reviews';
 import * as payoutAccount from '../services/owner-payout-account';
 import * as promos from '../services/promos';
 import * as addons from '../services/addons';
-import * as expenses from '../services/owner-expenses';
+import * as summary from '../services/owner-summary';
 import * as offers from '../services/offers';
 import * as reminders from '../services/walkin-reminders';
 
@@ -191,11 +191,8 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   app.patch('/v1/owner/offers/:id', write, async (req) => offers.updateOffer(me(req), id(req), parse(offers.offerPatch, req.body ?? {})));
   app.delete('/v1/owner/offers/:id', write, async (req) => offers.deleteOffer(me(req), id(req)));
 
-  // Expenses (staff may add one) and the daily summary (owners only).
-  app.get('/v1/owner/expenses', owner, async (req) => expenses.listExpenses(me(req), parse(expenses.rangeQuery, req.query)));
-  app.post('/v1/owner/expenses', write, async (req) => expenses.addExpense(me(req), self(req), parse(expenses.expenseInput, req.body)));
-  app.delete('/v1/owner/expenses/:id', write, async (req) => expenses.deleteExpense(me(req), id(req)));
-  app.get('/v1/owner/summary', owner, async (req) => expenses.dailySummary(me(req), parse(expenses.rangeQuery, req.query)));
+  // The daily summary (owners only).
+  app.get('/v1/owner/summary', owner, async (req) => summary.dailySummary(me(req), parse(summary.rangeQuery, req.query)));
 
   // Extras sold with a booking, per turf (owners only).
   app.get('/v1/owner/venues/:id/addons', owner, async (req) => addons.listAddons(me(req), parse(venueParam, req.params).id));

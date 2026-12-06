@@ -56,6 +56,7 @@ import m051 from '../db/migrations/051_payment_refund_amount.sql';
 import m052 from '../db/migrations/052_auth_code_fails.sql';
 import m053 from '../db/migrations/053_session_retry_rotation.sql';
 import m054 from '../db/migrations/054_more_spots.sql';
+import m055 from '../db/migrations/055_drop_owner_expenses.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -112,6 +113,7 @@ const MIGRATIONS: [string, string][] = [
   ['052_auth_code_fails', m052],
   ['053_session_retry_rotation', m053],
   ['054_more_spots', m054],
+  ['055_drop_owner_expenses', m055],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

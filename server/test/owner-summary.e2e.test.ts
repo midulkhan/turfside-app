@@ -1,8 +1,6 @@
 /**
- * Expenses and the daily summary (Partner app).
- *  - The owner notes what the turf spends; another owner can't see or delete it.
- *  - The summary for a day adds up app bookings (after the fee), walk-in money taken (and what's
- *    still owed), the expenses and what's left.
+ * The daily summary (Partner app): a day adds up app bookings (after the fee) and walk-in money
+ * taken (and what's still owed). Expenses were removed: their endpoints are gone.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -48,7 +46,7 @@ const base = {
   status: 'published',
 };
 
-d('expenses and daily summary', () => {
+d('daily summary', () => {
   it('adds up a day', async () => {
     const o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
@@ -76,18 +74,9 @@ d('expenses and daily summary', () => {
     );
     expect(w.status, JSON.stringify(w.json)).toBe(200);
 
-    // Expenses: bad ones are refused; one for this turf, one for every turf, one on another day.
-    expect((await call('POST', '/v1/owner/expenses', { day, category: 'fun', amount: 10 }, o.accessToken)).status).toBe(400);
-    expect((await call('POST', '/v1/owner/expenses', { day, category: 'other', amount: 0 }, o.accessToken)).status).toBe(400);
-    const light = await call('POST', '/v1/owner/expenses', { venueId: v.id, day, category: 'electricity', amount: 350.5, note: 'Floodlights' }, o.accessToken);
-    expect(light.status, JSON.stringify(light.json)).toBe(200);
-    expect(light.json).toMatchObject({ venueId: v.id, venueName: 'Ledger Arena', day, category: 'electricity', amount: 350.5, note: 'Floodlights' });
-    await call('POST', '/v1/owner/expenses', { day, category: 'staff', amount: 800 }, o.accessToken);
-    const other = (await call('POST', '/v1/owner/expenses', { day: '2026-01-01', category: 'rent', amount: 5000 }, o.accessToken)).json;
-
-    const list = (await call('GET', `/v1/owner/expenses?from=${day}&venueId=${v.id}`, undefined, o.accessToken)).json;
-    expect(list.items).toHaveLength(2);
-    expect(list.total).toBe(1150.5);
+    // Expenses are gone.
+    expect((await call('POST', '/v1/owner/expenses', { day, category: 'other', amount: 10 }, o.accessToken)).status).toBe(404);
+    expect((await call('GET', `/v1/owner/expenses?from=${day}`, undefined, o.accessToken)).status).toBe(404);
 
     const s = await call('GET', `/v1/owner/summary?from=${day}&venueId=${v.id}`, undefined, o.accessToken);
     expect(s.status, JSON.stringify(s.json)).toBe(200);
@@ -96,14 +85,9 @@ d('expenses and daily summary', () => {
     expect(sum.app.price).toBe(1200);
     expect(sum.app.youGet).toBe(sum.app.price - sum.app.fee);
     expect(sum.walkin).toEqual({ price: 2000, taken: 500, due: 1500 });
-    expect(sum.expenses).toBe(1150.5);
     expect(sum.income).toBe(sum.app.youGet + 500);
-    expect(sum.net).toBeCloseTo(sum.income - 1150.5, 2);
-    expect(sum.byCategory).toEqual([
-      { category: 'staff', amount: 800 },
-      { category: 'electricity', amount: 350.5 },
-    ]);
-    expect(sum.days).toEqual([{ day, income: sum.income, expenses: 1150.5, net: sum.net }]);
+    expect(sum).not.toHaveProperty('expenses');
+    expect(sum.days).toEqual([{ day, income: sum.income }]);
 
     // Collecting the rest moves it from "due" to "taken".
     await call('POST', `/v1/owner/bookings/${w.json.bookings[0].id}/collect`, {}, o.accessToken);
@@ -116,9 +100,6 @@ d('expenses and daily summary', () => {
 
     // Someone else's.
     const o2 = await newUser('owner');
-    expect((await call('GET', `/v1/owner/expenses?from=${day}`, undefined, o2.accessToken)).json.items).toEqual([]);
-    expect((await call('DELETE', `/v1/owner/expenses/${light.json.id}`, undefined, o2.accessToken)).status).toBe(404);
     expect((await call('GET', `/v1/owner/summary?from=${day}&venueId=${v.id}`, undefined, o2.accessToken)).status).toBe(404);
-    expect((await call('DELETE', `/v1/owner/expenses/${other.id}`, undefined, o.accessToken)).json).toEqual({ ok: true });
   });
 });
