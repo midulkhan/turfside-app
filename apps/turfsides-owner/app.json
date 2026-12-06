@@ -1,21 +1,21 @@
 {
   "expo": {
     "name": "TurfSides Partner",
-    "slug": "turfsides-owner",
+    "slug": "turfsides-partner",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "turfsidesowner",
+    "scheme": "turfsidespartner",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.turfsides.owner",
+      "bundleIdentifier": "app.turfsides.partner",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "app.turfsides.owner",
+      "package": "app.turfsides.partner",
       "adaptiveIcon": {
         "backgroundColor": "#F4F5F0",
         "foregroundImage": "./assets/images/icon.png"
