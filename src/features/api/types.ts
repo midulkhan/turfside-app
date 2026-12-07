@@ -54,7 +54,18 @@ export type VenueDetail = VenueSummary & {
   /** turfsides.com/FDJV346: the turf's share link (opens the app when installed). */
   shareUrl?: string | null;
   shortCode?: string | null;
+  /** The owner's running offers; slot prices are already after them. Older servers omit it. */
+  offers?: TurfOffer[];
+  /** Part payment: what a player pays in the app per slot (rest at the turf). Null/absent = full payment only. */
+  partPayment?: { perSlot: Poisha } | null;
 };
+
+/** `weekdays`: 0 = Sunday … 6 = Saturday, null = every day. `from`/`to`: minutes, null = all day. */
+export type TurfOffer = { name: string; percent: number; weekdays: number[] | null; from: number | null; to: number | null; startsOn: DayKey | null; endsOn: DayKey | null };
+/** A turf's live promo code. `value`: percent (kind 'percent') or poisha off (kind 'amount'). */
+export type TurfPromo = { code: string; kind: 'percent' | 'amount'; value: number; minSpend: Poisha | null; endsOn: DayKey | null; perPlayer: number };
+/** Live (never cached): the turf's promo codes and the extras it sells. */
+export type VenueDeals = { promos: TurfPromo[]; extras: { name: string; price: Poisha }[] };
 
 /** reply: the turf's answer to the review, if they wrote one. */
 export type ReviewReply = { text: string; at: number };

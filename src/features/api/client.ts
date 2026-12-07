@@ -11,7 +11,8 @@
 import type { DayKey } from '@/lib/time';
 
 import { request } from './http';
-import type { MatchType,
+import type {
+  VenueDeals, MatchType,
   AppConfig,
   AuthResult,
   Booking,
@@ -91,6 +92,8 @@ export const explore = (p: ExploreParams, signal?: AbortSignal, page?: { cursor:
     },
   });
 
+/** The turf's promo codes (to copy at checkout) and extras. Live on the server; 404 on older servers. */
+export const getVenueDeals = (id: string, signal?: AbortSignal) => request<VenueDeals>('GET', `/v1/venues/${enc(id)}/deals`, { signal });
 export const getVenue = (id: string, signal?: AbortSignal) =>
   request<VenueDetail>('GET', `/v1/venues/${enc(id)}`, { auth: 'optional', signal });
 

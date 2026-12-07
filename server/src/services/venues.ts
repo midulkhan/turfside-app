@@ -1,8 +1,25 @@
 import { cacheDel, cacheGet, cacheIncr, cacheSet, cached, MAX_TTL_S, sharedReadable, singleflight } from '../cache';
+import { advanceOf } from '../lib/partial';
 import { config } from '../config';
 import { one, q } from '../db';
 import { ApiError } from '../errors';
-import { addDays, dhakaToday, hourlyFor, instant, listPriceFor, minutesNowInDhaka, offerOn, priceFor, sessionsFor, type CustomSlot, type Offer, type PriceBand, type PriceRules, type SessionSetRow, type SlotRules } from '../lib/time';
+import {
+  addDays,
+  dhakaToday,
+  hourlyFor,
+  instant,
+  listPriceFor,
+  minutesNowInDhaka,
+  offerOn,
+  priceFor,
+  sessionsFor,
+  type CustomSlot,
+  type Offer,
+  type PriceBand,
+  type PriceRules,
+  type SessionSetRow,
+  type SlotRules,
+} from '../lib/time';
 
 export type VenueRow = {
   id: string;
@@ -57,7 +74,7 @@ const VENUE_SELECT = `
          s.slot_mode, s.custom_slots, s.slot_sets, p.bands, v.booking_paused, v.booking_notice, v.short_code, v.ref_no, v.map_url,
          v.advance_enabled, v.advance_per_slot,
          (select array_agg(url order by position) from venue_photos ph where ph.venue_id = v.id) as photos,
-         (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'percent', o.percent, 'weekdays', o.weekdays, 'from', o.start_min, 'to', o.end_min,
+         (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name, 'percent', o.percent, 'weekdays', o.weekdays, 'from', o.start_min, 'to', o.end_min,
                                                        'startsOn', o.starts_on, 'endsOn', o.ends_on)), '[]'::jsonb)
             from turf_offers o
            where o.owner_id = v.owner_id and o.active and (o.venue_ids is null or v.id = any(o.venue_ids))
@@ -115,9 +132,11 @@ function hourlyFrom7(v: VenueRow) {
  *  - Same-length sessions priced per hour (turfs not saved since): the lowest price per hour.
  * Amounts in poisha.
  */
-export function startingPrice(v: VenueRow, today = dhakaToday(), nowMin = minutesNowInDhaka()):
-  | { per: 'session'; amount: number; minutes: number }
-  | { per: 'hour'; amount: number } {
+export function startingPrice(
+  v: VenueRow,
+  today = dhakaToday(),
+  nowMin = minutesNowInDhaka(),
+): { per: 'session'; amount: number; minutes: number } | { per: 'hour'; amount: number } {
   const r = rules(v);
   const sr = slotRules(v);
   // Custom sessions and per-slot prices: the price of one session is what's real.
@@ -136,7 +155,10 @@ export function startingPrice(v: VenueRow, today = dhakaToday(), nowMin = minute
       if (better) best = { amount, minutes, hourly };
     }
   }
-  if (!best) return r.per === 'slot' ? { per: 'session', amount: hourlyFor(r, today), minutes: v.session_min } : { per: 'hour', amount: hourlyFor(r, today) };
+  if (!best)
+    return r.per === 'slot'
+      ? { per: 'session', amount: hourlyFor(r, today), minutes: v.session_min }
+      : { per: 'hour', amount: hourlyFor(r, today) };
   return custom ? { per: 'session', amount: best.amount, minutes: best.minutes } : { per: 'hour', amount: best.hourly };
 }
 
@@ -264,7 +286,15 @@ export type SlotOut = {
  * request, on every server process. The exclusion constraint still makes double booking
  * impossible regardless.
  */
-type Taken = { s: number; e: number; kind: string; id: string | null; userId: string | null; until: number | null; sq?: { id: string; left: number; host: string; type: string } | null };
+type Taken = {
+  s: number;
+  e: number;
+  kind: string;
+  id: string | null;
+  userId: string | null;
+  until: number | null;
+  sq?: { id: string; left: number; host: string; type: string } | null;
+};
 
 /** Is committed transaction `xid` visible in snapshot "xmin:xmax:xip,…"? (kept for tests/tools) */
 export function snapshotIncludes(snap: string, xid: bigint) {
@@ -272,14 +302,19 @@ export function snapshotIncludes(snap: string, xid: bigint) {
   if (xmin === undefined || xmax === undefined) return false;
   if (xid < BigInt(xmin)) return true;
   if (xid >= BigInt(xmax)) return false;
-  return !(xip ?? '').split(',').filter(Boolean).some((x) => BigInt(x) === xid);
+  return !(xip ?? '')
+    .split(',')
+    .filter(Boolean)
+    .some((x) => BigInt(x) === xid);
 }
 
 /** One query: live bookings + blocks overlapping the day, for some pitches (or all). */
 async function queryTaken(day: string, pitchIds: string[] | null, closeMin: number) {
   const { HOLDING } = await import('./matches'); // lazy: matches imports this module
   type Sq = { id: string; left: number; host: string; type: string } | null;
-  const row = await one<{ rows: { p: string; s: string; e: string; kind: string; id: string | null; u: string | null; h: string | null; sq: Sq }[] }>(
+  const row = await one<{
+    rows: { p: string; s: string; e: string; kind: string; id: string | null; u: string | null; h: string | null; sq: Sq }[];
+  }>(
     `select coalesce((select json_agg(t) from (
               select bk.pitch_id p, lower(bk.during) s, upper(bk.during) e,
                      case when bk.status in ('held','pending') then 'held' else 'booked' end kind,
@@ -302,7 +337,15 @@ async function queryTaken(day: string, pitchIds: string[] | null, closeMin: numb
   const byPitch = new Map<string, Taken[]>();
   for (const r of row!.rows) {
     const list = byPitch.get(r.p) ?? [];
-    list.push({ s: Date.parse(r.s), e: Date.parse(r.e), kind: r.kind, id: r.id, userId: r.u, until: r.h ? Date.parse(r.h) : null, sq: r.sq });
+    list.push({
+      s: Date.parse(r.s),
+      e: Date.parse(r.e),
+      kind: r.kind,
+      id: r.id,
+      userId: r.u,
+      until: r.h ? Date.parse(r.h) : null,
+      sq: r.sq,
+    });
     byPitch.set(r.p, list);
   }
   // A squad belongs to a whole ticket: back-to-back slots of the same order share it.
@@ -353,41 +396,43 @@ export function buildSlots(v: VenueRow, day: string, taken: Taken[], viewerId?: 
   const prices = rules(v);
   const nowMin = minutesNowInDhaka();
   const now = Date.now();
-  return sessionsFor(slotRules(v), day)
-    // Only sessions still to start (yesterday's late sessions after midnight included).
-    .filter(({ start }) => (day === today ? start > nowMin : instant(day, start).getTime() > now))
-    .map((session) => {
-      const { start, end } = session;
-      const s = instant(day, start).getTime();
-      const e = instant(day, end).getTime();
-      // A hold that has run out since the copy was made is free again.
-      const clash = taken.find((t) => t.s < e && t.e > s && !(t.kind === 'held' && t.until !== null && t.until < now));
-      const o = offerOn(prices, day, session);
-      const base = {
-        id: `${v.id}:${day}:${start}`,
-        start,
-        end,
-        price: priceFor(prices, day, session),
-        ...(o ? { offer: { percent: o.percent, was: listPriceFor(prices, day, session) } } : {}),
-      };
-      // Paused by the owner: nothing new can be booked (older apps show these as unavailable too).
-      // A checkout already in progress can still finish.
-      if (v.booking_paused && !clash) return { ...base, status: 'blocked' as const };
-      if (!clash) return { ...base, status: 'available' as const };
-      if (clash.kind === 'held' && viewerId && clash.userId === viewerId) return { ...base, status: 'mine' as const, holdId: clash.id! };
-      if (clash.kind === 'booked' && clash.sq && clash.sq.left > 0)
-        return {
-          ...base,
-          status: 'booked' as const,
-          squad: {
-            id: clash.sq.id,
-            spotsLeft: clash.sq.left,
-            ...(clash.sq.type === 'opponent' ? { opponent: true } : {}),
-            ...(viewerId && clash.sq.host === viewerId ? { host: true } : {}),
-          },
+  return (
+    sessionsFor(slotRules(v), day)
+      // Only sessions still to start (yesterday's late sessions after midnight included).
+      .filter(({ start }) => (day === today ? start > nowMin : instant(day, start).getTime() > now))
+      .map((session) => {
+        const { start, end } = session;
+        const s = instant(day, start).getTime();
+        const e = instant(day, end).getTime();
+        // A hold that has run out since the copy was made is free again.
+        const clash = taken.find((t) => t.s < e && t.e > s && !(t.kind === 'held' && t.until !== null && t.until < now));
+        const o = offerOn(prices, day, session);
+        const base = {
+          id: `${v.id}:${day}:${start}`,
+          start,
+          end,
+          price: priceFor(prices, day, session),
+          ...(o ? { offer: { percent: o.percent, was: listPriceFor(prices, day, session) } } : {}),
         };
-      return { ...base, status: clash.kind as SlotStatus };
-    });
+        // Paused by the owner: nothing new can be booked (older apps show these as unavailable too).
+        // A checkout already in progress can still finish.
+        if (v.booking_paused && !clash) return { ...base, status: 'blocked' as const };
+        if (!clash) return { ...base, status: 'available' as const };
+        if (clash.kind === 'held' && viewerId && clash.userId === viewerId) return { ...base, status: 'mine' as const, holdId: clash.id! };
+        if (clash.kind === 'booked' && clash.sq && clash.sq.left > 0)
+          return {
+            ...base,
+            status: 'booked' as const,
+            squad: {
+              id: clash.sq.id,
+              spotsLeft: clash.sq.left,
+              ...(clash.sq.type === 'opponent' ? { opponent: true } : {}),
+              ...(viewerId && clash.sq.host === viewerId ? { host: true } : {}),
+            },
+          };
+        return { ...base, status: clash.kind as SlotStatus };
+      })
+  );
 }
 
 /**
@@ -408,7 +453,11 @@ export async function availabilityFor(rows: VenueRow[], day: string): Promise<Ma
   }
   const maxClose = rows.reduce((m, v) => Math.max(m, dayWindow(v, day).to), 0);
   const taken = await queryTaken(day, null, maxClose);
-  for (const v of rows) out.set(v.id, buildSlots(v, day, taken.get(v.pitch_id) ?? []).some((s) => s.status === 'available'));
+  for (const v of rows)
+    out.set(
+      v.id,
+      buildSlots(v, day, taken.get(v.pitch_id) ?? []).some((s) => s.status === 'available'),
+    );
   return out;
 }
 
@@ -451,7 +500,8 @@ export function searchMatch(v: { name: string; area: string; ref_no?: number | n
   if (`${v.name} ${v.area}`.toLowerCase().includes(ql)) return { hit: true, exact: false };
   const id = ql.replace(/[\s-]/g, '');
   const ref = v.ref_no ? `ts${v.ref_no}` : '';
-  if (ref && id.length >= 3 && /\d/.test(id) && (ref === id || `ts${id}` === ref || ref.includes(id))) return { hit: true, exact: ref === id || `ts${id}` === ref };
+  if (ref && id.length >= 3 && /\d/.test(id) && (ref === id || `ts${id}` === ref || ref.includes(id)))
+    return { hit: true, exact: ref === id || `ts${id}` === ref };
   if (v.short_code && id.toUpperCase() === v.short_code) return { hit: true, exact: true };
   return { hit: false, exact: false };
 }
@@ -491,5 +541,20 @@ export function detail(v: VenueRow, saved: boolean) {
     ...turfIds(v),
     /** Shown on the turf page while the owner has paused bookings. */
     bookingNotice: v.booking_paused ? v.booking_notice || 'This turf is not taking new bookings right now.' : null,
+    /**
+     * The owner's running offers (percent off on some days, times or dates; prices on the slots are
+     * already after them). `weekdays` 0 = Sunday, null = every day; `from`/`to` minutes, null = all day.
+     */
+    offers: (v.offers ?? []).map((o) => ({
+      name: o.name ?? `${o.percent}% off`,
+      percent: o.percent,
+      weekdays: o.weekdays ?? null,
+      from: o.from ?? null,
+      to: o.to ?? null,
+      startsOn: o.startsOn ?? null,
+      endsOn: o.endsOn ?? null,
+    })),
+    /** Part payment: what a player pays in the app per slot (poisha); the rest at the turf. Null = full payment only. */
+    partPayment: advanceOf(v).enabled ? { perSlot: advanceOf(v).perSlot } : null,
   };
 }

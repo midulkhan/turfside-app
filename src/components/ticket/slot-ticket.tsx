@@ -19,6 +19,7 @@ import { PressableScale } from '@/components/ui/pressable-scale';
 import { Text } from '@/components/ui/text';
 import type { Slot } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
+import { formatTaka } from '@/lib/money';
 import { formatRangeSpaced } from '@/lib/time';
 import { colors, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
@@ -154,7 +155,7 @@ export const SlotTicket = memo(function SlotTicket({
             : `${range}, booked, squad recruiting: ${spotsLabel(squad.spotsLeft)}. Tap to view.`
           : slot.status === 'booked' || slot.status === 'held'
             ? `${range}, ${status}. Tap to hear if it frees up.`
-            : `${range}, ${status}${deal ? `, ${deal.percent}% off` : ''}`
+            : `${range}, ${status}${deal ? `, ${deal.percent}% off: ${formatTaka(slot.price)} instead of ${formatTaka(deal.was)}` : ''}`
       }
       accessibilityState={{ disabled, selected: !!selected }}>
       <TicketSurface
@@ -185,22 +186,28 @@ export const SlotTicket = memo(function SlotTicket({
             <SquadFlip spots={squad.spotsLeft} sub={tone.sub} opponent={squad.opponent} />
           </Animated.View>
         ) : (
-        <Animated.View style={[styles.row, textIn]}>
-          {kind === 'selected' ? (
-            <View style={[styles.check, styles.checkOnLime]}>
-              <Check size={11} color={colors.lime} strokeWidth={3.5} />
-            </View>
-          ) : null}
-          {deal && kind === 'available' ? (
-            <Text variant="labelStrong" color={colors.limeText} numberOfLines={1}>
-              {deal.percent}% off
-            </Text>
-          ) : (
-            <Text variant="label" color={tone.sub} numberOfLines={1}>
-              {deal ? `${deal.percent}% off` : status}
-            </Text>
-          )}
-        </Animated.View>
+          <Animated.View style={[styles.row, textIn]}>
+            {kind === 'selected' ? (
+              <View style={[styles.check, styles.checkOnLime]}>
+                <Check size={11} color={colors.lime} strokeWidth={3.5} />
+              </View>
+            ) : null}
+            {deal ? (
+              // On offer: the offer price, bold, then the usual price smaller and struck through.
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.dealLine}>
+                <Text variant="labelStrong" color={kind === 'available' ? colors.limeText : tone.fg} style={styles.dealNow}>
+                  {formatTaka(slot.price)}
+                </Text>
+                <Text variant="caption" color={tone.sub} style={styles.dealWas}>
+                  {` ${formatTaka(deal.was)}`}
+                </Text>
+              </Text>
+            ) : (
+              <Text variant="label" color={tone.sub} numberOfLines={1}>
+                {status}
+              </Text>
+            )}
+          </Animated.View>
         )}
       </TicketSurface>
     </PressableScale>
@@ -233,20 +240,30 @@ function SquadFlip({ spots, sub, opponent }: { spots: number; sub: string; oppon
     const v = p.get();
     return {
       opacity: interpolate(v, [0, 0.49, 0.5, 1.5, 1.51, 2], [1, 1, 0, 0, 1, 1], Extrapolation.CLAMP),
-      transform: [{ perspective: 300 }, { rotateX: `${interpolate(v, [0, 0.5, 0.5001, 1.5, 2], [0, 90, -90, -90, 0], Extrapolation.CLAMP)}deg` }],
+      transform: [
+        { perspective: 300 },
+        { rotateX: `${interpolate(v, [0, 0.5, 0.5001, 1.5, 2], [0, 90, -90, -90, 0], Extrapolation.CLAMP)}deg` },
+      ],
     };
   });
   const b = useAnimatedStyle(() => {
     const v = p.get();
     return {
       opacity: interpolate(v, [0, 0.5, 0.51, 1.49, 1.5, 2], [0, 0, 1, 1, 0, 0], Extrapolation.CLAMP),
-      transform: [{ perspective: 300 }, { rotateX: `${interpolate(v, [0, 0.5, 1, 1.5, 2], [-90, -90, 0, 90, 90], Extrapolation.CLAMP)}deg` }],
+      transform: [
+        { perspective: 300 },
+        { rotateX: `${interpolate(v, [0, 0.5, 1, 1.5, 2], [-90, -90, 0, 90, 90], Extrapolation.CLAMP)}deg` },
+      ],
     };
   });
   const open = (
     <View style={styles.row}>
       <View style={styles.live} />
-      {opponent ? <Swords size={13} color={colors.lime} strokeWidth={2.2} /> : <UsersRound size={13} color={colors.lime} strokeWidth={2.2} />}
+      {opponent ? (
+        <Swords size={13} color={colors.lime} strokeWidth={2.2} />
+      ) : (
+        <UsersRound size={13} color={colors.lime} strokeWidth={2.2} />
+      )}
       <Text variant="labelStrong" color={colors.lime} numberOfLines={1}>
         {opponent ? 'Opponent wanted' : spots === 1 ? '1 spot open' : `${spots} spots open`}
       </Text>
@@ -279,6 +296,9 @@ const styles = createStyles(() => ({
   base: { paddingTop: space[3], paddingBottom: space[3], paddingHorizontal: 4 },
   time: { fontSize: 13.5, letterSpacing: -0.2, fontFamily: 'Geist_700Bold' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  dealLine: { flexShrink: 1, textAlign: 'center' },
+  dealNow: { fontSize: 14 },
+  dealWas: { fontSize: 11.5, textDecorationLine: 'line-through' },
   check: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   checkOnLime: { backgroundColor: colors.charcoal },
 }));

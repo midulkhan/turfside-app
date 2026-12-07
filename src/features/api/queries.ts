@@ -7,6 +7,7 @@ import type { DayKey } from '@/lib/time';
 import * as api from './client';
 import { beginSaved, endSaved } from './saved-store';
 import type { Booking, BookingFilter, BookingPage, DaySlots, SlotStatus, ExploreParams, ExploreResult, Match, MatchFeedParams, MatchManage, Page, SavedPlace, SavedPlaceInput, VenueDetail, VenueSummary } from './types';
+import { ApiError } from './types';
 
 /**
  * Query keys + cache policy in one place.
@@ -44,6 +45,25 @@ export function useExplore(p: ExploreParams, enabled = true) {
     queryFn: ({ signal }) => api.explore(p, signal), // signal aborts stale debounced searches
     staleTime: 60_000,
     placeholderData: keepPreviousData, // no flicker while filters change
+  });
+}
+
+/**
+ * The turf's promo codes and extras. Codes start, end and run out on their own, so this is
+ * refreshed each time the turf or checkout opens (and after a minute while open). Older servers
+ * answer 404: treated as "none".
+ */
+export function useVenueDeals(id: string | undefined) {
+  return useQuery({
+    queryKey: ['venue-deals', id] as const,
+    enabled: !!id,
+    queryFn: ({ signal }) =>
+      api.getVenueDeals(id!, signal).catch((e) => {
+        if (e instanceof ApiError && e.code === 'not_found') return { promos: [], extras: [] };
+        throw e;
+      }),
+    staleTime: 60_000,
+    refetchOnMount: 'always',
   });
 }
 

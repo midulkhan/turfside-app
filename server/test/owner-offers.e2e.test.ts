@@ -16,7 +16,11 @@ type Json = Record<string, any>;
 async function call(method: string, path: string, body?: unknown, token?: string, headers: Record<string, string> = {}) {
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Json };
@@ -31,7 +35,13 @@ async function newUser(role: 'player' | 'owner') {
     password: 'owner pass 123',
     role,
   });
-  return (await call('POST', `${A}/signup/verify`, role === 'owner' ? { phone, code: s.json.devCode } : { ticket: s.json.ticket, code: s.json.devCode })).json as {
+  return (
+    await call(
+      'POST',
+      `${A}/signup/verify`,
+      role === 'owner' ? { phone, code: s.json.devCode } : { ticket: s.json.ticket, code: s.json.devCode },
+    )
+  ).json as {
     accessToken: string;
   };
 }
@@ -62,9 +72,22 @@ d('offers', () => {
     expect((await call('POST', '/v1/owner/offers', { name: 'Half', percent: 10, from: 420 }, o.accessToken)).status).toBe(400);
     expect((await call('POST', '/v1/owner/offers', { name: 'Back', percent: 10, from: 720, to: 420 }, o.accessToken)).status).toBe(400);
 
-    const made = await call('POST', '/v1/owner/offers', { name: 'Morning deal', percent: 10, weekdays: [dow(day)], from: 420, to: 720 }, o.accessToken);
+    const made = await call(
+      'POST',
+      '/v1/owner/offers',
+      { name: 'Morning deal', percent: 10, weekdays: [dow(day)], from: 420, to: 720 },
+      o.accessToken,
+    );
     expect(made.status, JSON.stringify(made.json)).toBe(200);
-    expect(made.json).toMatchObject({ name: 'Morning deal', percent: 10, weekdays: [dow(day)], from: 420, to: 720, state: 'live', bookings: 0 });
+    expect(made.json).toMatchObject({
+      name: 'Morning deal',
+      percent: 10,
+      weekdays: [dow(day)],
+      from: 420,
+      to: 720,
+      state: 'live',
+      bookings: 0,
+    });
 
     // Players see it on that weekday's morning sessions only.
     const slots = (await call('GET', `/v1/venues/${v.id}/slots?day=${day}`)).json.slots as Json[];
@@ -79,7 +102,9 @@ d('offers', () => {
     // The cart charges it and says so; a promo code comes off the lower price.
     await call('POST', '/v1/owner/promos', { code: 'FIVE', kind: 'percent', value: 5 }, o.accessToken);
     const p = await newUser('player');
-    const hold = (await call('POST', '/v1/holds', { slotIds: [morning.id, evening.id] }, p.accessToken, { 'Idempotency-Key': randomUUID() })).json;
+    const hold = (
+      await call('POST', '/v1/holds', { slotIds: [morning.id, evening.id] }, p.accessToken, { 'Idempotency-Key': randomUUID() })
+    ).json;
     expect(hold.total).toBe(108000 + 120000);
     expect(hold.lines.find((l: Json) => l.amount === 108000).label).toMatch(/10% off$/);
     const coded = (await call('PUT', `/v1/holds/${hold.holdId}/promo`, { code: 'FIVE' }, p.accessToken)).json;
@@ -113,7 +138,10 @@ d('offers', () => {
     expect((await call('GET', '/v1/owner/offers', undefined, o2.accessToken)).json.items).toEqual([]);
     expect((await call('POST', '/v1/owner/offers', { name: 'Theirs', percent: 10, venueIds: [v.id] }, o2.accessToken)).status).toBe(404);
     // Used: deleting switches it off and keeps the record.
-    expect((await call('DELETE', `/v1/owner/offers/${made.json.id}`, undefined, o.accessToken)).json).toEqual({ ok: true, switchedOff: true });
+    expect((await call('DELETE', `/v1/owner/offers/${made.json.id}`, undefined, o.accessToken)).json).toEqual({
+      ok: true,
+      switchedOff: true,
+    });
   });
 
   it('runs on chosen dates only, for chosen turfs', async () => {
@@ -123,14 +151,80 @@ d('offers', () => {
       call('POST', '/v1/owner/venues', { ...base, name: 'Offer B' }, o.accessToken),
     ]);
     const day = dayIn(8);
-    const made = await call('POST', '/v1/owner/offers', { name: 'Eid week', percent: 20, venueIds: [a.json.id], startsOn: day, endsOn: day }, o.accessToken);
+    const made = await call(
+      'POST',
+      '/v1/owner/offers',
+      { name: 'Eid week', percent: 20, venueIds: [a.json.id], startsOn: day, endsOn: day },
+      o.accessToken,
+    );
     expect(made.status, JSON.stringify(made.json)).toBe(200);
     const on = (await call('GET', `/v1/venues/${a.json.id}/slots?day=${day}`)).json.slots as Json[];
     expect(on[0]).toMatchObject({ price: 96000, offer: { percent: 20, was: 120000 } });
     expect(((await call('GET', `/v1/venues/${a.json.id}/slots?day=${dayIn(9)}`)).json.slots as Json[])[0].offer).toBeUndefined();
     expect(((await call('GET', `/v1/venues/${b.json.id}/slots?day=${day}`)).json.slots as Json[])[0].offer).toBeUndefined();
     // Unused: deleting removes it.
-    expect((await call('DELETE', `/v1/owner/offers/${made.json.id}`, undefined, o.accessToken)).json).toEqual({ ok: true, switchedOff: false });
+    expect((await call('DELETE', `/v1/owner/offers/${made.json.id}`, undefined, o.accessToken)).json).toEqual({
+      ok: true,
+      switchedOff: false,
+    });
     expect((await call('GET', '/v1/owner/offers', undefined, o.accessToken)).json.items).toEqual([]);
+  });
+});
+
+d('what players see on the turf page', () => {
+  it('offers, part payment, extras and live promo codes (with copy-ready codes)', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', { ...base, name: 'Deals Arena' }, o.accessToken)).json;
+    await call(
+      'POST',
+      '/v1/owner/offers',
+      { name: 'Weekday mornings', percent: 20, weekdays: [1, 2, 3], from: 420, to: 720 },
+      o.accessToken,
+    );
+    await call('POST', `/v1/owner/venues/${v.id}/addons`, { name: 'Bibs', price: 100 }, o.accessToken);
+    await call('POST', `/v1/owner/venues/${v.id}/addons`, { name: 'Referee', price: 500, active: false }, o.accessToken);
+    await call('PUT', `/v1/owner/venues/${v.id}/advance`, { enabled: true, perSlot: 300 }, o.accessToken);
+    await call('POST', '/v1/owner/promos', { code: 'EID20', kind: 'percent', value: 20, minSpend: 1000 }, o.accessToken);
+    await call('POST', '/v1/owner/promos', { code: 'SAVE100', kind: 'amount', value: 100, venueIds: [v.id] }, o.accessToken);
+    await call('POST', '/v1/owner/promos', { code: 'LATER', kind: 'percent', value: 10, startsOn: dayIn(3) }, o.accessToken);
+    await call('POST', '/v1/owner/promos', { code: 'OFFCODE', kind: 'percent', value: 10, active: false }, o.accessToken);
+    await call('POST', '/v1/owner/promos', { code: 'ONEUSE', kind: 'percent', value: 10, maxUses: 1 }, o.accessToken);
+
+    const detail = (await call('GET', `/v1/venues/${v.id}`)).json;
+    expect(detail.offers).toEqual([
+      { name: 'Weekday mornings', percent: 20, weekdays: [1, 2, 3], from: 420, to: 720, startsOn: null, endsOn: null },
+    ]);
+    expect(detail.partPayment).toEqual({ perSlot: 30000 });
+
+    const deals = await call('GET', `/v1/venues/${v.id}/deals`);
+    expect(deals.status).toBe(200);
+    // Live codes only (not scheduled, not switched off), newest first, with what a player needs to know.
+    expect(deals.json.promos.map((p: Json) => p.code)).toEqual(['ONEUSE', 'SAVE100', 'EID20']);
+    expect(deals.json.promos.find((p: Json) => p.code === 'SAVE100')).toEqual({
+      code: 'SAVE100',
+      kind: 'amount',
+      value: 10000,
+      minSpend: null,
+      endsOn: null,
+      perPlayer: 1,
+    });
+    expect(deals.json.promos.find((p: Json) => p.code === 'EID20')).toMatchObject({ kind: 'percent', value: 20, minSpend: 100000 });
+    expect(deals.json.extras).toEqual([{ name: 'Bibs', price: 10000 }]);
+    // Nothing about the owner or the codes' use counts.
+    expect(JSON.stringify(deals.json)).not.toMatch(/owner|uses|sales/);
+
+    // A used-up code drops off the list.
+    const p = await newUser('player');
+    const slot = ((await call('GET', `/v1/venues/${v.id}/slots?day=${dayIn(4)}`)).json.slots as Json[]).find(
+      (s) => s.status === 'available',
+    )!;
+    const hold = (await call('POST', '/v1/holds', { slotId: slot.id }, p.accessToken, { 'Idempotency-Key': randomUUID() })).json;
+    expect((await call('PUT', `/v1/holds/${hold.holdId}/promo`, { code: 'ONEUSE' }, p.accessToken)).status).toBe(200);
+    expect(((await call('GET', `/v1/venues/${v.id}/deals`)).json.promos as Json[]).map((x) => x.code)).not.toContain('ONEUSE');
+
+    // Part payment off → null; unknown turf → 404.
+    await call('PUT', `/v1/owner/venues/${v.id}/advance`, { enabled: false, perSlot: 300 }, o.accessToken);
+    expect((await call('GET', `/v1/venues/${v.id}`)).json.partPayment).toBeNull();
+    expect((await call('GET', '/v1/venues/v_nope_nope/deals')).status).toBe(404);
   });
 });

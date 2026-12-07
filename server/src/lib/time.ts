@@ -64,7 +64,17 @@ export type PriceRules = {
   offers?: Offer[] | null;
 };
 /** A percent off, no code needed. null fields = any (weekday, time, date). */
-export type Offer = { id: string; percent: number; weekdays: number[] | null; from: number | null; to: number | null; startsOn: string | null; endsOn: string | null };
+export type Offer = {
+  id: string;
+  percent: number;
+  weekdays: number[] | null;
+  from: number | null;
+  to: number | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  /** The owner's name for it ("Weekday mornings"); shown on the turf page. Older cached rows omit it. */
+  name?: string;
+};
 
 /** The best offer for a session on `day`, or null. A session counts when it starts inside the window. */
 export function offerOn(r: Pick<PriceRules, 'offers'>, day: string, s: { start: number }) {

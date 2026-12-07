@@ -78,7 +78,7 @@ import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { haversineKm } from '@/lib/places';
 import { ReviewsTab } from '@/components/venue/reviews';
-import { markSlots, qk, useReviews, useSlots, useToggleSaved, useVenue } from '@/features/api/queries';
+import { markSlots, qk, useReviews, useSlots, useToggleSaved, useVenue, useVenueDeals } from '@/features/api/queries';
 import { useAppConfig, useLiveSlots } from '@/features/api/realtime';
 import { pageStatusBar } from '@/theme/theme-provider';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -91,6 +91,7 @@ import { formatDistance } from '@/lib/geo';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka, priceUnit, startingPriceOf } from '@/lib/money';
+import { PayAndExtras, TurfDeals } from '@/components/venue/turf-deals';
 import {
   addDays,
   dayOfMonth,
@@ -198,6 +199,8 @@ export default function VenueScreen() {
   const galleryRef = useRef<ComponentRef<typeof View>>(null); // Android: what the photo buttons blur
 
   const venue = useVenue(id);
+  // Promo codes and extras: live (codes start, end and run out on their own).
+  const deals = useVenueDeals(id);
   // Day handling, built for fast tapping:
   //  - `day` drives the date chips and updates instantly.
   //  - `gridDay` (deferred) re-renders the ticket grid at low priority, so a new tap interrupts it.
@@ -500,6 +503,13 @@ export default function VenueScreen() {
                     </Text>{' '}
                     / {priceUnit(startingPriceOf(v))}
                   </Text>
+                  {v.offers?.length ? (
+                    <View style={styles.offerTag}>
+                      <Text variant="caption" color={colors.charcoal}>
+                        {`Up to ${Math.max(...v.offers.map((o) => o.percent))}% off`}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
                 {v.ref ? <TurfId value={v.ref} /> : null}
               </View>
@@ -532,6 +542,9 @@ export default function VenueScreen() {
 
           {/* ── Amenities strip ─────────────────────────────────── */}
           {v ? <AmenityStrip v={v} /> : <Skeleton height={84} r={radius.lg} />}
+
+          {/* ── Offers (already in the prices) and promo codes to copy ── */}
+          {v ? <TurfDeals offers={v.offers ?? []} promos={deals.data?.promos ?? []} /> : null}
 
           {/* ── Tabs ────────────────────────────────────────────── */}
           <View style={styles.tabs} accessibilityRole="tablist">
@@ -591,6 +604,7 @@ export default function VenueScreen() {
               ) : (
                 <BookPanePlaceholder />
               )}
+              {v ? <PayAndExtras partPayment={v.partPayment} extras={deals.data?.extras ?? []} /> : null}
             </View>
             {visited.details && v ? (
               <View style={tab !== 'details' && styles.hidden}>
@@ -721,7 +735,11 @@ function PriceBar({
   }
   const open = !!content;
   const [last, setLast] = useState<BarContent | null>(content);
-  if (content && (content.summary !== last?.summary || content.total !== last?.total || content.was !== last?.was || content.cta !== last?.cta)) setLast(content);
+  if (
+    content &&
+    (content.summary !== last?.summary || content.total !== last?.total || content.was !== last?.was || content.cta !== last?.cta)
+  )
+    setLast(content);
   const shown = content ?? last;
   const visible = useSharedValue(open ? 1 : 0);
   useEffect(() => {
@@ -1315,5 +1333,6 @@ const styles = createStyles(() => ({
   priceText: { flex: 1, gap: 3 },
   price: { fontSize: 18, lineHeight: 22 },
   was: { textDecorationLine: 'line-through' },
+  offerTag: { backgroundColor: colors.lime, borderRadius: radius.pill, paddingHorizontal: space[2], paddingVertical: 2 },
   continue: { minWidth: 136, height: 52 },
 }));

@@ -39,8 +39,8 @@ import { ErrorState } from '@/components/ui/states';
 import { Stepper } from '@/components/ui/stepper';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
-import { markSlots, qk, useHold, useMatch } from '@/features/api/queries';
-import { ApiError, type Hold, type QuoteLine } from '@/features/api/types';
+import { markSlots, qk, useHold, useMatch, useVenueDeals } from '@/features/api/queries';
+import { ApiError, type Hold, type QuoteLine, type TurfPromo } from '@/features/api/types';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
@@ -130,6 +130,8 @@ export default function Checkout() {
   const qc = useQueryClient();
   const { user } = useSession();
   const hold = useHold(isShare ? undefined : holdId);
+  // The turf's promo codes, offered as one-tap suggestions in the promo box.
+  const deals = useVenueDeals(isShare ? undefined : hold.data?.venue.id);
   const match = useMatch(matchId);
   const mt = match.data;
   const h: Summary | undefined = isShare
@@ -600,6 +602,7 @@ export default function Checkout() {
                 <PromoBox
                   holdId={hold.data.holdId}
                   promo={hold.data.promo ?? null}
+                  suggestions={deals.data?.promos ?? []}
                   disabled={paying || expired}
                   onBusy={onCartBusy}
                   onChange={(next) => {
@@ -775,6 +778,21 @@ const styles = createStyles(() => ({
   qtyOff: { opacity: 0.35 },
   qty: { minWidth: 18, textAlign: 'center' },
   promoOpen: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], padding: space[4] },
+  promoChips: { gap: space[2], paddingHorizontal: space[4], paddingBottom: space[4], marginTop: -space[2] },
+  promoChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  promoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    minHeight: 36,
+    paddingHorizontal: space[3],
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.borderStrong,
+  },
+  promoChipPressed: { opacity: 0.6 },
+  promoChipCode: { letterSpacing: 1 },
   totalAmount: { fontFamily: 'Geist_700Bold', fontSize: 19, lineHeight: 24 },
   venueName: { fontSize: 18, lineHeight: 23, letterSpacing: -0.2 },
   section: { fontSize: 16, lineHeight: 21 },
@@ -932,12 +950,15 @@ function ExtrasBox({
 function PromoBox({
   holdId,
   promo,
+  suggestions,
   disabled,
   onChange,
   onBusy,
 }: {
   holdId: string;
   promo: { code: string; discount: number } | null;
+  /** The turf's live codes: one tap applies one (the server still checks it's usable). */
+  suggestions: TurfPromo[];
   disabled: boolean;
   onChange: (h: Hold) => void;
   onBusy: (on: boolean) => void;
@@ -983,39 +1004,76 @@ function PromoBox({
       </View>
     );
   }
+  // The turf's codes, tap to apply: "EID20 · 20% off".
+  const chips = suggestions.length ? (
+    <View style={styles.promoChips}>
+      <Text variant="caption" color={colors.textMuted}>
+        Codes for this turf
+      </Text>
+      <View style={styles.promoChipRow}>
+        {suggestions.map((s) => (
+          <Pressable
+            key={s.code}
+            accessibilityRole="button"
+            accessibilityLabel={`Apply code ${s.code}, ${s.kind === 'percent' ? `${s.value}% off` : `${formatTaka(s.value)} off`}`}
+            disabled={busy || disabled}
+            onPress={() => run(() => api.applyPromo(holdId, s.code))}
+            style={({ pressed }) => [styles.promoChip, pressed && styles.promoChipPressed]}>
+            <Text variant="labelStrong" style={styles.promoChipCode}>
+              {s.code}
+            </Text>
+            <Text variant="caption" color={colors.limeText}>
+              {s.kind === 'percent' ? `${s.value}% off` : `${formatTaka(s.value)} off`}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {error && !open ? (
+        <Text variant="caption" color={colors.danger}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
   if (!open) {
     return (
-      <Pressable accessibilityRole="button" style={styles.promo} disabled={disabled} onPress={() => setOpen(true)}>
-        <TicketPercent size={18} color={colors.ink} strokeWidth={1.6} />
-        <Text variant="body" style={[styles.flex, styles.lineText]}>
-          Add promo code
-        </Text>
-        <Plus size={18} color={colors.ink} strokeWidth={1.7} />
-      </Pressable>
+      <View>
+        <Pressable accessibilityRole="button" style={styles.promo} disabled={disabled} onPress={() => setOpen(true)}>
+          <TicketPercent size={18} color={colors.ink} strokeWidth={1.6} />
+          <Text variant="body" style={[styles.flex, styles.lineText]}>
+            Add promo code
+          </Text>
+          <Plus size={18} color={colors.ink} strokeWidth={1.7} />
+        </Pressable>
+        {chips}
+      </View>
     );
   }
   return (
-    <View style={styles.promoOpen}>
-      <Input
-        value={code}
-        onChangeText={(t) => setCode(t.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}
-        placeholder="Promo code"
-        autoCapitalize="characters"
-        autoCorrect={false}
-        autoFocus
-        maxLength={20}
-        error={error}
-        returnKeyType="done"
-        onSubmitEditing={() => code.length >= 3 && run(() => api.applyPromo(holdId, code))}
-        containerStyle={styles.flex}
-      />
-      <Button
-        label="Apply"
-        small
-        loading={busy}
-        disabled={code.length < 3 || disabled}
-        onPress={() => run(() => api.applyPromo(holdId, code))}
-      />
+    <View>
+      <View style={styles.promoOpen}>
+        <Input
+          value={code}
+          onChangeText={(t) => setCode(t.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}
+          placeholder="Promo code"
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoFocus
+          maxLength={20}
+          error={error}
+          returnKeyType="done"
+          onSubmitEditing={() => code.length >= 3 && run(() => api.applyPromo(holdId, code))}
+          containerStyle={styles.flex}
+        />
+        <Button
+          label="Apply"
+          small
+          loading={busy}
+          disabled={code.length < 3 || disabled}
+          onPress={() => run(() => api.applyPromo(holdId, code))}
+        />
+      </View>
+      {chips}
     </View>
   );
 }

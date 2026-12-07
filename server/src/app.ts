@@ -27,6 +27,7 @@ import QRCode from 'qrcode';
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
+import * as addons from './services/addons';
 import * as promos from './services/promos';
 import { remindersForTests, sendWalkinReminders } from './services/walkin-reminders';
 import * as waitlist from './services/waitlist';
@@ -613,6 +614,15 @@ export async function buildApp() {
   app.get('/v1/me/waitlist', { preHandler: requireUser }, async (req) =>
     waitlist.myWaitlist(req.user!.userId, parse(z.object({ venueId: z.string().max(60).optional() }), req.query).venueId),
   );
+
+  // The turf's promo codes (to copy at checkout) and the extras it sells. Live: codes start, end and
+  // run out on their own, and extras change without a turf save, so this is never cached.
+  app.get('/v1/venues/:id/deals', async (req) => {
+    const { id } = req.params as { id: string };
+    await getVenueRow(id); // 404 for unknown or hidden turfs
+    const [codes, extras] = await Promise.all([promos.venuePromos(id), addons.venueAddons(id)]);
+    return { promos: codes, extras: extras.map((x) => ({ name: x.name, price: x.price })) };
+  });
 
   app.get('/v1/venues/:id/reviews', { preHandler: optionalUser }, async (req) => {
     const { id } = req.params as { id: string };

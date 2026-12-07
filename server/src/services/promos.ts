@@ -30,8 +30,10 @@ type PromoRow = {
   active: boolean;
   created_at: Date;
 };
-const COLS = 'id, owner_id, code, kind, value, venue_ids, starts_on::text, ends_on::text, max_uses, per_player, min_spend, active, created_at';
-const P_COLS = 'p.id, p.owner_id, p.code, p.kind, p.value, p.venue_ids, p.starts_on::text, p.ends_on::text, p.max_uses, p.per_player, p.min_spend, p.active, p.created_at';
+const COLS =
+  'id, owner_id, code, kind, value, venue_ids, starts_on::text, ends_on::text, max_uses, per_player, min_spend, active, created_at';
+const P_COLS =
+  'p.id, p.owner_id, p.code, p.kind, p.value, p.venue_ids, p.starts_on::text, p.ends_on::text, p.max_uses, p.per_player, p.min_spend, p.active, p.created_at';
 /** Carts that count as a use: being paid for, or booked. */
 const USED = "status in ('held', 'pending', 'confirmed', 'completed')";
 
@@ -46,7 +48,11 @@ export const promoInput = z
     kind: z.enum(['percent', 'amount']),
     /** percent: 1–90; amount: taka off. */
     value: z.number().positive(),
-    venueIds: z.array(z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/)).max(50).nullable().default(null),
+    venueIds: z
+      .array(z.string().regex(/^v_[A-Za-z0-9_]{1,40}$/))
+      .max(50)
+      .nullable()
+      .default(null),
     startsOn: dayKey.nullable().default(null),
     endsOn: dayKey.nullable().default(null),
     maxUses: z.number().int().min(1).max(100_000).nullable().default(null),
@@ -56,9 +62,11 @@ export const promoInput = z
     active: z.boolean().default(true),
   })
   .superRefine((p, ctx) => {
-    if (p.kind === 'percent' && (!Number.isInteger(p.value) || p.value > 90)) ctx.addIssue({ code: 'custom', path: ['value'], message: 'A percent off is a whole number from 1 to 90.' });
+    if (p.kind === 'percent' && (!Number.isInteger(p.value) || p.value > 90))
+      ctx.addIssue({ code: 'custom', path: ['value'], message: 'A percent off is a whole number from 1 to 90.' });
     if (p.kind === 'amount' && p.value > 100_000) ctx.addIssue({ code: 'custom', path: ['value'], message: 'That’s too much off.' });
-    if (p.startsOn && p.endsOn && p.endsOn < p.startsOn) ctx.addIssue({ code: 'custom', path: ['endsOn'], message: 'The end date is before the start date.' });
+    if (p.startsOn && p.endsOn && p.endsOn < p.startsOn)
+      ctx.addIssue({ code: 'custom', path: ['endsOn'], message: 'The end date is before the start date.' });
   });
 export const promoPatch = z.object({
   active: z.boolean().optional(),
@@ -136,8 +144,19 @@ export async function createPromo(ownerId: string, p: z.infer<typeof promoInput>
     const r = (await one<PromoRow>(
       `insert into promo_codes (owner_id, code, kind, value, venue_ids, starts_on, ends_on, max_uses, per_player, min_spend, active)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning ${COLS}`,
-      [ownerId, p.code, p.kind, p.kind === 'amount' ? poisha(p.value) : p.value, venues, p.startsOn, p.endsOn, p.maxUses, p.perPlayer,
-        p.minSpend == null ? null : poisha(p.minSpend), p.active],
+      [
+        ownerId,
+        p.code,
+        p.kind,
+        p.kind === 'amount' ? poisha(p.value) : p.value,
+        venues,
+        p.startsOn,
+        p.endsOn,
+        p.maxUses,
+        p.perPlayer,
+        p.minSpend == null ? null : poisha(p.minSpend),
+        p.active,
+      ],
     ))!;
     return out(r);
   } catch (e) {
@@ -174,6 +193,40 @@ export async function deletePromo(ownerId: string, id: string) {
   return { deleted: true, switchedOff: false };
 }
 
+// ── Player side: the turf's codes, shown on its page ──────────────────────────────────────
+
+/**
+ * The codes a player can use at this turf right now: on, started, not ended, not used up, and for
+ * this turf (or all the owner's turfs). Shown on the turf page with a copy button. Never cached:
+ * codes start, end and run out without the owner saving anything. Whether this player has used
+ * theirs up is checked when they apply it.
+ */
+export async function venuePromos(venueId: string) {
+  const today = dhakaToday();
+  const rows = await q<PromoRow & { used: number }>(
+    `select ${P_COLS}, (select count(*)::int from orders o where o.promo_id = p.id and o.${USED}) used
+       from promo_codes p join venues v on v.owner_id = p.owner_id
+      where v.id = $1 and v.status = 'published' and p.active
+        and (p.venue_ids is null or $1 = any(p.venue_ids))
+        and (p.starts_on is null or p.starts_on <= $2::date)
+        and (p.ends_on is null or p.ends_on >= $2::date)
+      order by p.created_at desc limit 10`,
+    [venueId, today],
+  );
+  return rows
+    .filter((p) => p.max_uses == null || p.used < p.max_uses)
+    .map((p) => ({
+      code: p.code,
+      kind: p.kind,
+      /** percent: 1–90; amount: poisha off. */
+      value: p.value,
+      /** Poisha the booking must cost (before the discount); null = any booking. */
+      minSpend: p.min_spend == null ? null : Number(p.min_spend),
+      endsOn: p.ends_on,
+      perPlayer: p.per_player,
+    }));
+}
+
 // ── Player side: a code on the cart ─────────────────────────────────────────────────────
 
 type CartAddon = { id: string; name: string; price: number; qty: number };
@@ -187,7 +240,8 @@ async function cartParts(c: PoolClient, orderId: string) {
       [orderId],
     )
   ).rows;
-  const addons = ((await c.query<{ addons: CartAddon[] }>('select addons from orders where id = $1', [orderId])).rows[0]?.addons ?? []) as CartAddon[];
+  const addons = ((await c.query<{ addons: CartAddon[] }>('select addons from orders where id = $1', [orderId])).rows[0]?.addons ??
+    []) as CartAddon[];
   const base = slots.map((x) => Number(x.base));
   const extras = addons.reduce((n, a) => n + a.price * a.qty, 0);
   return { slots, base, addons, extras, subtotal: base.reduce((a, b) => a + b, 0) + extras };
@@ -226,13 +280,23 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
   // An amount off never takes more than 90% (the most a percent code can): a free cart can't go
   // through bKash, and the turf still gets something for the slot.
   const discount = promoDiscount(subtotal, promo);
-  const off = split(discount, base.map((b, i) => b + addonShare[i]!));
+  const off = split(
+    discount,
+    base.map((b, i) => b + addonShare[i]!),
+  );
   for (const [i, x] of slots.entries())
-    await c.query('update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1', [
-      x.id, base[i], addonShare[i], off[i],
-    ]);
+    await c.query(
+      'update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1',
+      [x.id, base[i], addonShare[i], off[i]],
+    );
   const { lines, total } = priceOf(
-    slots.map((x, i) => ({ day: x.day, start: x.start_min, end: x.end_min, price: base[i]!, offer: x.offer_percent ? { percent: x.offer_percent } : null })),
+    slots.map((x, i) => ({
+      day: x.day,
+      start: x.start_min,
+      end: x.end_min,
+      price: base[i]!,
+      offer: x.offer_percent ? { percent: x.offer_percent } : null,
+    })),
   );
   const fee = lines.filter((l) => l.label === 'Service fee');
   const all = [
@@ -242,7 +306,11 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
     ...fee,
   ];
   await c.query('update orders set price_lines = $2, total = $3, promo_id = $4, promo_discount = $5 where id = $1', [
-    orderId, JSON.stringify(all), total + extras - discount, promo && discount ? promo.id : null, discount,
+    orderId,
+    JSON.stringify(all),
+    total + extras - discount,
+    promo && discount ? promo.id : null,
+    discount,
   ]);
 }
 
@@ -263,16 +331,27 @@ async function usable(c: PoolClient, code: string, order: { id: string; user_id:
   if (p.starts_on && p.starts_on > today) throw new ApiError('invalid', 'That code isn’t on yet.');
   if (p.ends_on && p.ends_on < today) throw new ApiError('invalid', 'That code has ended.');
   if (p.max_uses != null) {
-    const used = (await c.query<{ n: number }>(`select count(*)::int n from orders where promo_id = $1 and id <> $2 and ${USED}`, [p.id, order.id])).rows[0]!.n;
+    const used = (
+      await c.query<{ n: number }>(`select count(*)::int n from orders where promo_id = $1 and id <> $2 and ${USED}`, [p.id, order.id])
+    ).rows[0]!.n;
     if (used >= p.max_uses) throw new ApiError('invalid', 'That code has been used up.');
   }
   const mine = (
-    await c.query<{ n: number }>(`select count(*)::int n from orders where promo_id = $1 and user_id = $2 and id <> $3 and ${USED}`, [p.id, order.user_id, order.id])
+    await c.query<{ n: number }>(`select count(*)::int n from orders where promo_id = $1 and user_id = $2 and id <> $3 and ${USED}`, [
+      p.id,
+      order.user_id,
+      order.id,
+    ])
   ).rows[0]!.n;
-  if (mine >= p.per_player) throw new ApiError('invalid', p.per_player === 1 ? 'You’ve already used that code.' : `You can use that code ${p.per_player} times.`);
+  if (mine >= p.per_player)
+    throw new ApiError('invalid', p.per_player === 1 ? 'You’ve already used that code.' : `You can use that code ${p.per_player} times.`);
   if (p.min_spend != null) {
     const sum = (await cartParts(c, order.id)).subtotal;
-    if (sum < Number(p.min_spend)) throw new ApiError('invalid', `That code is for bookings of ৳${Math.round(Number(p.min_spend) / 100).toLocaleString('en-IN')} or more.`);
+    if (sum < Number(p.min_spend))
+      throw new ApiError(
+        'invalid',
+        `That code is for bookings of ৳${Math.round(Number(p.min_spend) / 100).toLocaleString('en-IN')} or more.`,
+      );
   }
   return p;
 }
@@ -293,7 +372,14 @@ async function openCart(c: PoolClient, userId: string, holdId: string) {
   return o;
 }
 
-export const codeInput = z.object({ code: z.string().trim().min(1, 'Enter a code.').max(20).transform((s) => s.toUpperCase().replace(/\s+/g, '')) });
+export const codeInput = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1, 'Enter a code.')
+    .max(20)
+    .transform((s) => s.toUpperCase().replace(/\s+/g, '')),
+});
 
 /** Put a code on the player's cart (replacing any other). */
 export async function applyPromo(userId: string, holdId: string, code: string) {
@@ -316,7 +402,9 @@ export async function removePromo(userId: string, holdId: string) {
  * still applies (it may not: a minimum spend). Runs inside the caller's transaction.
  */
 export async function repriceAfterChange(c: PoolClient, order: { id: string; user_id: string; venue_id: string }) {
-  const had = (await c.query<{ code: string }>('select p.code from orders o join promo_codes p on p.id = o.promo_id where o.id = $1', [order.id])).rows[0];
+  const had = (
+    await c.query<{ code: string }>('select p.code from orders o join promo_codes p on p.id = o.promo_id where o.id = $1', [order.id])
+  ).rows[0];
   let p: PromoRow | null = null;
   if (had) p = await usable(c, had.code, order).catch(() => null);
   await reprice(c, order.id, p);
