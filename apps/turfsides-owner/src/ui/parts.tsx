@@ -181,9 +181,12 @@ export const statusLabel: Record<BookingStatus, string> = {
 export const statusTone = (s: BookingStatus) =>
   s === 'confirmed' ? 'lime' : s === 'checked_in' ? 'success' : s === 'cancelled' || s === 'expired' ? 'danger' : s === 'completed' ? 'neutral' : 'info';
 
+/** Where a booking came from, in a word: Walk-in, Website or App. */
+export const sourceLabel = (b: Pick<Booking, 'source'>) => (b.source === 'walkin' ? 'Walk-in' : b.source === 'web' ? 'Website' : 'App');
+
 /** One line about how a booking was paid: "App · Paid ৳500, ৳1,500 at turf". */
 export function payLine(b: Booking) {
-  const src = b.source === 'walkin' ? (b.series ? `Weekly ${b.series.week}/${b.series.weeks}` : 'Walk-in') : 'App';
+  const src = b.source === 'walkin' && b.series ? `Weekly ${b.series.week}/${b.series.weeks}` : sourceLabel(b);
   if (b.status === 'cancelled') return `${src} · Cancelled${b.source !== 'walkin' ? ', refunded' : ''}`;
   if (b.source === 'walkin' && b.balance && b.balance.due > 0) return `${src} · ${taka(b.balance.due)} due`;
   if (b.source !== 'walkin' && b.payment?.mode === 'partial' && b.payment.dueAtVenue > 0)

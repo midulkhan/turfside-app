@@ -112,7 +112,8 @@ export type Booking = {
   start: number;
   end: number;
   status: BookingStatus;
-  source: 'app' | 'link' | 'walkin';
+  /** 'web' = booked on the player website; 'app'/'link' = the phone app. */
+  source: 'app' | 'link' | 'walkin' | 'web';
   amount: number;
   payment?: { mode: 'full' | 'partial'; paidOnline: number; dueAtVenue: number };
   customer: Customer;
@@ -151,7 +152,8 @@ export type BookingFilter = {
   from?: string;
   to?: string;
   status?: 'all' | 'upcoming' | 'confirmed' | 'checked_in' | 'completed' | 'cancelled';
-  source?: 'all' | 'app' | 'walkin';
+  /** 'app' = every online booking; 'mobile' = phone app only; 'web' = website only. */
+  source?: 'all' | 'app' | 'mobile' | 'web' | 'walkin';
   q?: string;
   /** One customer's bookings (their key from the customers list). */
   customer?: string;

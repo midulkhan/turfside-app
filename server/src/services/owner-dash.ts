@@ -131,7 +131,7 @@ function bookingOut(b: BookingRow) {
     start: b.start_min,
     end: b.end_min,
     status: b.status === 'confirmed' && ended ? 'completed' : b.status,
-    source: b.source as 'app' | 'link' | 'walkin',
+    source: b.source as 'app' | 'link' | 'walkin' | 'web',
     amount: taka(b.total),
     /**
      * How the player paid (taka): 'full' in the app, or 'partial' = the turf's amount per slot in the app and
@@ -289,7 +289,8 @@ export const bookingQuery = z.object({
   from: dayKey.optional(),
   to: dayKey.optional(),
   status: z.enum(['all', 'upcoming', 'confirmed', 'checked_in', 'completed', 'cancelled']).default('all'),
-  source: z.enum(['all', 'app', 'walkin']).default('all'),
+  /** 'app' = every online booking (phone apps and website); 'mobile' = phone apps only; 'web' = website only. */
+  source: z.enum(['all', 'app', 'mobile', 'web', 'walkin']).default('all'),
   q: z.string().trim().max(60).optional(),
   /** One customer's bookings: their key from /v1/owner/customers. */
   customer: z.string().trim().max(300).optional(),
@@ -321,6 +322,8 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
   if (f.customer) where.push(`${CUSTOMER_KEY} = ${arg(f.customer)}`);
   if (f.source === 'walkin') where.push(`b.source = 'walkin'`);
   else if (f.source === 'app') where.push(`b.source <> 'walkin'`);
+  else if (f.source === 'mobile') where.push(`b.source not in ('walkin', 'web')`);
+  else if (f.source === 'web') where.push(`b.source = 'web'`);
   if (f.q) {
     const like = arg(`%${f.q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`);
     where.push(

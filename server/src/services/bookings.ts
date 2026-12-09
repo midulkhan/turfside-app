@@ -215,7 +215,11 @@ async function closeOpenOrder(c: PoolClient, userId: string) {
  * a new selection replaces the old cart, whose slots are freed for everyone
  * straight away. Sending exactly the slots already in the cart resumes it.
  */
-export async function createHold(userId: string, slotIds: string[], idemKey?: string) {
+/**
+ * `source`: 'web' when the player website made it (the browser sends an Origin header; the phone
+ * apps never do), else 'app'.
+ */
+export async function createHold(userId: string, slotIds: string[], idemKey?: string, source: 'app' | 'web' = 'app') {
   const idem: Idem | null = idemKey ? { key: idemKey, route: 'hold' } : null;
   if (idem && !IDEM_KEY.test(idem.key)) throw new ApiError('invalid', 'Invalid Idempotency-Key header.');
   if (idem) {
@@ -298,9 +302,9 @@ export async function createHold(userId: string, slotIds: string[], idemKey?: st
 
     const order = (
       await c.query<OrderRow>(
-        `insert into orders (user_id, venue_id, status, hold_expires_at, price_lines, total)
-         values ($1, $2, 'held', now() + make_interval(mins => $3), $4, $5) returning ${ORDER_COLS}`,
-        [userId, v.id, config.HOLD_MINUTES, JSON.stringify(lines), total],
+        `insert into orders (user_id, venue_id, status, hold_expires_at, price_lines, total, source)
+         values ($1, $2, 'held', now() + make_interval(mins => $3), $4, $5, $6) returning ${ORDER_COLS}`,
+        [userId, v.id, config.HOLD_MINUTES, JSON.stringify(lines), total, source],
       )
     ).rows[0];
     try {
@@ -308,11 +312,11 @@ export async function createHold(userId: string, slotIds: string[], idemKey?: st
         const code = await newCode(c, p.day);
         await c.query(
           `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, hold_expires_at, price_lines, total, order_id, list_price,
-                                 offer_id, offer_percent, offer_discount)
-           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13, $12, $14, $15, $16)`,
+                                 offer_id, offer_percent, offer_discount, source)
+           values ($1,$2,$3,$4,$5,$6,$7,tstzrange($8,$9),'held', $10, $11, $12, $13, $12, $14, $15, $16, $17)`,
           [code, userId, v.id, v.pitch_id, p.day, p.start, p.end, p.from, p.to, order.hold_expires_at,
             JSON.stringify([{ label: 'Turf booking', detail: duration(p.end - p.start), amount: p.price }]), p.price, order.id,
-            p.offer?.id ?? null, p.offer?.percent ?? null, p.offer?.discount ?? 0],
+            p.offer?.id ?? null, p.offer?.percent ?? null, p.offer?.discount ?? 0, source],
         );
       }
     } catch (e) {

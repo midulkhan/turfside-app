@@ -13,12 +13,12 @@ import { addDays, clock, dayNum, daysBetween, monthRange, monthShort, rangeLabel
 import { RangeCalendar } from '@/ui/calendar';
 import { PeriodStrip, type StripItem } from '@/ui/period-strip';
 import { Button, Empty, ErrorNote, Loading, Segments, SideSheet, T } from '@/ui/kit';
-import { AppHeader, BookingRow, SummaryCard } from '@/ui/parts';
+import { AppHeader, BookingRow, SummaryCard, sourceLabel } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 
 type Period = 'upcoming' | 'today' | '7d' | '30d' | 'month' | 'all' | 'dates';
 type Status = 'all' | 'upcoming' | 'checked_in' | 'completed' | 'cancelled';
-type Source = 'all' | 'app' | 'walkin';
+type Source = 'all' | 'mobile' | 'web' | 'walkin';
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'upcoming', label: 'Upcoming' },
   { key: 'today', label: 'Day' },
@@ -37,9 +37,10 @@ const STATUSES: { key: Status; label: string }[] = [
   { key: 'cancelled', label: 'Cancelled' },
 ];
 const SOURCES: { key: Source; label: string }[] = [
-  { key: 'all', label: 'App + walk-in' },
-  { key: 'app', label: 'App only' },
-  { key: 'walkin', label: 'Walk-in only' },
+  { key: 'all', label: 'All' },
+  { key: 'mobile', label: 'App' },
+  { key: 'web', label: 'Website' },
+  { key: 'walkin', label: 'Walk-in' },
 ];
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 type Filters = { period: Period; status: Status; source: Source; range: { from: string; to: string } };
@@ -162,7 +163,7 @@ export default function Bookings() {
         b.venue.name,
         b.customer.name,
         b.customer.phone ?? '',
-        b.source === 'walkin' ? 'Walk-in' : 'App',
+        sourceLabel(b),
         b.status,
         b.amount,
         b.earning && b.earning.status !== 'refunded' ? b.earning.youGet : '',

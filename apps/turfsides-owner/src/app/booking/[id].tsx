@@ -111,7 +111,7 @@ export default function BookingDetail() {
             <Badge label={statusLabel[b.status]} tone={statusTone(b.status)} />
           </View>
           <T size={13} color={c.dim}>
-            {app ? 'Booked in the app' : 'Walk-in or phone booking'} · {dhakaDateTime(b.createdAt)}
+            {b.source === 'web' ? 'Booked on the website' : app ? 'Booked in the app' : 'Walk-in or phone booking'} · {dhakaDateTime(b.createdAt)}
           </T>
         </View>
 
@@ -279,7 +279,7 @@ export default function BookingDetail() {
             ) : null}
             <T size={12} color={c.dim} align="center">
               {app
-                ? 'The player shows this QR from their app. Scan it to check them in.'
+                ? 'The player shows this QR from their ticket. Scan it to check them in.'
                 : 'This QR is on the ticket we emailed the customer.'}
             </T>
             {t.data ? (

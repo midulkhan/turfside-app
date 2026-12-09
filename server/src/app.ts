@@ -930,7 +930,7 @@ export async function buildApp() {
       req.body,
     );
     const ids = 'slotIds' in body ? body.slotIds : [body.slotId];
-    return bookings.createHold(req.user!.userId, ids, idem(req));
+    return bookings.createHold(req.user!.userId, ids, idem(req), req.headers.origin ? 'web' : 'app');
   });
   app.get('/v1/holds/:id', { preHandler: requireUser }, async (req) => bookings.getHold(req.user!.userId, (req.params as { id: string }).id));
   /** Leaving checkout without paying frees the slots for everyone straight away. */
