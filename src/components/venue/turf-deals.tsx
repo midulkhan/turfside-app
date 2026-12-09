@@ -25,78 +25,64 @@ function daysLabel(w: number[] | null) {
   return s.map((d) => DAYS[d]).join(', ');
 }
 
-/** When an offer applies, in one line: "Mon, Tue, Wed · 7:00–12:00 PM · until 29 Dec". */
-function offerWhen(o: TurfOffer) {
-  const parts = [daysLabel(o.weekdays), o.from != null && o.to != null ? formatRange(o.from, o.to) : 'All day'];
-  if (o.startsOn) parts.push(`from ${formatDay(o.startsOn, { year: false })}`);
-  if (o.endsOn) parts.push(`until ${formatDay(o.endsOn, { year: false })}`);
+/** "29 Dec" (no weekday: chips are tight). */
+const shortDay = (d: string) => formatDay(d as TurfOffer['endsOn'] & string, { year: false }).replace(/^[A-Za-z]+, /, '');
+
+/** One short line under an offer: "Every day · 7–12 PM · till 29 Dec". */
+function offerLine(o: TurfOffer) {
+  const parts = [daysLabel(o.weekdays)];
+  if (o.from != null && o.to != null) parts.push(formatRange(o.from, o.to));
+  if (o.endsOn) parts.push(`till ${shortDay(o.endsOn)}`);
   return parts.join(' · ');
 }
 
 /** "20% off" / "৳100 off". */
 const promoValue = (p: TurfPromo) => (p.kind === 'percent' ? `${p.value}% off` : `${formatTaka(p.value)} off`);
 
-/** The small print a player needs before using a code. */
-function promoTerms(p: TurfPromo) {
-  const t: string[] = [];
-  if (p.minSpend) t.push(`on bookings of ${formatTaka(p.minSpend)}+`);
-  t.push(p.perPlayer === 1 ? 'once per player' : `${p.perPlayer} times per player`);
-  if (p.endsOn) t.push(`until ${formatDay(p.endsOn, { year: false })}`);
+/** One short line under a code: "৳200 off · min ৳1,000 · till 31 Dec". */
+function promoLine(p: TurfPromo) {
+  const t = [promoValue(p)];
+  if (p.minSpend) t.push(`min ${formatTaka(p.minSpend)}`);
+  if (p.endsOn) t.push(`till ${shortDay(p.endsOn)}`);
   return t.join(' · ');
 }
 
 /**
- * "Offers & promo codes" on the turf page: the owner's automatic offers (already in the slot prices)
- * and the codes to type at checkout, each with a copy button. Hidden when there are none.
+ * Offers and promo codes on the turf page, kept to one compact row of chips so the slots stay close:
+ * offers (lime: already in the slot prices) and codes (dashed, tap to copy). Hidden when there are none.
  */
 export function TurfDeals({ offers, promos }: { offers: TurfOffer[]; promos: TurfPromo[] }) {
   if (!offers.length && !promos.length) return null;
   return (
-    <View style={styles.section}>
-      <View style={styles.head}>
-        <Text variant="title">Offers & promo codes</Text>
-        {promos.length ? (
-          <Text variant="caption" color={colors.textMuted}>
-            Use a code at checkout
-          </Text>
-        ) : null}
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.bleed}>
-        {offers.map((o) => (
-          <View
-            key={`o:${o.name}:${o.percent}`}
-            style={[styles.card, styles.offer]}
-            accessible
-            accessibilityLabel={`Offer: ${o.percent}% off, ${o.name}. ${offerWhen(o)}. Already in the prices.`}>
-            <View style={styles.cardTop}>
-              <View style={[styles.icon, styles.iconOffer]}>
-                <Percent size={16} color={colors.charcoal} strokeWidth={2.4} />
-              </View>
-              <Text variant="h3" style={styles.big}>
-                {o.percent}% off
-              </Text>
-            </View>
-            <Text variant="labelStrong" numberOfLines={2}>
-              {o.name}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.bleed}>
+      {offers.map((o) => (
+        <View
+          key={`o:${o.name}:${o.percent}`}
+          style={[styles.chip, styles.offer]}
+          accessible
+          accessibilityLabel={`Offer ${o.name}: ${o.percent}% off, ${offerLine(o)}. Already in the slot prices.`}>
+          <View style={[styles.icon, styles.iconOffer]}>
+            <Percent size={13} color={colors.charcoal} strokeWidth={2.6} />
+          </View>
+          <View style={styles.chipText}>
+            <Text variant="labelStrong" numberOfLines={1}>
+              {o.percent}% off · {o.name}
             </Text>
-            <Text variant="caption" color={colors.textMuted}>
-              {offerWhen(o)}
-            </Text>
-            <Text variant="caption" color={colors.limeText}>
-              Already in the slot prices
+            <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
+              {offerLine(o)}
             </Text>
           </View>
-        ))}
-        {promos.map((p) => (
-          <PromoCard key={`p:${p.code}`} p={p} />
-        ))}
-      </ScrollView>
-    </View>
+        </View>
+      ))}
+      {promos.map((p) => (
+        <PromoChip key={`p:${p.code}`} p={p} />
+      ))}
+    </ScrollView>
   );
 }
 
-/** A coupon: dashed edge, the code in large letters and a copy button. */
-function PromoCard({ p }: { p: TurfPromo }) {
+/** A code: tap anywhere on it to copy. */
+function PromoChip({ p }: { p: TurfPromo }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -111,29 +97,32 @@ function PromoCard({ p }: { p: TurfPromo }) {
       })
       .catch(() => {});
   return (
-    <View style={[styles.card, styles.coupon]}>
-      <View style={styles.cardTop}>
-        <View style={styles.icon}>
-          <TicketPercent size={16} color={colors.ink} strokeWidth={2} />
-        </View>
-        <Text variant="h3" style={styles.big}>
-          {promoValue(p)}
-        </Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        copied
+          ? `Code ${p.code} copied`
+          : `Copy promo code ${p.code}: ${promoLine(p)}, ${p.perPlayer === 1 ? 'once per player' : `${p.perPlayer} times per player`}`
+      }
+      onPress={copy}
+      style={({ pressed }) => [styles.chip, styles.coupon, pressed && styles.pressed]}>
+      <View style={styles.icon}>
+        <TicketPercent size={14} color={colors.ink} strokeWidth={2} />
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copied ? `Code ${p.code} copied` : `Copy promo code ${p.code}`}
-        onPress={copy}
-        style={({ pressed }) => [styles.codeRow, pressed && styles.pressed]}>
-        <Text variant="labelStrong" style={styles.code} selectable>
+      <View style={styles.chipText}>
+        <Text variant="labelStrong" style={styles.code} numberOfLines={1}>
           {p.code}
         </Text>
-        {copied ? <Check size={18} color={colors.limeText} strokeWidth={2.6} /> : <Copy size={18} color={colors.ink} strokeWidth={1.9} />}
-      </Pressable>
-      <Text variant="caption" color={colors.textMuted}>
-        {copied ? 'Copied. Paste it at checkout.' : promoTerms(p)}
-      </Text>
-    </View>
+        <Text variant="caption" color={copied ? colors.limeText : colors.textMuted} numberOfLines={1}>
+          {copied ? 'Copied · paste at checkout' : promoLine(p)}
+        </Text>
+      </View>
+      {copied ? (
+        <Check size={16} color={colors.limeText} strokeWidth={2.6} />
+      ) : (
+        <Copy size={16} color={colors.textMuted} strokeWidth={1.9} />
+      )}
+    </Pressable>
   );
 }
 
@@ -168,7 +157,7 @@ export function PayAndExtras({ partPayment, extras }: { partPayment?: { perSlot:
             <Text variant="labelStrong">Extras you can add at checkout</Text>
             <View style={styles.chips}>
               {extras.map((x) => (
-                <View key={x.name} style={styles.chip}>
+                <View key={x.name} style={styles.extraChip}>
                   <Text variant="caption">{x.name}</Text>
                   <Text variant="caption" color={colors.textMuted}>
                     {formatTaka(x.price)}
@@ -185,41 +174,39 @@ export function PayAndExtras({ partPayment, extras }: { partPayment?: { perSlot:
 
 const styles = createStyles(() => ({
   flex: { flex: 1, minWidth: 0 },
-  section: { gap: space[3] },
-  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space[2] },
-  // The strip scrolls edge to edge, while its first card lines up with the page text.
+  // The row scrolls edge to edge, while its first chip lines up with the page text.
   bleed: { marginHorizontal: -gutter },
-  row: { paddingHorizontal: gutter, gap: space[3] },
-  card: { width: 228, padding: space[4], gap: space[2], borderRadius: radius.lg, borderWidth: 1 },
+  row: { paddingHorizontal: gutter, gap: space[2] },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    maxWidth: 260,
+    minHeight: 52,
+    paddingLeft: space[2],
+    paddingRight: space[3],
+    paddingVertical: 6,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  chipText: { flexShrink: 1, gap: 1 },
   offer: { backgroundColor: colors.limeSoft, borderColor: colors.limeSoft },
   coupon: { backgroundColor: colors.surface, borderColor: colors.borderStrong, borderStyle: 'dashed' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  big: { flexShrink: 1 },
   icon: {
-    width: 30,
-    height: 30,
+    width: 28,
+    height: 28,
     borderRadius: radius.pill,
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconOffer: { backgroundColor: colors.lime },
-  codeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space[2],
-    minHeight: 44,
-    paddingHorizontal: space[3],
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceMuted,
-  },
-  code: { letterSpacing: 1.5, fontSize: 16, flexShrink: 1 },
+  code: { letterSpacing: 1 },
   pressed: { opacity: 0.7 },
   info: { gap: space[4] },
   infoRow: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[2] },
-  chip: {
+  extraChip: {
     flexDirection: 'row',
     gap: 6,
     paddingHorizontal: space[3],
