@@ -114,7 +114,7 @@ function PromoChip({ p }: { p: TurfPromo }) {
           {p.code}
         </Text>
         <Text variant="caption" color={copied ? colors.limeText : colors.textMuted} numberOfLines={1}>
-          {copied ? 'Copied · paste at checkout' : promoLine(p)}
+          {copied ? 'Copied' : promoLine(p)}
         </Text>
       </View>
       {copied ? (
