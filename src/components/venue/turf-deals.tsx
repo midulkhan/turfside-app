@@ -60,13 +60,13 @@ export function TurfDeals({ offers, promos }: { offers: TurfOffer[]; promos: Tur
           key={`o:${o.name}:${o.percent}`}
           style={[styles.chip, styles.offer]}
           accessible
-          accessibilityLabel={`Offer ${o.name}: ${o.percent}% off, ${offerLine(o)}. Already in the slot prices.`}>
+          accessibilityLabel={`Offer: ${o.percent}% off, ${offerLine(o)}. Already in the slot prices.`}>
           <View style={[styles.icon, styles.iconOffer]}>
             <Percent size={13} color={colors.charcoal} strokeWidth={2.6} />
           </View>
           <View style={styles.chipText}>
             <Text variant="labelStrong" numberOfLines={1}>
-              {o.percent}% off · {o.name}
+              {o.percent}% off
             </Text>
             <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
               {offerLine(o)}
