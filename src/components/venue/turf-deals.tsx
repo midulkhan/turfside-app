@@ -113,9 +113,17 @@ function PromoChip({ p }: { p: TurfPromo }) {
         <Text variant="labelStrong" style={styles.code} numberOfLines={1}>
           {p.code}
         </Text>
-        <Text variant="caption" color={copied ? colors.limeText : colors.textMuted} numberOfLines={1}>
-          {copied ? 'Copied' : promoLine(p)}
-        </Text>
+        {/* The terms line always sets the width; "Copied" sits over it, so the chip never resizes. */}
+        <View>
+          <Text variant="caption" color={colors.textMuted} numberOfLines={1} style={copied && styles.hidden}>
+            {promoLine(p)}
+          </Text>
+          {copied ? (
+            <Text variant="caption" color={colors.limeText} numberOfLines={1} style={styles.overlay}>
+              Copied
+            </Text>
+          ) : null}
+        </View>
       </View>
       {copied ? (
         <Check size={16} color={colors.limeText} strokeWidth={2.6} />
@@ -202,6 +210,8 @@ const styles = createStyles(() => ({
   },
   iconOffer: { backgroundColor: colors.lime },
   code: { letterSpacing: 1 },
+  hidden: { opacity: 0 },
+  overlay: { position: 'absolute', left: 0, top: 0 },
   pressed: { opacity: 0.7 },
   info: { gap: space[4] },
   infoRow: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
