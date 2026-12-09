@@ -7,6 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "turfsidespartner",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0D1113",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.turfsides.partner",
