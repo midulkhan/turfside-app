@@ -8,6 +8,8 @@ import type { Tournament, TournamentInput, TournamentStatus } from '@/api/types'
 import { useVenue } from '@/api/venue';
 import { addDays, longDay, todayDhaka, validBdPhone } from '@/lib/format';
 import { Button, Card, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
+import { RangeCalendar } from '@/ui/calendar';
+import { DayCalendar } from '@/ui/ends';
 import { Switch } from '@/ui/switch';
 import { CoverPhoto } from '@/ui/tournament/cover-photo';
 import { DEFAULT_TERMS, isDay, isTime, STATUS, STATUS_ORDER, tournamentHref } from '@/ui/tournament/meta';
@@ -96,15 +98,17 @@ function check(f: Form) {
   if (format.length < 2 || format.length > 40) e.format = 'Describe the format in 2 to 40 characters.';
   if (!(maxTeams >= 2 && maxTeams <= 128)) e.maxTeams = 'From 2 to 128 teams.';
   if (!(teamSize >= 1 && teamSize <= 30)) e.teamSize = 'From 1 to 30 players.';
-  if (!isDay(f.startsOn)) e.startsOn = 'Use a date like 2026-12-16.';
-  if (!isDay(f.endsOn)) e.endsOn = 'Use a date like 2026-12-16.';
-  else if (isDay(f.startsOn) && f.endsOn < f.startsOn) e.endsOn = 'The last day must be on or after the first day.';
+  if (!isDay(f.startsOn)) e.startsOn = 'Pick the first day on the calendar.';
+  // One tap on the calendar picks a single day: the last day is then the first.
+  const endsOn = f.endsOn || f.startsOn;
+  if (!isDay(endsOn)) e.endsOn = 'Pick the last day on the calendar.';
+  else if (isDay(f.startsOn) && endsOn < f.startsOn) e.endsOn = 'The last day must be on or after the first day.';
   if (!isTime(f.startTime)) e.startTime = 'Use 24-hour time like 15:00.';
   if (!isTime(f.endTime)) e.endTime = 'Use 24-hour time like 22:00.';
   else if (isTime(f.startTime) && f.endTime === f.startTime) e.endTime = 'It must end at a different time than it starts.';
   const reg = f.registrationCloses.trim();
-  if (reg && !isDay(reg)) e.registrationCloses = 'Use a date like 2026-12-16, or leave it empty.';
-  else if (reg && isDay(f.endsOn) && reg > f.endsOn) e.registrationCloses = 'Registration must close before the tournament ends.';
+  if (reg && !isDay(reg)) e.registrationCloses = 'Pick the day registration closes.';
+  else if (reg && isDay(endsOn) && reg > endsOn) e.registrationCloses = 'Registration must close before the tournament ends.';
   if (!(fee >= 0 && fee <= 1_000_000)) e.entryFee = 'Whole taka, from 0 to 10,00,000.';
   if (f.contactPhone.trim() && !validBdPhone(f.contactPhone)) e.contactPhone = 'Enter a Bangladesh mobile number like 017XXXXXXXX.';
   if (f.prizes.trim().length > 1000) e.prizes = 'Keep prizes under 1,000 characters.';
@@ -122,7 +126,7 @@ function check(f: Form) {
     maxTeams,
     teamSize,
     startsOn: f.startsOn,
-    endsOn: f.endsOn,
+    endsOn,
     startTime: f.startTime,
     endTime: f.endTime,
     registrationCloses: reg || null,
@@ -166,7 +170,6 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
   // The turf list can arrive after the form opens: fall back to the chosen turf until one is picked.
   const { errors, body } = check({ ...f, venueId: f.venueId || defaultVenueId });
   const err = (k: keyof Form) => (tried ? (errors[k] ?? null) : null);
-  const dayHint = (s: string) => (isDay(s) ? longDay(s) : 'YYYY-MM-DD');
 
   const turfOptions = [...venues.map((v) => ({ key: v.id, label: v.name }))];
   if (existing && !turfOptions.some((o) => o.key === existing.venue.id))
@@ -258,33 +261,26 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
           </Section>
 
           <Section title="When" subtitle="Each day of the tournament runs during these hours.">
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Field
-                  label="First day"
-                  value={f.startsOn}
-                  onChangeText={(v) => set('startsOn', v.trim())}
-                  placeholder="YYYY-MM-DD"
-                  maxLength={10}
-                  keyboardType="numbers-and-punctuation"
-                  autoCorrect={false}
-                  hint={dayHint(f.startsOn)}
-                  error={err('startsOn')}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Field
-                  label="Last day"
-                  value={f.endsOn}
-                  onChangeText={(v) => set('endsOn', v.trim())}
-                  placeholder="YYYY-MM-DD"
-                  maxLength={10}
-                  keyboardType="numbers-and-punctuation"
-                  autoCorrect={false}
-                  hint={dayHint(f.endsOn)}
-                  error={err('endsOn')}
-                />
-              </View>
+            {/* Days are picked on a calendar: typing YYYY-MM-DD on a phone is slow and easy to get wrong. */}
+            <View style={{ gap: 8 }}>
+              <T size={13} weight="medium" color={c.dim}>
+                {isDay(f.startsOn)
+                  ? !f.endsOn || f.endsOn === f.startsOn
+                    ? `${longDay(f.startsOn)} (one day). Tap a later day for more.`
+                    : `${longDay(f.startsOn)} – ${longDay(f.endsOn)}`
+                  : 'Tap the first day, then the last'}
+              </T>
+              <RangeCalendar
+                from={f.startsOn}
+                to={f.endsOn}
+                min={existing ? undefined : todayDhaka()}
+                onChange={(r) => setF((x) => ({ ...x, startsOn: r.from, endsOn: r.to }))}
+              />
+              {err('startsOn') || err('endsOn') ? (
+                <T size={12} color={c.orange}>
+                  {err('startsOn') ?? err('endsOn')}
+                </T>
+              ) : null}
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -314,19 +310,19 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
                 />
               </View>
             </View>
-            <Field
-              label="Registration closes"
-              value={f.registrationCloses}
-              onChangeText={(v) => set('registrationCloses', v.trim())}
-              placeholder="YYYY-MM-DD"
-              maxLength={10}
-              keyboardType="numbers-and-punctuation"
-              autoCorrect={false}
-              hint={
-                isDay(f.registrationCloses) ? `${longDay(f.registrationCloses)}. Last day teams can enter.` : 'Last day teams can enter.'
-              }
-              error={err('registrationCloses')}
-            />
+            <View style={{ gap: 8 }}>
+              <T size={13} weight="medium" color={c.dim}>
+                {isDay(f.registrationCloses)
+                  ? `Registration closes ${longDay(f.registrationCloses)}. Last day teams can enter.`
+                  : 'Registration closes: the last day teams can enter.'}
+              </T>
+              <DayCalendar value={f.registrationCloses} min={existing ? undefined : todayDhaka()} onChange={(d) => set('registrationCloses', d)} />
+              {err('registrationCloses') ? (
+                <T size={12} color={c.orange}>
+                  {err('registrationCloses')}
+                </T>
+              ) : null}
+            </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={{ flex: 1, gap: 2 }}>
                 <T weight="medium">Close the turf for bookings during the tournament</T>
