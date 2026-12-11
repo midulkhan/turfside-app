@@ -196,9 +196,11 @@ export function TurfLink({ v }: { v: Venue }) {
     <Card style={{ gap: 12 }}>
       {v.ref ? <LinkRow label="TURF ID" value={v.ref} /> : null}
       {link ? <LinkRow label="SHARE LINK" value={link.replace(/^https?:\/\//, '')} copyValue={link} open={link} /> : null}
-      <T size={12} color={c.dim}>
-        Works once the turf is published. Until then the link shows “not active”.
-      </T>
+      {link && v.status !== 'published' ? (
+        <T size={12} color={c.dim}>
+          Works once the turf is published. Until then the link shows “not active”.
+        </T>
+      ) : null}
     </Card>
   );
 }

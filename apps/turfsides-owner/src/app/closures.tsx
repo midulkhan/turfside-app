@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Plus, Trash2 } from 'lucide-react-native';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBlocks, useRemoveBlock } from '@/api/queries';
@@ -21,12 +22,15 @@ export default function Closures() {
   const today = todayDhaka();
   const q = useBlocks(venue?.id, today, addDays(today, 120));
   const remove = useRemoveBlock();
+  // Closures opened again leave the list at once; the server refetch can take a moment.
+  const [gone, setGone] = useState<string[]>([]);
+  const list = q.data?.filter((b) => !gone.includes(b.id));
 
   const ask = (id: string, label: string, tournamentId: string | null) => {
     if (tournamentId) return tournamentClosure(tournamentId);
     Alert.alert('Open this time again?', `${label} becomes bookable in the app at once.`, [
       { text: 'Keep closed', style: 'cancel' },
-      { text: 'Open again', onPress: () => remove.mutate(id, { onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },
+      { text: 'Open again', onPress: () => remove.mutate(id, { onSuccess: () => setGone((g) => [...g, id]), onError: (e) => Alert.alert('Couldn’t open it', e.message) }) },
     ]);
   };
 
@@ -40,10 +44,10 @@ export default function Closures() {
           <Loading />
         ) : q.error ? (
           <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
-        ) : !q.data?.length ? (
+        ) : !list?.length ? (
           <Empty title="No closures coming up" body="Close time for maintenance, events or holidays, and players can’t book it." />
         ) : (
-          q.data.map((b) => {
+          list.map((b) => {
             const t = onCalendar(b); // a closure past midnight is on the next calendar day
             const label = `${shortDay(t.day)}, ${timeRange(t.start, t.end)}`;
             return (
@@ -58,10 +62,11 @@ export default function Closures() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove closure ${label}`}
+                  disabled={remove.isPending && remove.variables === b.id}
                   onPress={() => ask(b.id, label, b.tournamentId ?? null)}
                   style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}
                 >
-                  <Trash2 size={16} color={c.dim} />
+                  {remove.isPending && remove.variables === b.id ? <ActivityIndicator size="small" color={c.dim} /> : <Trash2 size={16} color={c.dim} />}
                 </Pressable>
               </Card>
             );

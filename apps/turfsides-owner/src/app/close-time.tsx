@@ -8,6 +8,8 @@ import type { BlockKind } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, shortDay, todayDhaka } from '@/lib/format';
 import { Button, Card, Field, Header, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
+import { RangeCalendar } from '@/ui/calendar';
+import { DayCalendar } from '@/ui/ends';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
@@ -28,6 +30,7 @@ export default function CloseTime() {
   const p = useLocalSearchParams<{ day?: string; start?: string; end?: string }>();
   const { venue, venues } = useVenue();
   const add = useAddBlock();
+  const today = todayDhaka();
 
   const [span, setSpan] = useState<'one' | 'many'>('one');
   const [from, setFrom] = useState(p.day ?? todayDhaka());
@@ -40,9 +43,9 @@ export default function CloseTime() {
   const [error, setError] = useState<string | null>(null);
 
   const problem = !isDay(from)
-    ? 'Enter the day as YYYY-MM-DD.'
+    ? 'Pick a day.'
     : span === 'many' && (!isDay(to) || to < from)
-      ? 'The last day must be on or after the first day.'
+      ? 'Pick the last day on the calendar.'
       : span === 'many' && daysBetween(from, to) > 91
         ? 'Close at most 92 days at a time.'
         : whole === 'times' && (!isTime(start) || !isTime(end))
@@ -79,15 +82,18 @@ export default function CloseTime() {
           </View>
         ) : null}
         <Segments items={[{ key: 'one', label: 'One day' }, { key: 'many', label: 'Several days' }]} value={span} onChange={setSpan} />
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <Field label={span === 'many' ? 'From' : 'Day'} value={from} onChangeText={setFrom} placeholder="YYYY-MM-DD" hint={isDay(from) ? shortDay(from) : undefined} autoCorrect={false} />
-          </View>
+        {/* Pick days on the calendar: typing YYYY-MM-DD on a phone is slow and easy to get wrong. */}
+        <View style={{ gap: 8 }}>
+          <T size={13} weight="medium" color={c.dim}>
+            {span === 'many'
+              ? `${shortDay(from)} – ${to >= from ? shortDay(to) : 'pick the last day'}`
+              : shortDay(from)}
+          </T>
           {span === 'many' ? (
-            <View style={{ flex: 1 }}>
-              <Field label="To (inclusive)" value={to} onChangeText={setTo} placeholder="YYYY-MM-DD" hint={isDay(to) ? shortDay(to) : undefined} autoCorrect={false} />
-            </View>
-          ) : null}
+            <RangeCalendar from={from} to={to} min={today} onChange={(r) => { setFrom(r.from); setTo(r.to); }} />
+          ) : (
+            <DayCalendar value={from} min={today} onChange={setFrom} />
+          )}
         </View>
         <Segments items={[{ key: 'whole', label: 'Whole day' }, { key: 'times', label: 'From – to' }]} value={whole} onChange={setWhole} />
         {whole === 'whole' ? (
