@@ -5,3 +5,6 @@ expo-env.d.ts
 ios/
 android/
 .env
+
+# Play Store build files
+*.aab

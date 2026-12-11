@@ -6,6 +6,7 @@ import { startPushLoop } from './lib/push';
 import { migrate, schema } from './migrations';
 import { reconcile } from './services/payments';
 import { relocateFromLinks } from './services/owner';
+import { ensureReviewDemo } from './services/review-demo';
 import { invalidateVenue } from './services/venues';
 import { sendWalkinReminders } from './services/walkin-reminders';
 
@@ -36,6 +37,8 @@ async function main() {
         await ensureCronJobs((m) => app.log.info(m)).catch((e) => app.log.warn(e, 'could not schedule jobs'));
         // Turfs saved with a Google Maps link we couldn't read: try them again now (in the background).
         void relocateFromLinks(200).catch((e) => app.log.warn(e, 'relocate from links'));
+        // The store-review demo account (playreview@turfsides.com): its draft turf and walk-ins.
+        void ensureReviewDemo((m) => app.log.info(m)).catch((e) => app.log.warn(e, 'review demo'));
       } catch (e) {
         const wait = Math.min(15_000 * attempt, 120_000);
         app.log.error(e, `Migration failed — retrying in ${wait / 1000}s`);

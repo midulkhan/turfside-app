@@ -43,14 +43,22 @@ d('owner passwordless', () => {
     expect(start.json.devCode).toBeUndefined(); // no code is made or emailed
     expect((await call('POST', `${O}/code/resend`, { ticket: start.json.ticket })).status).toBe(200);
     expect((await call('POST', `${O}/email/verify`, { ticket: start.json.ticket, code: '000000' })).status).toBe(400);
-    const v = await call('POST', `${O}/email/verify`, { ticket: start.json.ticket, code: '246810' });
+    const v = await call('POST', `${O}/email/verify`, { ticket: start.json.ticket, code: '123456' });
     expect(v.status).toBe(200);
     expect(v.json.user.email).toBe(email);
+
+    // The server gives it a draft demo turf (players never see it) for the reviewer to use.
+    let turfs: Json[] = [];
+    for (let i = 0; i < 20 && !turfs.length; i++) {
+      turfs = (await call('GET', '/v1/owner/venues', undefined, v.json.accessToken)).json as Json[];
+      if (!turfs.length) await new Promise((r) => setTimeout(r, 500));
+    }
+    expect(turfs[0]?.status).toBe('draft');
 
     // Only that account: anyone else still needs their emailed code.
     const { email: other } = await signUp();
     const o = await call('POST', `${O}/email/start`, { email: other });
-    expect((await call('POST', `${O}/email/verify`, { ticket: o.json.ticket, code: '246810' })).status).toBe(400);
+    expect((await call('POST', `${O}/email/verify`, { ticket: o.json.ticket, code: '123456' })).status).toBe(400);
   });
 
   it('signs up and signs in with an emailed code, no password', async () => {
