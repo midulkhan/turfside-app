@@ -99,7 +99,9 @@ export default function Staff() {
                   </T>
                   <T size={12} color={c.dim} numberOfLines={1}>
                     {s.email}
-                    {s.lastSignIn ? ` · signed in ${ago(s.lastSignIn)}` : ' · not signed in yet'}
+                  </T>
+                  <T size={12} color={c.dim} numberOfLines={1}>
+                    {s.lastSignIn ? `Signed in ${ago(s.lastSignIn)}` : 'Not signed in yet'}
                   </T>
                 </View>
                 <Button
