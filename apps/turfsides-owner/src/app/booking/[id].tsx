@@ -243,7 +243,7 @@ export default function BookingDetail() {
                   ? 'Refunded to the player'
                   : b.earning.status === 'paid' && b.earning.paidAt
                     ? `Paid ${dhakaDateTime(b.earning.paidAt)}`
-                    : `After the ${b.earning.commissionPercent}% TurfSides fee · paid out tonight at 12:00 AM`
+                    : `After the ${b.earning.commissionPercent}% TurfSides fee · in your next payout`
               }
             />
           ) : null}
