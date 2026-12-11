@@ -28,11 +28,7 @@ const TURF = {
   about: 'A demo turf for the store review. It is a draft, so players never see it.',
   schedule: { opens: '06:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 },
   pricing: { hourly: 2000, byWeekday: { fri: 2500, sat: 2500 } },
-  photos: [
-    'https://images.turfsides.com/venues/1d85c7b4-3c44-4b1b-ab34-3b8f246ebaef/8b1fa25d-ad3f-4580-a5f2-657fd70a573f.webp',
-    'https://images.turfsides.com/venues/1d85c7b4-3c44-4b1b-ab34-3b8f246ebaef/a125d3ca-4de3-479a-9753-603cb358c6df.webp',
-    'https://images.turfsides.com/venues/1d85c7b4-3c44-4b1b-ab34-3b8f246ebaef/a7fed785-8e39-44cb-8c27-69824d156a4d.webp',
-  ],
+  photos: ['/static/seed/venue-floodlit.webp', '/static/seed/venue-arena.webp', '/static/seed/venue-evening.webp'],
   status: 'draft',
 };
 
