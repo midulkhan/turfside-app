@@ -35,7 +35,12 @@ export default function Profile() {
   // ── Photo ──
   const [uploading, setUploading] = useState(false);
   const pickPhoto = async () => {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 });
+    let r: ImagePicker.ImagePickerResult;
+    try {
+      r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 });
+    } catch (e) {
+      return fail(e as Error);
+    }
     if (r.canceled || !r.assets[0]) return;
     setUploading(true);
     try {
@@ -48,21 +53,28 @@ export default function Profile() {
       setUploading(false);
     }
   };
-  const photoMenu = () =>
+  // iOS drops a picker or alert presented while another alert is still closing: wait for it to go.
+  const afterAlert = (fn: () => void) => void setTimeout(fn, 450);
+  // No photo yet: open the library straight away. With one: change or remove.
+  const photoMenu = () => {
+    if (!user?.avatarUrl) return void pickPhoto();
     Alert.alert('Profile photo', undefined, [
-      { text: 'Choose a photo', onPress: () => void pickPhoto() },
+      { text: 'Choose a photo', onPress: () => afterAlert(() => void pickPhoto()) },
       ...(user?.avatarUrl
         ? [
             {
               text: 'Remove photo',
               style: 'destructive' as const,
               onPress: () =>
-                confirmDelete({ title: 'Remove your photo?', message: 'Your initials show instead.', action: 'Remove', onConfirm: () => void api.removeAvatar().then(setUser, fail) }),
+                afterAlert(() =>
+                  confirmDelete({ title: 'Remove your photo?', message: 'Your initials show instead.', action: 'Remove', onConfirm: () => void api.removeAvatar().then(setUser, fail) }),
+                ),
             },
           ]
         : []),
       { text: 'Cancel', style: 'cancel' as const },
     ]);
+  };
 
   // ── Details ──
   const [name, setName] = useState(user?.name ?? '');
