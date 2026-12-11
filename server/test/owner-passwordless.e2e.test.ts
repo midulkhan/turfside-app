@@ -32,6 +32,27 @@ async function signUp(email = freshEmail(), phone = freshPhone()) {
 }
 
 d('owner passwordless', () => {
+  it('the store review account signs in with its fixed code and gets no email', async () => {
+    const email = 'playreview@turfsides.com';
+    const s = await call('POST', `${O}/signup/start`, { name: 'Play Review', email, phone: freshPhone() });
+    if (s.status === 200) expect((await call('POST', `${O}/signup/verify`, { ticket: s.json.ticket, code: s.json.devCode })).status).toBe(200);
+    else expect(s.status).toBe(409); // made on an earlier run
+
+    const start = await call('POST', `${O}/email/start`, { email });
+    expect(start.status).toBe(200);
+    expect(start.json.devCode).toBeUndefined(); // no code is made or emailed
+    expect((await call('POST', `${O}/code/resend`, { ticket: start.json.ticket })).status).toBe(200);
+    expect((await call('POST', `${O}/email/verify`, { ticket: start.json.ticket, code: '000000' })).status).toBe(400);
+    const v = await call('POST', `${O}/email/verify`, { ticket: start.json.ticket, code: '246810' });
+    expect(v.status).toBe(200);
+    expect(v.json.user.email).toBe(email);
+
+    // Only that account: anyone else still needs their emailed code.
+    const { email: other } = await signUp();
+    const o = await call('POST', `${O}/email/start`, { email: other });
+    expect((await call('POST', `${O}/email/verify`, { ticket: o.json.ticket, code: '246810' })).status).toBe(400);
+  });
+
   it('signs up and signs in with an emailed code, no password', async () => {
     const { email, session } = await signUp();
     expect(session.user.roles).toContain('owner');

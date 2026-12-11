@@ -258,6 +258,15 @@ export async function buildApp() {
     return reply.send(createReadStream(path));
   });
 
+  // Privacy policy (Google Play and Apple need a public URL; the same page as turfsides.com/privacy).
+  app.get('/privacy', async (_req, reply) => {
+    reply
+      .header('Cache-Control', 'public, max-age=3600')
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+      .type('text/html; charset=utf-8');
+    return reply.send(createReadStream(join(publicDir, 'legal', 'privacy.html')));
+  });
+
   // ── Auth and account: players (/v1/auth, /v1/me) and turf owners (/v1/owner/auth, /v1/owner/me) ──
   // Same flows, separate accounts: owners live in `owners`, players in `users` (see 022_owner_accounts).
   const authLimit = { config: { rateLimit: { max: config.AUTH_RATE_LIMIT, timeWindow: '1 minute' } } };

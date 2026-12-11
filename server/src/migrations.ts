@@ -58,6 +58,7 @@ import m053 from '../db/migrations/053_session_retry_rotation.sql';
 import m054 from '../db/migrations/054_more_spots.sql';
 import m055 from '../db/migrations/055_drop_owner_expenses.sql';
 import m056 from '../db/migrations/056_web_source.sql';
+import m057 from '../db/migrations/057_review_logins.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -116,6 +117,7 @@ const MIGRATIONS: [string, string][] = [
   ['054_more_spots', m054],
   ['055_drop_owner_expenses', m055],
   ['056_web_source', m056],
+  ['057_review_logins', m057],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

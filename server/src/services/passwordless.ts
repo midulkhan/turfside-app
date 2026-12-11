@@ -44,6 +44,13 @@ const CONFLICTS_PER_IP_HOUR = 30; // "already has an account" answers at sign-up
 type Purpose = 'signin' | 'signup' | 'reauth';
 type Meta = { ip: string; ua?: string; device?: string };
 type SignupPayload = { name: string; email: string; phone: string };
+/** A review sign-in ticket: checked against review_logins, no email is sent. */
+type ReviewPayload = { review: true };
+
+/** Store reviewers (Google Play, Apple) sign in to one listed account with a fixed code. */
+const reviewCodeHash = (code: string) => sha256(`turfsides-review|${code}`);
+const reviewLogin = (canonical: string, realm: Realm) =>
+  one<{ code_hash: string }>('select code_hash from review_logins where realm = $1 and email_canonical = $2', [realm, canonical]);
 
 const COLS = (r: Realm) => TABLES[r].cols;
 const USERS = (r: Realm) => TABLES[r].users;
@@ -110,7 +117,11 @@ async function deliver(to: string, name: string | undefined, code: string, purpo
  */
 async function issue(o: { realm: Realm; purpose: Purpose; email: string; name?: string; userId?: string; payload?: SignupPayload; ip: string }) {
   const canonical = (await one<{ c: string }>('select ts_canonical_email($1) c', [o.email]))!.c;
-  await guardSend(canonical, o.ip, o.realm);
+  const review = o.purpose === 'signin' ? await reviewLogin(canonical, o.realm) : null;
+  if (review) {
+    // Nothing is emailed, so only the per-IP cap applies; wrong guesses still pause the inbox.
+    if ((await hit(`code:ip:${o.ip}`, 3600)) > config.OTP_IP_LIMIT) throw new ApiError('rate_limited', 'Too many requests. Try again later.');
+  } else await guardSend(canonical, o.ip, o.realm);
   if (Math.random() < 0.02) void pruneAuthCodes().catch(() => {});
   const ticket = randomToken(32);
   const ticketHash = sha256(ticket);
@@ -125,13 +136,14 @@ async function issue(o: { realm: Realm; purpose: Purpose; email: string; name?: 
       canonical,
       o.userId ?? null,
       ticketHash,
-      codeHash(o.realm, o.purpose, ticketHash, code),
-      o.payload ? JSON.stringify(o.payload) : null,
+      review ? review.code_hash : codeHash(o.realm, o.purpose, ticketHash, code),
+      review ? JSON.stringify({ review: true } satisfies ReviewPayload) : o.payload ? JSON.stringify(o.payload) : null,
       CODE_TTL_MIN,
       o.ip,
       o.realm,
     ],
   );
+  if (review) return { ticket, sent: true as const, email: maskEmail(o.email), expiresIn: CODE_TTL_MIN * 60, resendIn: config.OTP_RESEND_SECONDS };
   return sendOrFail(ticketHash, o.email, o.name, code, o.purpose, { ticket });
 }
 
@@ -207,7 +219,7 @@ export async function resend(ticket: string, ip: string, userId?: string, realm:
     purpose: Purpose;
     email_canonical: string;
     user_id: string | null;
-    payload: SignupPayload | null;
+    payload: SignupPayload | ReviewPayload | null;
     sends: number;
   }>(
     `select id, purpose, email_canonical, coalesce(user_id, owner_id) user_id, payload, sends from auth_codes
@@ -216,13 +228,16 @@ export async function resend(ticket: string, ip: string, userId?: string, realm:
   );
   if (!row || (row.purpose === 'reauth') !== !!userId || (userId && row.user_id !== userId))
     throw new ApiError('invalid', 'This code request has expired. Start again.');
+  if (row.payload && 'review' in row.payload)
+    return { sent: true as const, email: maskEmail(row.email_canonical), expiresIn: CODE_TTL_MIN * 60, resendIn: config.OTP_RESEND_SECONDS };
   if (row.sends >= MAX_SENDS_PER_TICKET) throw new ApiError('rate_limited', 'Too many codes requested. Start again in a few minutes.');
   await guardSend(row.email_canonical, ip, realm);
   let to: string;
   let name: string | undefined;
   if (row.purpose === 'signup') {
-    to = row.payload!.email;
-    name = row.payload!.name;
+    const p = row.payload as SignupPayload;
+    to = p.email;
+    name = p.name;
   } else {
     const u = await one<{ email: string | null; name: string }>(`select email, name from ${USERS(realm)} where id = $1 and deleted_at is null`, [
       row.user_id,
@@ -242,7 +257,7 @@ export async function resend(ticket: string, ip: string, userId?: string, realm:
 }
 
 // ── Check a code ────────────────────────────────────────────────────────────
-type Checked = { purpose: Purpose; user_id: string | null; payload: SignupPayload | null; email_canonical: string };
+type Checked = { purpose: Purpose; user_id: string | null; payload: SignupPayload | ReviewPayload | null; email_canonical: string };
 
 /**
  * Checks ticket + code and uses the code up. Wrong guesses are counted in their own committed
@@ -266,7 +281,8 @@ async function check(ticket: string, code: string, purpose: Purpose, realm: Real
       [row.email_canonical, realm],
     );
     if (fails.rows[0].n >= EMAIL_FAILS_PER_DAY) return { error: new ApiError('rate_limited', pausedMessage) };
-    if (!safeEqual(row.code_hash, codeHash(realm, purpose, ticketHash, code))) {
+    const expected = row.payload && 'review' in row.payload ? reviewCodeHash(code) : codeHash(realm, purpose, ticketHash, code);
+    if (!safeEqual(row.code_hash, expected)) {
       const n = row.attempts + 1;
       // The last allowed guess also ends the code, so it can't be tried again.
       await c.query(
@@ -301,7 +317,7 @@ export async function signinVerify(ticket: string, code: string, meta: Meta, rea
 export async function signupVerify(ticket: string, code: string, meta: Meta, realm: Realm = 'player') {
   const r = await check(ticket, code, 'signup', realm);
   const p = r.payload;
-  if (!p) throw new ApiError('invalid', 'Start sign-up again.');
+  if (!p || 'review' in p) throw new ApiError('invalid', 'Start sign-up again.');
   try {
     // The email is now proven. The phone is contact details (bookings, squads), not a sign-in.
     const u = await one<UserRow>(
