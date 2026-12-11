@@ -10,7 +10,8 @@ import { useTheme } from '@/ui/theme';
 import { Chip, Group, SectionCard, type EditorProps } from './bits';
 
 /** 1. Basics: what players see on the turf page. */
-export function Basics({ d, up, err, at, section }: EditorProps) {
+/** `mapRequired`: the new-turf steps need the Maps link; editing a live turf doesn't. */
+export function Basics({ d, up, err, at, section, mapRequired }: EditorProps & { mapRequired?: boolean }) {
   const { c } = useTheme();
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function Basics({ d, up, err, at, section }: EditorProps) {
       </Group>
       <Group onLayout={at('mapUrl')}>
         <Field
-          label="Google Maps link"
+          label={mapRequired ? 'Google Maps link *' : 'Google Maps link'}
           value={d.mapUrl}
           onChangeText={(mapUrl) => {
             setLocError(null);

@@ -318,7 +318,7 @@ function Wizard({ venue, initial, restored }: { venue?: Venue; initial: Local; r
             />
           </Card>
         ) : null}
-        {step === 0 ? <Basics {...props} /> : null}
+        {step === 0 ? <Basics {...props} mapRequired /> : null}
         {step === 1 ? <Sessions {...props} /> : null}
         {step === 2 ? <Prices {...props} /> : null}
         {step === 3 ? <Photos {...props} /> : null}
