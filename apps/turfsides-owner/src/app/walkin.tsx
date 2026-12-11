@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
 import { Copy, Share2 } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
@@ -385,6 +385,15 @@ function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const [copied, setCopied] = useState<string | null>(null);
+  // The link is fetched on tap, so show which button is working and say if it fails.
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = (key: string, fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(key);
+    fn()
+      .catch(() => Alert.alert('Couldn’t get the ticket link', 'Check your connection and try again.'))
+      .finally(() => setBusy(null));
+  };
 
   const linkOf = async (b: Booking) => (await api.ticket(b.id)).url;
   const share = async (b: Booking) => {
@@ -419,7 +428,8 @@ function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult
                 label="Share"
                 icon={(fg) => <Share2 size={16} color={fg} />}
                 style={{ flex: 1 }}
-                onPress={() => void share(b).catch(() => {})}
+                loading={busy === `share-${b.id}`}
+                onPress={() => run(`share-${b.id}`, () => share(b).then(() => {}))}
               />
               <Button
                 small
@@ -427,7 +437,8 @@ function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult
                 label={copied === b.id ? 'Copied' : 'Copy link'}
                 icon={(fg) => <Copy size={16} color={fg} />}
                 style={{ flex: 1 }}
-                onPress={() => void copy(b).catch(() => {})}
+                loading={busy === `copy-${b.id}`}
+                onPress={() => run(`copy-${b.id}`, () => copy(b))}
               />
             </View>
           </Card>

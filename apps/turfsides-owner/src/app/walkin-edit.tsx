@@ -50,8 +50,13 @@ function Form({ b }: { b: Booking }) {
       ),
     [sheet.data, b.id, b.day, day],
   );
-  const days = useMemo(() => Array.from({ length: 21 }, (_, i) => addDays(todayDhaka(), i - 7)), []);
-  // Open the day strip at the booking's day (two days of context before it), not a week back.
+  // Today and the next three weeks; a booking already in the past keeps its own day at the front.
+  const days = useMemo(() => {
+    const today = todayDhaka();
+    const ahead = Array.from({ length: 21 }, (_, i) => addDays(today, i));
+    return b.day < today ? [b.day, ...ahead] : ahead;
+  }, [b.day]);
+  // Open the day strip at the booking's day (two days of context before it).
   const strip = useRef<ScrollViewInstance>(null);
   const placed = useRef(false);
   const showBookingDay = () => {
