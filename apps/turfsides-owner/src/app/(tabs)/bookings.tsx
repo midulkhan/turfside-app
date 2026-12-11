@@ -176,6 +176,8 @@ export default function Bookings() {
   const todayQ = useBookings({ venueId: filterId, from: today, to: today, limit: 1 });
   const upQ = useBookings({ venueId: filterId, status: 'upcoming', limit: 1 });
   const week = useStats(filterId, mon, addDays(mon, 6));
+  // Today's count for owners comes from the same stats as the week, so cancelled bookings don't count.
+  const todayStats = useStats(filterId, today, today);
   // Staff don't see revenue (owner only): their panel counts bookings.
   const staff = useIsStaff();
   const num = (n: number | undefined) => (n == null ? '–' : String(n));
@@ -224,7 +226,7 @@ export default function Bookings() {
             value={week.data ? taka(week.data.current.revenue) : '–'}
             side={{ value: num(upQ.data?.total), label: 'upcoming' }}
             chips={[
-              { label: `${num(todayQ.data?.total)} today`, tone: 'lime' },
+              { label: `${num(todayStats.data?.current.bookings)} today`, tone: 'lime' },
               { label: `${num(week.data?.current.bookings)} this week` },
             ]}
           />
