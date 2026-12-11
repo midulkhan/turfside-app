@@ -6,7 +6,8 @@ import { addDays, monthTitle, todayDhaka } from '@/lib/format';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
-const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+/** Weeks run Monday to Sunday, the same as Stats and the Daily summary. */
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /** First day of the month `n` months from the one holding `day` ('YYYY-MM-01'). */
 function shiftMonth(day: string, n: number) {
@@ -36,7 +37,7 @@ export function RangeCalendar({
   const [month, setMonth] = useState(() => shiftMonth(to || from || today, 0));
 
   const first = new Date(`${month}T00:00:00Z`);
-  const lead = first.getUTCDay();
+  const lead = (first.getUTCDay() + 6) % 7;
   const len = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const cells: (string | null)[] = [...Array<null>(lead).fill(null), ...Array.from({ length: len }, (_, i) => addDays(month, i))];
   while (cells.length % 7) cells.push(null);

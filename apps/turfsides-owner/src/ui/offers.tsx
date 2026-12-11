@@ -138,7 +138,9 @@ function OfferCard({ o }: { o: Offer }) {
             onValueChange={(active) => update.mutate({ id: o.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })}
             accessibilityLabel={`Turn ${o.name} ${o.active ? 'off' : 'on'}`}
           />
-          <T size={13}>{o.active ? 'On' : 'Off'}</T>
+          <T size={13} color={o.active && o.state === 'ended' ? c.dim : c.text}>
+            {!o.active ? 'Off' : o.state === 'ended' ? 'On, but past its end date' : 'On'}
+          </T>
         </View>
         <Button
           small

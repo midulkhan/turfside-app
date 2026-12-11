@@ -167,7 +167,9 @@ function PromoCard({ p }: { p: Promo }) {
             onValueChange={(active) => update.mutate({ id: p.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })}
             accessibilityLabel={`Turn ${p.code} ${p.active ? 'off' : 'on'}`}
           />
-          <T size={13}>{p.active ? 'On' : 'Off'}</T>
+          <T size={13} color={p.active && p.state === 'ended' ? c.dim : c.text}>
+            {!p.active ? 'Off' : p.state === 'ended' ? 'On, but past its end date' : 'On'}
+          </T>
         </View>
         <Button
           small
