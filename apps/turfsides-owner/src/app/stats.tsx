@@ -259,8 +259,21 @@ function BusiestHours({ s }: { s: Stats }) {
   const hours = s.byHour.filter((h) => h.hour >= 5 || h.bookings > 0);
   const max = Math.max(1, ...hours.map((h) => h.bookings));
   const peak = [...s.byHour].sort((a, b) => b.bookings - a.bookings)[0];
-  const quiet = [...s.byHour].filter((h) => h.hour >= 6 && h.hour <= 23).sort((a, b) => a.bookings - b.bookings)[0];
   const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+  const day = s.byHour.filter((h) => h.hour >= 6 && h.hour <= 23);
+  const quiet = [...day].sort((a, b) => a.bookings - b.bookings)[0];
+  // Name one quiet hour only when there's enough data and it really is the quietest; with a few
+  // bookings most hours tie at zero, and picking the first would be arbitrary.
+  const total = s.byHour.reduce((n, h) => n + h.bookings, 0);
+  const empty = day.filter((h) => h.bookings === 0).length;
+  const quietTip =
+    !quiet || !peak || quiet.bookings >= peak.bookings
+      ? ''
+      : empty > 1
+        ? ` ${empty} hours had no bookings: a lower time-of-day price can fill them.`
+        : total >= 5
+          ? ` Quietest is ${hourLabel(quiet.hour)}: a lower time-of-day price there can fill it.`
+          : '';
   return (
     <Card style={{ gap: 10, borderRadius: 18 }}>
       <View>
@@ -281,7 +294,7 @@ function BusiestHours({ s }: { s: Stats }) {
           {peak && peak.bookings ? (
             <>
               Peak is <T size={13} weight="bold">{hourLabel(peak.hour)}</T>.
-              {quiet && quiet.bookings < peak.bookings ? ` Quietest is ${hourLabel(quiet.hour)}: a lower time-of-day price there can fill it.` : ''}
+              {quietTip}
             </>
           ) : (
             'No bookings in this period yet.'
