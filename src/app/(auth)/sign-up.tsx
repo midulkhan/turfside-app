@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowRight, LogIn } from 'lucide-react-native';
 import { useState } from 'react';
+import * as WebBrowser from 'expo-web-browser';
 import { Pressable, View } from 'react-native';
 
 import { Alert } from '@/components/ui/dialog';
@@ -116,7 +117,13 @@ export default function SignUp() {
               Terms
             </Text>{' '}
             &{' '}
-            <Text variant="labelStrong" color={colors.textOnDark} style={styles.u}>
+            <Text
+              variant="labelStrong"
+              color={colors.textOnDark}
+              style={styles.u}
+              accessibilityRole="link"
+              onPress={() => void WebBrowser.openBrowserAsync('https://turfsides.com/privacy').catch(() => {})}
+            >
               Privacy Policy
             </Text>
             .

@@ -198,8 +198,8 @@ the `slot_updates` realtime feed. The API connects as the DB owner.
    `ref_no` → shown as `TS-5356` (4 digits, random, unique; continues at 10000 if all 9,000 are used)
    and `short_code` → `turfsides.com/FDJV346` (7 capitals/digits, no 0/O/1/I). The app opens these
    links through `src/app/+native-intent.tsx` → `/t/[code]` (kept through sign-in). Without the
-   app, turfsides.com forwards to `api.turfsides.com/t/<code>` (page + link preview). The files
-   turfsides.com needs live in `site/` (upload by hand; see its README).
+   app, the website on turfsides.com (Vercel) opens the turf or squad page; preview bots get the API's
+   `/t/<code>` page. The website also serves `assetlinks.json` (docs/WEBSITE-GUIDE.md §12); `site/` is retired.
 
 ---
 

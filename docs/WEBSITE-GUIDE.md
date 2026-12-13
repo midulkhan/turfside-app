@@ -54,7 +54,7 @@
 | Player app | Expo SDK 58 / React Native 0.88, Expo Router | repo root `src/` | EAS builds (Android/iOS) |
 | API | Node 22, Fastify 5, zod, `pg` | `server/` | push to `main` → GitHub Actions (tests) → cPanel (FTPS) |
 | Owner dashboard (web) | Next.js 16 | separate project `turfsidesadmin` (owner's Mac `~/Projects/turfsidesadmin`), built by the other chat | its own deploy |
-| Share-link files | `.htaccess` + `.well-known/assetlinks.json` | `site/` → uploaded to the turfsides.com folder on cPanel | manual upload |
+| Share links, assetlinks, privacy, delete-account | the website project | Vercel (turfsides.com) | website deploy |
 | **Website (to build)** | Player website at turfsides.com | `web/` (planned, §4) | its own pipeline (§14) |
 
 Repos: `github.com/midulkhan/turfside` (main; its Actions deploy the API) and `github.com/midulkhan/turfside-app`
@@ -463,20 +463,23 @@ images `turfsides.com/t/<code>/card.jpg`. The website serves `/t/*` and `/ticket
 (`next.config.ts`), so those routes must stay. `api.turfsides.com` remains only for machine links (the API
 itself, bKash callback, cron, brand images in emails). Old `api.turfsides.com/ticket/…` links keep working.
 
-Before the website took over, `turfsides.com` was a cPanel folder with `site/.htaccess`:
-`/^[A-HJ-NP-Z2-9]{7}/?$` → 302 to `https://api.turfsides.com/t/<code>`, and `/.well-known/assetlinks.json` served as JSON.
+**The website serves turfsides.com (Vercel, Dec 2026).** The old cPanel folder (`site/`) is retired. What it
+serves for the app and the stores (details in the Project doc `website-build-status.md`):
+- `/<7-char code>`: `proxy.ts` (bots get the API share page, people a 302 to `/turf/:id` or `/squads/:id`,
+  unknown code → 404). Real routes must never be 7 capital letters/digits of that alphabet (they'd collide).
+- `/t/*`, `/ticket/*`: rewrites to the API. **Keep these.**
+- `/.well-known/assetlinks.json`: built from the Vercel env `ANDROID_SHA256_FINGERPRINTS` (Play app-signing
+  key + EAS upload key). 200, JSON, no redirect. Change the env when a signing key changes.
+- `/privacy`, `/delete-account` (also `/privacy-policy.html`, `/delete-account.html` for the Play listing).
+  `api.turfsides.com/privacy` redirects (301) to `turfsides.com/privacy`, so there is one policy text.
+- Not there yet: `/terms` (no terms text exists; the apps don't link to it) and
+  `/.well-known/apple-app-site-association` (needs the Apple Team ID and `ios.associatedDomains`).
+- Check after every deploy: `curl -I https://turfsides.com/.well-known/assetlinks.json` (200, JSON) and open a
+  real share code on a phone with the app.
 
-When the website takes over turfsides.com:
-1. **Keep `/<7-char code>` working.** Either keep the redirect (simplest), or implement `web/app/[code]/page.tsx`:
-   validate the code, call `GET /v1/links/:code`, and render the turf/game page with the same Open Graph tags
-   (`og:image` = `https://api.turfsides.com/t/<code>/card.jpg?v=…`). Unknown code → friendly 404. Real routes
-   must never be 7 characters of that alphabet in capitals (or they'd collide).
-2. **Serve `/.well-known/assetlinks.json`** exactly as in `site/.well-known/assetlinks.json`, `Content-Type:
-   application/json`, no redirect. It currently holds the **debug** signing fingerprint; when the app gets its
-   real upload key and Google Play signing, add those fingerprints (keep the old one until no build uses it).
-3. Later, iOS Universal Links need `/.well-known/apple-app-site-association` (paid Apple developer account).
-4. Check after every deploy: `curl -I https://turfsides.com/.well-known/assetlinks.json` (200, JSON) and open a
-   real share code.
+DNS (Cloudflare): `turfsides.com` and `www` are CNAMEs to Vercel, **DNS only** (not proxied). `api`, `mail`,
+`cpanel`, `webmail`, `ftp` (CNAME to `mail`) and the mail records stay on the cPanel server; the SPF record lists
+the cPanel IP directly (`+ip4:66.29.153.32`) instead of `+a`.
 
 ---
 
@@ -529,7 +532,7 @@ Typecheck, lint, unit, e2e and (for server changes) the full API suite green; ma
 | API | Push to `main` (paths `server/**`, `src/features/api/**`) → GitHub Actions tests → FTPS to cPanel → restart. Migrations run on start. |
 | Player app | EAS builds (`eas.json` profiles: development, development-simulator, preview APK, production). |
 | Website | Its own workflow and host (§4). Env: `NEXT_PUBLIC_API_URL=https://api.turfsides.com`, cookie secret for the BFF. |
-| turfsides.com share files | `site/` uploaded to cPanel until the website replaces it (§12). |
+| turfsides.com | The website (Vercel) serves everything (§12). `site/` is retired. |
 
 Secrets live only in cPanel env vars, GitHub secrets and the website host's env. Never in the repo, never in chat.
 

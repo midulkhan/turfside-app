@@ -42,6 +42,7 @@ import { useSession } from '@/features/session/session';
 import { colors, gutter, radius, space, withAlpha } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 import Constants from 'expo-constants';
+import * as WebBrowser from 'expo-web-browser';
 
 function Row({
   icon: Icon,
@@ -243,7 +244,11 @@ function Profile() {
           <Divider />
           <Row icon={CircleHelp} label="Help & support" onPress={soon('Help & support')} />
           <Divider />
-          <Row icon={FileText} label="Terms & privacy policy" onPress={soon('Terms & privacy policy')} />
+          <Row
+            icon={FileText}
+            label="Privacy policy"
+            onPress={() => void WebBrowser.openBrowserAsync('https://turfsides.com/privacy').catch(() => {})}
+          />
           <Divider />
           <Row
             icon={LogOut}

@@ -1,5 +1,6 @@
 /**
- * The public privacy policy page (the Play Store and App Store listings link to it).
+ * api.turfsides.com/privacy: the policy lives on the website (turfsides.com/privacy). Old links to the
+ * API address (store listings, older app builds) get a permanent redirect there.
  *   API_URL=http://localhost:3901 npm test
  */
 import { describe, expect, it } from 'vitest';
@@ -8,13 +9,11 @@ const API = process.env.API_URL;
 const d = API ? describe : describe.skip;
 
 d('privacy page', () => {
-  it('serves the policy as HTML with the account deletion section', async () => {
-    const res = await fetch(`${API}/privacy`);
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toMatch(/text\/html/);
-    const html = await res.text();
-    expect(html).toContain('Privacy Policy');
-    expect(html).toContain('TurfSides Partner');
-    expect(html).toContain('id="delete"');
+  it('redirects permanently to the website policy', async () => {
+    const res = await fetch(`${API}/privacy`, { redirect: 'manual' });
+    expect(res.status).toBe(301);
+    const to = new URL(res.headers.get('location') ?? '');
+    expect(to.pathname).toBe('/privacy');
+    expect(to.protocol).toBe('https:');
   });
 });

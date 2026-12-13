@@ -258,13 +258,11 @@ export async function buildApp() {
     return reply.send(createReadStream(path));
   });
 
-  // Privacy policy (Google Play and Apple need a public URL; the same page as turfsides.com/privacy).
+  // Privacy policy: the website (turfsides.com/privacy) has the one current text. Old links to
+  // api.turfsides.com/privacy (store listings, older app builds) are sent there.
   app.get('/privacy', async (_req, reply) => {
-    reply
-      .header('Cache-Control', 'public, max-age=3600')
-      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-      .type('text/html; charset=utf-8');
-    return reply.send(createReadStream(join(publicDir, 'legal', 'privacy.html')));
+    reply.header('Cache-Control', 'public, max-age=3600');
+    return reply.redirect(`${config.SITE_URL.replace(/\/+$/, '')}/privacy`, 301);
   });
 
   // ── Auth and account: players (/v1/auth, /v1/me) and turf owners (/v1/owner/auth, /v1/owner/me) ──

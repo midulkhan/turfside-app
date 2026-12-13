@@ -550,16 +550,10 @@ export function ErrorText({ error }: { error: string | null }) {
 
 export function LegalLinks() {
   const k = useAuthColors();
+  // Only the privacy policy for now: turfsides.com has no terms page yet. Add a Terms of Use link here
+  // once turfsides.com/terms exists.
   return (
     <View style={{ marginTop: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
-      <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://turfsides.com/terms')}>
-        <T size={12} color={k.mutedFg} style={{ textDecorationLine: 'underline' }}>
-          Terms of Use
-        </T>
-      </Pressable>
-      <T size={12} color={k.border} style={{ marginHorizontal: 8 }}>
-        |
-      </T>
       <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://turfsides.com/privacy')}>
         <T size={12} color={k.mutedFg} style={{ textDecorationLine: 'underline' }}>
           Privacy Policy
