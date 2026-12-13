@@ -1,6 +1,7 @@
 /**
- * The store-review demo account (Google Play / Apple reviewers): playreview@turfsides.com, signed in
- * with the fixed code in review_logins (057/058). Runs after migrations on every start:
+ * The store-review demo accounts (Google Play / Apple reviewers): playreview@turfsides.com, signed in
+ * with the fixed code in review_logins (057/058 partner app, 059 player app). Runs after migrations on every start:
+ *  - makes the player account if it isn't there (player app review),
  *  - makes the owner account if it isn't there,
  *  - gives it one DRAFT turf (players never see it) with photos, hours and prices,
  *  - keeps a few walk-in bookings in the coming days, so Today and Bookings are never empty.
@@ -12,7 +13,8 @@ import { createVenue, venueInput } from './owner';
 import { createWalkin, walkinInput } from './owner-dash';
 
 export const REVIEW_EMAIL = 'playreview@turfsides.com';
-const PHONE = '1999000001';
+const PHONE = '1999000001'; // owner account
+const PLAYER_PHONE = '1999000002'; // player account
 
 const TURF = {
   name: 'Demo Turf (review)',
@@ -39,7 +41,24 @@ const GUESTS: [string, string][] = [
   ['Office League', '01611000004'],
 ];
 
+/** The player app's review account: a plain player with no bookings of its own. */
+async function ensureReviewPlayer(log: (m: string) => void) {
+  const listed = await one<{ ok: boolean }>(
+    "select true ok from review_logins where realm = 'player' and email_canonical = ts_canonical_email($1)",
+    [REVIEW_EMAIL],
+  );
+  if (!listed) return;
+  if (await one('select 1 from users where email_canonical = ts_canonical_email($1) and deleted_at is null', [REVIEW_EMAIL])) return;
+  const made = await one<{ id: string }>(
+    `insert into users (name, phone, email, password_hash, roles) values ('Play Review', $2, $1, null, '{player}')
+     on conflict do nothing returning id`,
+    [REVIEW_EMAIL, PLAYER_PHONE],
+  );
+  log(made ? 'review demo: player account created' : 'review demo: could not create the player (phone or email taken)');
+}
+
 export async function ensureReviewDemo(log: (m: string) => void = () => {}) {
+  await ensureReviewPlayer(log);
   const listed = await one<{ ok: boolean }>(
     "select true ok from review_logins where realm = 'owner' and email_canonical = ts_canonical_email($1)",
     [REVIEW_EMAIL],

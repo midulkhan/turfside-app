@@ -60,6 +60,7 @@ import m055 from '../db/migrations/055_drop_owner_expenses.sql';
 import m056 from '../db/migrations/056_web_source.sql';
 import m057 from '../db/migrations/057_review_logins.sql';
 import m058 from '../db/migrations/058_review_code.sql';
+import m059 from '../db/migrations/059_review_login_player.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -120,6 +121,7 @@ const MIGRATIONS: [string, string][] = [
   ['056_web_source', m056],
   ['057_review_logins', m057],
   ['058_review_code', m058],
+  ['059_review_login_player', m059],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */
