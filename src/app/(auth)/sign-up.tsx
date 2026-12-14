@@ -6,7 +6,6 @@ import { Pressable, View } from 'react-native';
 
 import { Alert } from '@/components/ui/dialog';
 import { AuthShell } from '@/components/auth/auth-shell';
-import { SocialButtons } from '@/components/auth/social-buttons';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input, PhoneInput } from '@/components/ui/input';
@@ -141,8 +140,6 @@ export default function SignUp() {
           No password needed. We’ll email you a 6-digit code to confirm it’s you.
         </Text>
       </View>
-
-      <SocialButtons caption="or sign up with" onPress={() => Alert.alert('Coming soon', 'Sign up with your email for now.')} />
 
       <View style={styles.links}>
         <Pressable accessibilityRole="link" onPress={() => router.replace('/sign-in')} hitSlop={8}>

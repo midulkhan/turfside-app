@@ -5,7 +5,6 @@ import { Pressable, View } from 'react-native';
 
 import { Alert } from '@/components/ui/dialog';
 import { AuthShell } from '@/components/auth/auth-shell';
-import { SocialButtons } from '@/components/auth/social-buttons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
@@ -94,8 +93,6 @@ export default function SignIn() {
           No password needed. The code expires in 10 minutes.
         </Text>
       </View>
-
-      <SocialButtons caption="or continue with" onPress={() => Alert.alert('Coming soon', 'Sign in with your email for now.')} />
 
       <View style={styles.links}>
         <Pressable accessibilityRole="link" onPress={() => router.replace('/sign-up')} hitSlop={8}>
