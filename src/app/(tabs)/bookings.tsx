@@ -54,6 +54,7 @@ const squadOpen = (m: Match) => m.status !== 'cancelled' && dhakaInstant(m.day, 
 
 const OPEN = () => ({ label: 'Open', bg: colors.limeSoft, fg: colors.limeText });
 const CLOSED = () => ({ label: 'Closed', bg: colors.surfaceMuted, fg: colors.textMuted });
+const CANCELLED = () => ({ label: 'Cancelled', bg: colors.dangerSoft, fg: colors.danger });
 
 /**
  * One card layout for bookings and squads, built so nothing is ever cut off:
@@ -156,6 +157,8 @@ function whenLines(times: { day: string; start: number; end: number }[]) {
 
 const BookingRow = memo(function BookingRow({ b }: { b: Booking; today: string }) {
   const live = isOpen(b);
+  // Cancelled (by you or the turf) stays in the list, marked, instead of vanishing.
+  const cancelled = b.status === 'cancelled';
   const times = ticketTimes(b);
   return (
     <ListCard
@@ -163,10 +166,10 @@ const BookingRow = memo(function BookingRow({ b }: { b: Booking; today: string }
       photoKey={b.id}
       title={b.venue.name}
       lines={whenLines(times)}
-      status={live ? OPEN() : CLOSED()}
+      status={cancelled ? CANCELLED() : live ? OPEN() : CLOSED()}
       amount={formatTaka(b.totalPaid ?? b.amountPaid)}
       onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
-      label={`${b.venue.name}, ${timesText(times)}, ${live ? 'open' : 'closed'}`}
+      label={`${b.venue.name}, ${timesText(times)}, ${cancelled ? 'cancelled' : live ? 'open' : 'closed'}`}
       // "Book again" goes to the turf itself, not this booking.
       action={
         live
@@ -196,7 +199,11 @@ function SquadRow({ m }: { m: Match; today: string }) {
         ...whenLines([{ day: m.day, start: m.start, end: m.end }]),
         { icon: UsersRound, text: `${m.title} · ${m.type === 'opponent' ? 'your team' : spots === 1 ? '1 spot' : `${spots} spots`}` },
       ]}
-      status={{ label: kind, bg: live ? colors.limeSoft : colors.surfaceMuted, fg: live ? colors.limeText : colors.textMuted }}
+      status={
+        m.status === 'cancelled'
+          ? CANCELLED()
+          : { label: kind, bg: live ? colors.limeSoft : colors.surfaceMuted, fg: live ? colors.limeText : colors.textMuted }
+      }
       amount={formatTaka(m.type === 'opponent' ? m.share : m.share * spots)}
       onPress={() => router.push({ pathname: '/game/[id]', params: { id: m.id } })}
       label={`Squad ${m.title} at ${m.venue.name}, ${formatDay(m.day)}`}

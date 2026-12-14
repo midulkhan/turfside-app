@@ -8,7 +8,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { addDays, dhakaToday, instant, isDayKey, priceFor, sessionsFor, type PriceBand, type SessionSetRow } from '../lib/time';
 
-import { sendWalkinTicket } from './booking-emails';
+import { sendCancelEmail, sendWalkinTicket } from './booking-emails';
 import { ticketBookingIds } from './bookings';
 import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, tooEarly, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
@@ -931,7 +931,7 @@ async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[
 
 // ── Cancel / check in ────────────────────────────────────────────────────────────────────
 
-export async function cancelBooking(ownerId: string, id: string, reason: string, actorId: string = ownerId) {
+export async function cancelBooking(ownerId: string, id: string, reason: string, actorId: string = ownerId, opts: { email?: boolean } = {}) {
   const b = await getBooking(ownerId, id);
   if (b.status !== 'confirmed')
     throw new ApiError('conflict', b.status === 'cancelled' ? 'Already cancelled.' : 'Only upcoming bookings can be cancelled.');
@@ -983,10 +983,13 @@ export async function cancelBooking(ownerId: string, id: string, reason: string,
         }`,
       ]);
     for (const r of done.rows) await audit(c, actorId, 'booking.owner_cancel', 'booking', r.id, { reason });
-    return done.rows;
+    return { rows: done.rows, refund: pay && b.source !== 'walkin' ? Number(pay.refund_amount) / 100 : 0 };
   });
-  if (!b.customer.guest) for (const r of res) await onBookingCancelled(r.id);
-  return getBooking(ownerId, id);
+  if (!b.customer.guest) for (const r of res.rows) await onBookingCancelled(r.id);
+  // The person who booked hears about it by email too (player or walk-in customer with an email).
+  if (opts.email !== false) await sendCancelEmail(res.rows.map((r) => r.id), { by: 'turf', reason, refund: res.refund });
+  const out = await getBooking(ownerId, id);
+  return opts.email === false ? Object.assign(out, { cancelledIds: res.rows.map((r) => r.id), refund: res.refund }) : out;
 }
 
 /**
@@ -1006,15 +1009,24 @@ export async function cancelSeries(ownerId: string, seriesId: string, reason: st
   ]);
   if (!owned) throw new ApiError('not_found', 'Booking not found.');
   let cancelled = 0;
+  const ids: string[] = [];
+  let refund = 0;
   for (const w of weeks) {
     // A week that started already (earlier today) can't be cancelled; leave it.
-    await cancelBooking(ownerId, w.id, reason).then(
-      () => cancelled++,
+    await cancelBooking(ownerId, w.id, reason, ownerId, { email: false }).then(
+      (r) => {
+        cancelled++;
+        const x = r as { cancelledIds?: string[]; refund?: number };
+        ids.push(...(x.cancelledIds ?? []));
+        refund += x.refund ?? 0;
+      },
       (e) => {
         if (!(e instanceof ApiError)) throw e;
       },
     );
   }
+  // One email for the whole series, listing every cancelled week.
+  if (ids.length) await sendCancelEmail(ids, { by: 'turf', reason, refund });
   return { cancelled };
 }
 

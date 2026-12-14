@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { ChevronDown, LogOut, MailCheck, Monitor, Smartphone, Trash2, type LucideIcon } from 'lucide-react-native';
+import { ChevronDown, LogOut, Monitor, Smartphone, Trash2, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
@@ -241,14 +241,13 @@ function Devices() {
 }
 
 export default function Privacy() {
-  const { user } = useSession();
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
-        <ScreenHeader title="Privacy & security" onBack={() => router.back()} />
+        <ScreenHeader title="Security" onBack={() => router.back()} />
       </StickyHeader>
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
@@ -256,20 +255,6 @@ export default function Privacy() {
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[8] }]}>
-          <Card style={styles.info}>
-            <View style={styles.rowIcon}>
-              <MailCheck size={19} color={colors.ink} strokeWidth={1.8} />
-            </View>
-            <View style={styles.flex}>
-              <Text variant="bodyStrong">Signing in</Text>
-              <Text variant="label" color={colors.textMuted}>
-                {user?.email
-                  ? `You sign in with a one-time code sent to ${user.email}. There’s no password to steal or forget.`
-                  : 'You sign in with a one-time code sent to your email. There’s no password to steal or forget.'}
-              </Text>
-            </View>
-          </Card>
-
           <Overline>Signed-in devices</Overline>
           <Card padded={false}>
             <Devices />
@@ -330,5 +315,4 @@ const styles = createStyles(() => ({
   devicePad: { padding: space[4], gap: space[3] },
   signOutBtn: { minHeight: 36, justifyContent: 'center', paddingLeft: space[2] },
   note: { paddingHorizontal: space[1] },
-  info: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start', padding: space[4] },
 }));

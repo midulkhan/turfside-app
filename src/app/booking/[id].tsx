@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import {
   ArrowRight,
   Banknote,
@@ -88,7 +88,17 @@ export default function BookingTicket() {
   const [finding, setFinding] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
-  const close = () => (justBooked ? router.dismissTo('/bookings') : router.back());
+  // Just booked: the only way out is "Back to explore". The swipe-back gesture, Android's back
+  // button and gesture, and the header button are all off, so nobody lands back on checkout or the
+  // turf's slot picker with a booking already made.
+  const [leaving, setLeaving] = useState(false);
+  const allowLeave = usePreventRemove(justBooked && !leaving, () => {});
+  const toExplore = () => {
+    allowLeave();
+    setLeaving(true);
+    router.dismissTo('/explore');
+  };
+  const close = () => (justBooked ? toExplore() : router.back());
 
   if (isError) {
     return (
@@ -104,7 +114,7 @@ export default function BookingTicket() {
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
-        <ScreenHeader title="Your ticket" leftIcon={X} onBack={close} />
+        <ScreenHeader title="Your ticket" leftIcon={X} onBack={close} hideBack={justBooked} />
       </StickyHeader>
       <ScrollView
         onScroll={scrolled.onScroll}
@@ -282,8 +292,8 @@ export default function BookingTicket() {
               </PressableScale>
             ) : null}
 
-            <Pressable accessibilityRole="link" onPress={() => router.dismissTo('/explore')} style={styles.back}>
-              <Text variant="bodyStrong" style={styles.u}>
+            <Pressable accessibilityRole="link" onPress={toExplore} style={styles.back}>
+              <Text variant="bodyStrong">
                 Back to explore
               </Text>
             </Pressable>
@@ -448,5 +458,4 @@ const styles = createStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  u: { textDecorationLine: 'underline' },
 }));

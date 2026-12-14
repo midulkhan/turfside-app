@@ -862,7 +862,8 @@ const styles = createStyles(() => ({
     paddingTop: space[3],
     gap: space[2],
   },
-  u: { textDecorationLine: 'underline' },
+  // A link inside muted text: darker and semi-bold, no underline.
+  u: { color: colors.text, fontWeight: '600' },
 }));
 
 /** Extras the turf sells (bibs, a ball…): pick how many; they're paid with the booking. */

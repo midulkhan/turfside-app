@@ -303,7 +303,8 @@ export const updateSettings = (patch: Partial<Settings>) => request<Settings>('P
 export const getSessions = (signal?: AbortSignal) => request<DeviceSession[]>('GET', '/v1/me/sessions', { auth: 'required', signal });
 export const revokeSession = (id: string) => request<{ ok: true }>('DELETE', `/v1/me/sessions/${enc(id)}`, { auth: 'required' });
 export const revokeOtherSessions = () => request<{ signedOut: number }>('POST', '/v1/me/sessions/revoke-others', { auth: 'required', body: {} });
-export const updateProfile = (b: { name: string }) => request<User>('PATCH', '/v1/me', { auth: 'required', body: b });
+/** Name and (players) mobile number, saved together. */
+export const updateProfile = (b: { name: string; phone?: string }) => request<User>('PATCH', '/v1/me', { auth: 'required', body: b });
 
 /** Sensitive changes (phone number, deleting the account) need a fresh code from the account email. */
 export const confirmStart = () => request<CodeTicket>('POST', '/v1/me/confirm/start', { auth: 'required', body: {} });

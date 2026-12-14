@@ -12,7 +12,6 @@ import {
   Moon,
   Pencil,
   ShieldCheck,
-  Sparkles,
   Sun,
   UserRound,
   type LucideIcon,
@@ -235,13 +234,11 @@ function Profile() {
             right={<Segmented options={THEMES} value={theme.pref} onChange={theme.setPref} accessibilityLabel="Appearance" />}
           />
           <Divider />
-          <Row icon={ShieldCheck} label="Privacy & security" onPress={() => router.push('/privacy')} />
+          <Row icon={ShieldCheck} label="Security" onPress={() => router.push('/privacy')} />
         </Card>
 
         <Overline>Support</Overline>
         <Card padded={false}>
-          <Row icon={Sparkles} label="View onboarding" onPress={() => router.push({ pathname: '/onboarding', params: { preview: '1' } })} />
-          <Divider />
           <Row icon={CircleHelp} label="Help & support" onPress={soon('Help & support')} />
           <Divider />
           <Row

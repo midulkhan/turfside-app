@@ -16,16 +16,23 @@ export function ScreenHeader({
   right,
   leftIcon = ArrowLeft,
   onBack,
+  hideBack,
 }: {
   title?: string;
   center?: ReactNode;
   right?: ReactNode;
   leftIcon?: LucideIcon;
   onBack?: () => void;
+  /** No back button (a screen you can only leave by its own action); the title stays centred. */
+  hideBack?: boolean;
 }) {
   return (
     <View style={styles.bar}>
-      <IconButton icon={leftIcon} label="Go back" onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))} />
+      {hideBack ? (
+        <View style={styles.side} />
+      ) : (
+        <IconButton icon={leftIcon} label="Go back" onPress={onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/')))} />
+      )}
       <View style={styles.center}>
         {center ?? (
           <Text variant="title" numberOfLines={1}>

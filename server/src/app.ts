@@ -395,9 +395,12 @@ export async function buildApp() {
         const b = parse(z.object({ current: z.string().min(1).max(200), next: password }), req.body);
         return account.changePassword(req.user!.userId, req.user!.sessionId, b.current, b.next, realm);
       });
-    app.patch(M, { preHandler: live }, async (req) =>
-      auth.updateProfile(req.user!.userId, parse(z.object({ name: z.string().trim().min(2, 'Enter your name.').max(80) }), req.body), realm),
-    );
+    app.patch(M, { preHandler: live }, async (req) => {
+      const name = z.string().trim().min(2, 'Enter your name.').max(80);
+      if (realm === 'owner') return auth.updateProfile(req.user!.userId, parse(z.object({ name }), req.body), realm);
+      // Players save name and mobile number together (the number is contact only; no code needed).
+      return pwl.updateDetails(req.user!.userId, parse(z.object({ name, phone: phone10.optional() }), req.body));
+    });
     if (realm === 'owner') {
       app.post(`${M}/phone/start`, sensitive, async (req) => {
         const b = parse(z.object({ phone: phone10, password: z.string().min(1).max(200) }), req.body);

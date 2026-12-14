@@ -53,7 +53,7 @@ export const VenueCard = memo(function VenueCard({ venue }: { venue: VenueSummar
                 <Text variant="bodyStrong" numberOfLines={1} style={styles.name}>
                   {venue.name}
                 </Text>
-                <Text variant="body" color={colors.textMuted} numberOfLines={1} style={styles.meta}>
+                <Text variant="body" color={colors.textMuted} numberOfLines={2} style={styles.meta}>
                   {venue.area}
                   {venue.distanceKm != null ? ` · ${formatDistance(venue.distanceKm)} radius` : ''}
                 </Text>

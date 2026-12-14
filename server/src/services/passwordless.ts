@@ -381,6 +381,46 @@ export async function changePhone(userId: string, phone: string, ticket: string,
   }
 }
 
+/**
+ * Player app "Edit profile": name and mobile number saved together, no code. The number is only how
+ * turfs and squads reach the player (sign-in is by email), so it doesn't need proving; it must still
+ * be a number no other account uses. The account's email hears about a number change, as a safety net.
+ */
+export async function updateDetails(userId: string, input: { name: string; phone?: string }) {
+  const current = await one<{ phone: string | null }>(`select phone from ${USERS('player')} where id = $1 and deleted_at is null`, [userId]);
+  if (!current) throw new ApiError('unauthorized', 'Please sign in again.');
+  const phone = input.phone && input.phone !== current.phone ? input.phone : null;
+  if (phone && (await one(`select 1 from ${USERS('player')} where phone = $1 and id <> $2`, [phone, userId])))
+    throw new ApiError('conflict', 'This mobile number is already linked to another TurfSides account.', 'phone');
+  try {
+    const u = await one<UserRow>(
+      `update ${USERS('player')} set name = $2, phone = coalesce($3, phone),
+              phone_verified_at = case when $3::text is null then phone_verified_at else null end, updated_at = now()
+        where id = $1 and deleted_at is null returning ${COLS('player')}`,
+      [userId, input.name, phone],
+    );
+    if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
+    if (phone) {
+      await q("insert into audit_log(action, entity, entity_id, data) values ('user.phone_changed', 'user', $1, '{}')", [userId]);
+      if (u.email && emailEnabled())
+        void sendEmail({
+          to: u.email,
+          toName: u.name,
+          ...noticeEmail({
+            name: u.name,
+            subject: 'Your TurfSides mobile number was changed',
+            body: `The mobile number on your TurfSides account is now ending in ${phone.slice(-3)}. If this wasn't you, sign out of other devices under Profile → Security and contact support.`,
+          }),
+        }).catch(() => {});
+    }
+    return publicUser(u);
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505')
+      throw new ApiError('conflict', 'This mobile number is already linked to another TurfSides account.', 'phone');
+    throw e;
+  }
+}
+
 /** Old codes are only evidence for the limits above (24 h); keep two days, then drop. */
 export async function pruneAuthCodes() {
   await q("delete from auth_codes where created_at < now() - interval '2 days'");

@@ -113,14 +113,13 @@ export default function SignUp() {
         <Checkbox tone="dark" checked={agree} onChange={setAgree}>
           <Text variant="label" color={submitted && !agree ? '#FF8A80' : colors.textOnDark}>
             I agree to the{' '}
-            <Text variant="labelStrong" color={colors.textOnDark} style={styles.u}>
+            <Text variant="labelStrong" color={colors.textOnDark}>
               Terms
             </Text>{' '}
             &{' '}
             <Text
               variant="labelStrong"
               color={colors.textOnDark}
-              style={styles.u}
               accessibilityRole="link"
               onPress={() => void WebBrowser.openBrowserAsync('https://turfsides.com/privacy').catch(() => {})}
             >
@@ -174,5 +173,4 @@ const styles = createStyles(() => ({
     borderColor: 'rgba(255,255,255,0.12)',
   },
   links: { gap: space[4], alignItems: 'center', marginTop: space[2] },
-  u: { textDecorationLine: 'underline' },
 }));

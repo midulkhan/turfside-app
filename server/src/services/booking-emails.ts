@@ -78,7 +78,7 @@ function toTickets(rows: SlotRow[]): Ticket[] {
 /** Sends both emails for a just-confirmed payment. Never throws. */
 type Mail = { to: string; toName?: string; subject: string; html: string; text: string; attachments?: Attachment[] };
 /** Test servers (EMAIL_DRY_RUN): what would have been sent. */
-export const emailsForTests: (Mail & { kind: 'player' | 'owner' | 'walkin'; paymentId: string })[] = [];
+export const emailsForTests: (Mail & { kind: 'player' | 'owner' | 'walkin' | 'cancel'; paymentId: string })[] = [];
 
 export async function sendBookingEmails(paymentId: string) {
   const dry = config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production';
@@ -274,7 +274,7 @@ export function brandEmail(o: {
   footer: string;
 }) {
   const details = o.rows?.length
-    ? `<tr><td class="px" style="padding:22px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows(o.rows.map(([l, v]) => [esc(l), esc(v)]))}</table></td></tr>`
+    ? `<tr><td class="px" style="padding:22px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows(o.rows.map(([l, v]) => [esc(l), esc(v).replace(/\n/g, '<br>')]))}</table></td></tr>`
     : '';
   const cta = o.button ? `<tr><td class="px" align="center" style="padding:24px 28px 0">${button(o.button.href, esc(o.button.label))}</td></tr>` : '';
   const note = o.note ? `<tr><td class="px" style="padding:22px 28px 0;font-size:14px;line-height:21px;color:${C.dim};text-align:center">${esc(o.note)}</td></tr>` : '';
@@ -538,6 +538,83 @@ export async function sendWalkinTicket(bookingIds: string[], opts: { to?: string
     return true;
   } catch (e) {
     console.error(`[email] walk-in ticket for ${bookingIds[0]}: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+// ── Cancelled ────────────────────────────────────────────────────────────────
+
+/**
+ * "Your booking was cancelled", to whoever booked (the player's email, or the walk-in customer's).
+ * One email for everything cancelled together: a ticket, or every week of a weekly booking.
+ * by: 'turf' = the turf cancelled it; 'player' = the player cancelled it in the app.
+ * refund: taka going back to the player (0 or absent = none: walk-ins, or nothing paid in the app).
+ * Never throws; returns whether an email went out.
+ */
+export async function sendCancelEmail(bookingIds: string[], opts: { by: 'turf' | 'player'; reason?: string; refund?: number }) {
+  const dry = config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production';
+  if (!dry && !emailEnabled()) return false;
+  try {
+    const seen = new Set<string>();
+    const list: TicketView[] = [];
+    for (const id of bookingIds) {
+      const t = await ticketById(id);
+      if (!seen.has(t.id)) list.push(t);
+      for (const x of t.ids) seen.add(x);
+      seen.add(t.id);
+    }
+    list.sort((a, b) => (a.day === b.day ? a.start - b.start : a.day < b.day ? -1 : 1));
+    const t0 = list[0];
+    const to = t0?.email;
+    if (!t0 || !to) return false;
+    const v = t0.venue;
+    const times = list.flatMap((t) => t.times);
+    const when = times.length === 1 ? `${longDay(times[0]!.day)}, ${timeRange(times[0]!.start, times[0]!.end)}` : times.map((x) => `${shortDay(x.day)} · ${timeRange(x.start, x.end)}`).join('\n');
+    const byTurf = opts.by === 'turf';
+    const reason = opts.reason?.trim();
+    const refund = opts.refund ?? 0;
+    const walkin = t0.source === 'walkin';
+    const subject = `Booking cancelled: ${v.name}, ${shortDay(t0.day)} at ${clock(t0.start)}`;
+    const rowsOut: [string, string][] = [
+      ['Turf', v.name],
+      [times.length === 1 ? 'When' : 'Times', when],
+      ['Ticket', list.map((t) => t.code).join(', ')],
+      ...(byTurf && reason ? [['Reason', reason] as [string, string]] : []),
+      ...(refund > 0 ? [['Refund', `${taka(refund)} back to your bKash account`] as [string, string]] : []),
+    ];
+    const note =
+      refund > 0
+        ? 'Refunds usually reach your bKash account within a few working days.'
+        : walkin
+          ? `Paid ${v.name} an advance? Contact the turf about getting it back.`
+          : 'Nothing was charged for this booking, so there is nothing to refund.';
+    const html = brandEmail({
+      preheader: `${v.name} · ${shortDay(t0.day)}, ${clock(t0.start)} is cancelled.`,
+      title: 'Your booking was cancelled',
+      sub: byTurf ? `${v.name} cancelled your booking.` : `You cancelled your booking at ${v.name}.`,
+      rows: rowsOut,
+      button: { href: `${config.SITE_URL.replace(/\/+$/, '')}/`, label: 'Find another slot' },
+      note,
+      footer: walkin && !t0.userId ? `You got this because ${v.name} booked you a game on TurfSides.` : 'You got this because you booked a game on TurfSides.',
+    });
+    const out = {
+      to,
+      toName: t0.name,
+      subject,
+      html,
+      text: [
+        byTurf ? `${v.name} cancelled your booking.` : `You cancelled your booking at ${v.name}.`,
+        '',
+        ...rowsOut.map(([l, x]) => `${l}: ${x.replace(/\n/g, '; ')}`),
+        '',
+        note,
+      ].join('\n'),
+    };
+    if (dry) emailsForTests.push({ ...out, kind: 'cancel', paymentId: t0.id });
+    else await sendEmail(out);
+    return true;
+  } catch (e) {
+    console.error(`[email] cancel email for ${bookingIds[0]}: ${(e as Error).message}`);
     return false;
   }
 }

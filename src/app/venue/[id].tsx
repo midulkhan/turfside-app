@@ -476,7 +476,7 @@ export default function VenueScreen() {
                     <Text variant="bodyStrong" style={styles.ratingNum}>
                       {v.rating.toFixed(1)}
                     </Text>
-                    <Text variant="body" color={colors.textMuted} style={[styles.address, styles.underline]} numberOfLines={1}>
+                    <Text variant="body" color={colors.textMuted} style={styles.address} numberOfLines={1}>
                       ({v.reviewCount} reviews)
                     </Text>
                   </Pressable>
@@ -484,9 +484,9 @@ export default function VenueScreen() {
               </View>
               {/* Supporting facts: one muted list with a shared icon column, under the title. */}
               <View style={styles.meta}>
-                <View style={styles.metaRow}>
-                  <MapPin size={16} color={colors.textMuted} strokeWidth={1.7} />
-                  <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.address]} numberOfLines={1}>
+                <View style={[styles.metaRow, styles.metaRowTop]}>
+                  <MapPin size={16} color={colors.textMuted} strokeWidth={1.7} style={styles.metaIconTop} />
+                  <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.address]}>
                     {v.shortAddress} · {distance} radius
                   </Text>
                   <Pressable accessibilityRole="link" onPress={openMap} hitSlop={8} style={styles.mapLink}>
@@ -1195,7 +1195,6 @@ const styles = createStyles(() => ({
   gapSm: { gap: space[2] },
   mtSm: { marginTop: space[3] },
   mtLg: { marginTop: space[5] },
-  underline: { textDecorationLine: 'underline' },
 
   // Full-bleed photo. Not clipped, so the iOS pull-down stretch can grow upward; the sheet covers its bottom.
   hero: { backgroundColor: colors.surfaceMuted },
@@ -1243,6 +1242,9 @@ const styles = createStyles(() => ({
   },
   pausedNote: { marginTop: 2, fontSize: 13.5, lineHeight: 19 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: 22 },
+  // The address can run to two or three lines: pin and Map link stay on the first line.
+  metaRowTop: { alignItems: 'flex-start' },
+  metaIconTop: { marginTop: 1 },
   name: { fontFamily: font.semibold, fontSize: 21, lineHeight: 26, letterSpacing: -0.4 },
   address: { fontSize: 13.5, lineHeight: 18 },
   dateNum: { fontSize: 16, lineHeight: 20 },

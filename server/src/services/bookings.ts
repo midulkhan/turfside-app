@@ -9,6 +9,7 @@ import { advanceOf, partialQuote } from '../lib/partial';
 import { addDays, dhakaToday, instant, isDayKey, listPriceFor, offerOn, onCalendar, priceFor, sessionsFor } from '../lib/time';
 import { signPass, signPass2 } from '../lib/tokens';
 
+import { sendCancelEmail } from './booking-emails';
 import { onBookingCancelled } from './matches';
 import { sameTicket, ticketSlots, ticketStatus, timesOf, walkinDue } from './ticket-groups';
 import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules } from './venues';
@@ -532,13 +533,16 @@ export async function listBookings(userId: string) {
 /**
  * One page of bookings. open = a game still ahead (confirmed or checked in, today or later),
  * soonest first; closed = everything else, latest first; all = open then closed.
- * The first page of all/open also carries `next`: the very next game, shown on top.
+ * A cancelled booking whose time is still ahead stays in open (with status 'cancelled'), so the
+ * player sees it was cancelled instead of it vanishing; once its time has passed it is closed.
+ * The first page of all/open also carries `next`: the very next game, shown on top (never a cancelled one).
  */
 export async function pageBookings(userId: string, filter: 'all' | 'open' | 'closed', cursor: number, limit: number) {
   const holder = await holderOf(userId);
   // Open = a ticket with a time still to play (or being played): its last slot hasn't ended. A game
   // that ended earlier today is closed, and a ticket part-way through stays open.
-  const OPEN = "status in ('confirmed','checked_in') and ends > now()";
+  const OPEN = "status in ('confirmed','checked_in','cancelled') and ends > now()";
+  const NEXT = "status in ('confirmed','checked_in') and ends > now()";
   const where = filter === 'open' ? OPEN : filter === 'closed' ? `not (${OPEN})` : 'true';
   // One item per ticket: back-to-back slots bought together are one ticket (its first slot leads).
   const tickets = `select * from (
@@ -558,7 +562,7 @@ export async function pageBookings(userId: string, filter: 'all' | 'open' | 'clo
   const page = rows.slice(0, limit);
   const next =
     cursor === 0 && filter !== 'closed'
-      ? await one<BookingRow>(`select * from (${tickets}) t where ${OPEN} order by day, start_min, id limit 1`, [userId])
+      ? await one<BookingRow>(`select * from (${tickets}) t where ${NEXT} order by day, start_min, id limit 1`, [userId])
       : null;
   const runs = await runsFor(userId, next ? [...page, next] : page);
   return {
@@ -608,11 +612,15 @@ export async function cancelBooking(userId: string, id: string) {
     const first = run[0] ?? { day: b.day, start: b.start_min };
     if (instant(first.day, first.start).getTime() - Date.now() < CANCEL_BEFORE_MS) throw new ApiError('forbidden', 'Bookings can be cancelled up to 6 hours before kick-off.');
     await c.query("update bookings set status = 'cancelled', cancelled_at = now() where id = any($1::uuid[]) and status = 'confirmed'", [ids]);
-    await c.query("update payments set status = 'refund_required', refund_amount = amount, updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed'", [ids]);
+    const refunded = await c.query<{ refund_amount: string }>(
+      "update payments set status = 'refund_required', refund_amount = amount, updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed' returning refund_amount",
+      [ids],
+    );
     for (const x of ids) await c.query("insert into audit_log(actor_id, action, entity, entity_id) values ($1, 'booking.cancel', 'booking', $2)", [userId, x]);
-    return { ...b, ids };
+    return { ...b, ids, refund: refunded.rows.reduce((n, r) => n + Number(r.refund_amount), 0) / 100 };
   });
   await invalidateDay(res.venue_id, res.day);
+  await sendCancelEmail(res.ids, { by: 'player', refund: res.refund });
   // A squad can sit on any slot of the ticket: every one of them is off.
   for (const x of new Set([id, ...res.ids])) await onBookingCancelled(x);
   return { ok: true };
