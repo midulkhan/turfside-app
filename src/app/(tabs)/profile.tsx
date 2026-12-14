@@ -18,7 +18,7 @@ import {
 } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
-import { openLegal } from '@/features/legal';
+import { openLegal, openWhatsAppSupport } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { LogoMark } from '@/components/brand/logo';
 import { GuestTab } from '@/components/navigation/guest-tab';
@@ -153,7 +153,6 @@ function Profile() {
   const updateSettings = useUpdateSettings();
   const notificationsOn = settings.data?.notifications ?? true;
   const theme = useTheme();
-  const soon = (t: string) => () => Alert.alert(t, 'Coming in the next build.');
 
   return (
     <View style={styles.root}>
@@ -239,7 +238,7 @@ function Profile() {
 
         <Overline>Support</Overline>
         <Card padded={false}>
-          <Row icon={CircleHelp} label="Help & support" onPress={soon('Help & support')} />
+          <Row icon={CircleHelp} label="Help & support" detail="WhatsApp" onPress={openWhatsAppSupport} />
           <Divider />
           <Row icon={FileText} label="Terms of Use" onPress={() => openLegal('terms')} />
           <Divider />
