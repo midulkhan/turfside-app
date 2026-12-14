@@ -6,6 +6,7 @@ import {
   CalendarX,
   ChevronRight,
   Copy,
+  FileText,
   LogOut,
   MapPin,
   Plus,
@@ -19,7 +20,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, View } from 'react-native';
 
 import { useBlocks, useBookingPause, useReviews, useRole, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
@@ -135,7 +136,19 @@ export default function More() {
             sub="Photo, mobile number, devices"
             href="/profile"
           />
-          <Item icon={<Settings size={18} color={c.text} />} label="Settings" sub="Dark mode" href="/settings" last />
+          <Item icon={<Settings size={18} color={c.text} />} label="Settings" sub="Dark mode" href="/settings" />
+          <Item
+            icon={<FileText size={18} color={c.text} />}
+            label="Terms of Use"
+            sub="Partner terms"
+            onPress={() => void Linking.openURL('https://turfsides.com/terms#part-c')}
+          />
+          <Item
+            icon={<FileText size={18} color={c.text} />}
+            label="Privacy policy"
+            onPress={() => void Linking.openURL('https://turfsides.com/privacy')}
+            last
+          />
         </Card>
 
         <Button

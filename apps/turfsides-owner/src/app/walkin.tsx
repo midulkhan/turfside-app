@@ -282,7 +282,7 @@ export default function Walkin() {
             ) : null}
           </View>
           <T size={12} color={c.dim}>
-            If this phone or email has a TurfSides account, the booking shows in their app too.
+            Tell the customer you’re saving their name and phone for this booking. If this phone or email has a TurfSides account, the booking shows in their app too.
           </T>
         </View>
         <View style={{ gap: 8 }}>

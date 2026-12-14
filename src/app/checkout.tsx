@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { openLegal } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { TicketDivider, TicketSurface } from '@/components/ticket/notch';
 import { Avatar } from '@/components/ui/avatar';
@@ -668,9 +669,13 @@ export default function Checkout() {
       {/* Pay bar */}
       <View style={[styles.payBar, { paddingBottom: Math.max(insets.bottom, space[3]) }]}>
         <Text variant="caption" color={colors.textMuted} align="center">
-          By continuing, you agree to the{' '}
-          <Text variant="caption" style={styles.u}>
-            booking terms
+          By paying you agree to the{' '}
+          <Text variant="caption" style={styles.u} accessibilityRole="link" onPress={() => openLegal('terms')}>
+            Terms of Use
+          </Text>{' '}
+          and the{' '}
+          <Text variant="caption" style={styles.u} accessibilityRole="link" onPress={() => openLegal('refund')}>
+            Refund & Cancellation Policy
           </Text>
           .
         </Text>

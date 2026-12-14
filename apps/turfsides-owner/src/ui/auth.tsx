@@ -548,14 +548,38 @@ export function ErrorText({ error }: { error: string | null }) {
   );
 }
 
-export function LegalLinks() {
+/** Legal pages live on turfsides.com; partners are covered by Part C of the Terms of Use. */
+export function LegalLinks({ signUp = false }: { signUp?: boolean }) {
   const k = useAuthColors();
-  // Only the privacy policy for now: turfsides.com has no terms page yet. Add a Terms of Use link here
-  // once turfsides.com/terms exists.
+  const terms = () => void Linking.openURL('https://turfsides.com/terms#part-c');
+  const privacy = () => void Linking.openURL('https://turfsides.com/privacy');
+  if (signUp) {
+    return (
+      <T size={12} color={k.mutedFg} style={{ marginTop: 24, textAlign: 'center', lineHeight: 18 }}>
+        By creating an account you confirm you’re 18 or older and agree to the{' '}
+        <T size={12} weight="semibold" color={k.foreground} accessibilityRole="link" onPress={terms}>
+          Terms of Use
+        </T>{' '}
+        and{' '}
+        <T size={12} weight="semibold" color={k.foreground} accessibilityRole="link" onPress={privacy}>
+          Privacy Policy
+        </T>
+        .
+      </T>
+    );
+  }
   return (
     <View style={{ marginTop: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
-      <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://turfsides.com/privacy')}>
-        <T size={12} color={k.mutedFg} style={{ textDecorationLine: 'underline' }}>
+      <Pressable accessibilityRole="link" onPress={terms} hitSlop={8}>
+        <T size={12} color={k.mutedFg}>
+          Terms of Use
+        </T>
+      </Pressable>
+      <T size={12} color={k.border} style={{ marginHorizontal: 8 }}>
+        |
+      </T>
+      <Pressable accessibilityRole="link" onPress={privacy} hitSlop={8}>
+        <T size={12} color={k.mutedFg}>
           Privacy Policy
         </T>
       </Pressable>

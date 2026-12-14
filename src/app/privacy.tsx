@@ -6,6 +6,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, View } 
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { openLegal } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { Card, Divider } from '@/components/ui/card';
 import { Overline, ScreenHeader } from '@/components/ui/headers';
@@ -112,6 +113,9 @@ function DeleteAccount() {
           </View>
         ))}
       </View>
+      <Text variant="label" color={colors.text} accessibilityRole="link" onPress={() => openLegal('deleteAccount')} style={styles.legalLink}>
+        What’s deleted and what’s kept
+      </Text>
       <EmailConfirm action="Delete my account" danger onConfirm={confirm} busy={del.isPending} error={del.isError ? errorMessage(del.error) : undefined} />
     </View>
   );
@@ -297,6 +301,7 @@ const styles = createStyles(() => ({
   },
   rowIconDanger: { backgroundColor: colors.dangerSoft },
   flip: { transform: [{ rotate: '180deg' }] },
+  legalLink: { fontWeight: '600' },
   panel: { paddingHorizontal: space[4], paddingBottom: space[4] },
   form: { gap: space[3] },
   bullets: { gap: space[2], paddingTop: space[1] },

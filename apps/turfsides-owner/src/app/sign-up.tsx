@@ -194,7 +194,7 @@ export default function SignUp() {
           </AuthStep>
         ) : null}
       </Animated.View>
-      {step !== 'done' ? <LegalLinks /> : null}
+      {step !== 'done' ? <LegalLinks signUp /> : null}
     </AuthShell>
   );
 }

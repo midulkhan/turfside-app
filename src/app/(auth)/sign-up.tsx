@@ -1,9 +1,9 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowRight, LogIn } from 'lucide-react-native';
 import { useState } from 'react';
-import * as WebBrowser from 'expo-web-browser';
 import { Pressable, View } from 'react-native';
 
+import { openLegal } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { Button } from '@/components/ui/button';
@@ -111,17 +111,12 @@ export default function SignUp() {
         />
         <Checkbox tone="dark" checked={agree} onChange={setAgree}>
           <Text variant="label" color={submitted && !agree ? '#FF8A80' : colors.textOnDark}>
-            I agree to the{' '}
-            <Text variant="labelStrong" color={colors.textOnDark}>
-              Terms
+            I’m 13 or older (under 18: with a parent’s or guardian’s permission for online payments) and agree to the{' '}
+            <Text variant="labelStrong" color={colors.textOnDark} accessibilityRole="link" onPress={() => openLegal('terms')}>
+              Terms of Use
             </Text>{' '}
-            &{' '}
-            <Text
-              variant="labelStrong"
-              color={colors.textOnDark}
-              accessibilityRole="link"
-              onPress={() => void WebBrowser.openBrowserAsync('https://turfsides.com/privacy').catch(() => {})}
-            >
+            and{' '}
+            <Text variant="labelStrong" color={colors.textOnDark} accessibilityRole="link" onPress={() => openLegal('privacy')}>
               Privacy Policy
             </Text>
             .

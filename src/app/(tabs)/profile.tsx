@@ -18,6 +18,7 @@ import {
 } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 
+import { openLegal } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { LogoMark } from '@/components/brand/logo';
 import { GuestTab } from '@/components/navigation/guest-tab';
@@ -41,7 +42,6 @@ import { useSession } from '@/features/session/session';
 import { colors, gutter, radius, space, withAlpha } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 import Constants from 'expo-constants';
-import * as WebBrowser from 'expo-web-browser';
 
 function Row({
   icon: Icon,
@@ -241,11 +241,11 @@ function Profile() {
         <Card padded={false}>
           <Row icon={CircleHelp} label="Help & support" onPress={soon('Help & support')} />
           <Divider />
-          <Row
-            icon={FileText}
-            label="Privacy policy"
-            onPress={() => void WebBrowser.openBrowserAsync('https://turfsides.com/privacy').catch(() => {})}
-          />
+          <Row icon={FileText} label="Terms of Use" onPress={() => openLegal('terms')} />
+          <Divider />
+          <Row icon={FileText} label="Privacy policy" onPress={() => openLegal('privacy')} />
+          <Divider />
+          <Row icon={FileText} label="Refund & Cancellation" onPress={() => openLegal('refund')} />
           <Divider />
           <Row
             icon={LogOut}

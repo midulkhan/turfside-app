@@ -17,6 +17,7 @@ import { Linking, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { openLegal } from '@/features/legal';
 import { PinDrop } from '@/components/icons/pin-drop';
 import { CreateMatchSheet } from '@/components/match/match-ui';
 import { TicketDivider, TicketSurface } from '@/components/ticket/notch';
@@ -292,6 +293,14 @@ export default function BookingTicket() {
               </PressableScale>
             ) : null}
 
+            <Text variant="label" color={colors.textMuted} align="center">
+              Cancellations and refunds follow the{' '}
+              <Text variant="label" color={colors.text} style={styles.legal} accessibilityRole="link" onPress={() => openLegal('refund')}>
+                Refund & Cancellation Policy
+              </Text>
+              .
+            </Text>
+
             <Pressable accessibilityRole="link" onPress={toExplore} style={styles.back}>
               <Text variant="bodyStrong">
                 Back to explore
@@ -448,6 +457,7 @@ const styles = createStyles(() => ({
   tip: { flexDirection: 'row', alignItems: 'center', gap: space[4], paddingVertical: space[4] },
   teamIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
   darkArrow: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
+  legal: { fontWeight: '600' },
   back: { alignSelf: 'center', minHeight: 44, justifyContent: 'center' },
   noPass: {
     width: 96,
