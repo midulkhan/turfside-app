@@ -117,7 +117,8 @@ async function deliver(to: string, name: string | undefined, code: string, purpo
  */
 async function issue(o: { realm: Realm; purpose: Purpose; email: string; name?: string; userId?: string; payload?: SignupPayload; ip: string }) {
   const canonical = (await one<{ c: string }>('select ts_canonical_email($1) c', [o.email]))!.c;
-  const review = o.purpose === 'signin' ? await reviewLogin(canonical, o.realm) : null;
+  // Reviewers can't read the inbox, so the fixed code also confirms sensitive steps (like Delete account).
+  const review = o.purpose === 'signin' || o.purpose === 'reauth' ? await reviewLogin(canonical, o.realm) : null;
   if (review) {
     // Nothing is emailed, so only the per-IP cap applies; wrong guesses still pause the inbox.
     if ((await hit(`code:ip:${o.ip}`, 3600)) > config.OTP_IP_LIMIT) throw new ApiError('rate_limited', 'Too many requests. Try again later.');

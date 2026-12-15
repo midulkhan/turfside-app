@@ -22,7 +22,7 @@ export default function Profile() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const { user, setUser } = useSession();
+  const { user, setUser, signOut } = useSession();
   const { venues } = useVenue();
   const tours = useTournaments();
   // Staff work for an owner: the turfs and tournaments are the owner's to manage.
@@ -99,6 +99,32 @@ export default function Profile() {
     onMutate: () => setSheetError(null),
     onError: (e) => setSheetError(e.message),
   });
+
+  // ── Delete account (confirmed with a code emailed to the account) ──
+  const [delSheet, setDelSheet] = useState(false);
+  const [delCode, setDelCode] = useState('');
+  const [delSent, setDelSent] = useState<api.CodeTicket | null>(null);
+  const [delError, setDelError] = useState<string | null>(null);
+  const closeDel = () => (setDelSheet(false), setDelSent(null), setDelCode(''), setDelError(null));
+  const delStart = useMutation({ mutationFn: api.confirmStart, onMutate: () => setDelError(null), onSuccess: (r) => setDelSent(r), onError: (e) => setDelError(e.message) });
+  const delVerify = useMutation({
+    mutationFn: () => api.deleteAccount(delSent!.ticket, delCode.trim()),
+    onMutate: () => setDelError(null),
+    onSuccess: () => {
+      closeDel();
+      void signOut('Your account has been deleted.');
+    },
+    onError: (e) => setDelError(e.message),
+  });
+  const askDelete = () =>
+    confirmDelete({
+      title: 'Delete your account?',
+      message: staff
+        ? 'Your account and its details are erased, and you leave the team you work for. This can’t be undone.'
+        : 'Your account and its details are erased, your turfs are taken off TurfSides, and your staff lose access. Past bookings and payouts stay in our records. This can’t be undone.',
+      action: 'Continue',
+      onConfirm: () => afterAlert(() => setDelSheet(true)),
+    });
 
   const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }), onError: fail });
   const signOutOthers = useMutation({
@@ -241,7 +267,40 @@ export default function Profile() {
             ))}
           </Card>
         )}
+
+        <Card style={{ gap: 10 }}>
+          <View>
+            <T weight="semibold">Delete account</T>
+            <T size={12} color={c.dim}>
+              {staff
+                ? 'Erase your account and leave the team you work for.'
+                : 'Erase your account and take your turfs off TurfSides. Players’ past bookings and your payout history stay in our records.'}
+            </T>
+          </View>
+          <Button small kind="outline" label="Delete account" onPress={askDelete} />
+        </Card>
       </ScrollView>
+
+      <Sheet visible={delSheet} onClose={closeDel} title="Delete account">
+        {!delSent ? (
+          <>
+            <T color={c.dim}>To confirm it’s you, we’ll email a 6-digit code to {user?.email ?? 'your account email'}.</T>
+            <Button label="Send code" loading={delStart.isPending} onPress={() => delStart.mutate()} />
+          </>
+        ) : (
+          <>
+            <T color={c.dim}>Enter the 6-digit code we sent to {delSent.email}. Your account is deleted straight away.</T>
+            {delSent.devCode ? <T color={c.dim}>Test code: {delSent.devCode}</T> : null}
+            <Field label="Code" value={delCode} onChangeText={(t) => setDelCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus />
+            <Button kind="danger" label="Delete my account" loading={delVerify.isPending} disabled={delCode.length !== 6} onPress={() => delVerify.mutate()} />
+          </>
+        )}
+        {delError ? (
+          <T size={13} color={c.danger}>
+            {delError}
+          </T>
+        ) : null}
+      </Sheet>
 
       <Sheet visible={phoneSheet} onClose={closePhone} title="Change mobile number">
         {!codeSent ? (

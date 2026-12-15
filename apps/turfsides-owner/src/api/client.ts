@@ -84,6 +84,8 @@ export const confirmStart = () => request<CodeTicket>('POST', '/v1/owner/me/conf
 export const confirmResend = (ticket: string) => request<CodeResent>('POST', '/v1/owner/me/confirm/resend', { body: { ticket } });
 export const changePhone = (phone: string, ticket: string, code: string) =>
   request<User>('POST', '/v1/owner/me/phone', { body: { phone, ticket, code } });
+/** Delete account: confirmed with the code from confirmStart. The server refuses while players or money depend on it. */
+export const deleteAccount = (ticket: string, code: string) => request<{ deleted: boolean }>('POST', '/v1/owner/me/delete', { body: { ticket, code } });
 export const getSettings = (signal?: S) => request<OwnerSettings>('GET', '/v1/owner/me/settings', { signal });
 export const getDevices = (signal?: S) => request<DeviceSession[]>('GET', '/v1/owner/me/sessions', { signal });
 export const signOutDevice = (id: string) => request<{ ok: boolean }>('DELETE', `/v1/owner/me/sessions/${enc(id)}`);

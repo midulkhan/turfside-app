@@ -34,6 +34,8 @@ import * as waitlist from './services/waitlist';
 import { TICKET_HEADERS, ticketPage } from './services/ticket-page';
 import { pdfName, ticketByToken } from './services/tickets';
 import * as account from './services/account';
+import * as ownerAccount from './services/owner-account';
+import { REVIEW_EMAIL, ensureReviewDemo } from './services/review-demo';
 import * as auth from './services/auth';
 import * as pwl from './services/passwordless';
 import type { Realm } from './services/auth';
@@ -419,6 +421,17 @@ export async function buildApp() {
       app.post(`${M}/phone`, sensitive, async (req) => {
         const b = parse(reauth.extend({ phone: phone10 }), req.body);
         return pwl.changePhone(req.user!.userId, b.phone, b.ticket, b.code, realm);
+      });
+      // Delete account (Apple 5.1.1(v)): confirmed with an emailed code; refused while players or money depend on it.
+      app.post(`${M}/delete`, sensitive, async (req) => {
+        const b = parse(reauth, req.body);
+        await ownerAccount.assertOwnerCanDelete(req.user!.userId); // before using up the code
+        await pwl.reauthVerify(req.user!.userId, b.ticket, b.code, realm);
+        const wasReview = await one('select 1 from owners where id = $1 and email_canonical = ts_canonical_email($2)', [req.user!.userId, REVIEW_EMAIL]);
+        const out = await ownerAccount.deleteOwnerAccount(req.user!.userId);
+        // The store-review account comes straight back, so the next reviewer can sign in again.
+        if (wasReview) void ensureReviewDemo((m) => app.log.info(m)).catch((e) => app.log.warn(e, 'review demo'));
+        return out;
       });
     } else {
       // Sensitive changes need a fresh emailed code (a borrowed, unlocked phone isn't enough).
