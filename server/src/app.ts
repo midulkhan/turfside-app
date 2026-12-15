@@ -1184,6 +1184,8 @@ export async function buildApp() {
     paymentsEnabled: bkashEnabled(),
     horizonDays: config.BOOKING_HORIZON_DAYS,
     horizonEnd: addDays(dhakaToday(), config.BOOKING_HORIZON_DAYS),
+    /** How long a player's checkout holds the slots (minutes). */
+    holdMinutes: config.HOLD_MINUTES,
     // Public realtime settings: the anon key can only read slot_updates (see migration 003).
     realtime: config.SUPABASE_URL && config.SUPABASE_ANON_KEY ? { url: config.SUPABASE_URL, anonKey: config.SUPABASE_ANON_KEY, table: 'slot_updates', matchTable: 'match_updates' } : null,
   }));
