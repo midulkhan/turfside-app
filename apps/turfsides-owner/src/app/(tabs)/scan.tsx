@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect } from 'expo-router';
-import { CircleAlert, CircleCheck, ClipboardPaste, ScanLine } from 'lucide-react-native';
+import { CircleAlert, ClipboardPaste, ScanLine } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,8 @@ import { ApiError, type PassBooking } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha, onCalendar, relDay, shortDay, timeRange } from '@/lib/format';
 import { readPass, type PassTicket } from '@/lib/pass';
+import { playTicketFound } from '@/lib/sound';
+import { FoundCheck } from '@/ui/found-check';
 import { Badge, Button, Card, Loading, T } from '@/ui/kit';
 import { AppHeader, statusLabel, statusTone, TimesList } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
@@ -57,15 +59,16 @@ export default function Scan() {
     setResult({ state: 'checking', token, local });
     try {
       const r = await api.verifyPass(token);
-      void Haptics.notificationAsync(r.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning).catch(
-        () => {},
-      );
+      // Found: always the positive feedback (any note about timing or use shows on the card).
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      playTicketFound();
       setResult({ state: 'ready', token, local, booking: r.booking, ok: r.ok, early: r.early?.message });
     } catch (e) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       setResult({ state: 'error', token, local, message: errorText(e) });
     }
   }, []);
+
 
   const onScanned = ({ data }: { data: string }) => {
     if (result) return; // one ticket at a time
@@ -182,31 +185,25 @@ function ResultCard({
   const when = cal ? `${relDay(cal.day)}, ${timeRange(cal.start, cal.end)}` : t ? `${shortDay(t.date)}, ${t.from}–${t.to}` : null;
   const due = b && b.dueAtVenue > 0 ? b.dueAtVenue : 0;
 
-  const tone = r.state === 'admitted' || (r.state === 'ready' && r.ok) ? 'lime' : r.state === 'checking' ? undefined : 'orange';
-  const headline =
-    r.state === 'checking'
-      ? 'Checking ticket…'
-      : r.state === 'admitted'
-        ? 'Checked in'
-        : r.state === 'error'
-          ? 'Can’t check in'
-          : r.ok
-            ? 'Valid ticket'
-            : r.early
-              ? 'Not yet'
-              : b?.status === 'checked_in'
-                ? 'Already checked in'
-                : `Ticket ${statusLabel[b!.status].toLowerCase()}`;
+  // A ticket that was found always reads as found (green, a check); what it means for the gate
+  // (too early, already used, cancelled) is a note under it, not the headline.
+  const found = r.state === 'ready' || r.state === 'admitted';
+  const tone = found ? 'lime' : r.state === 'checking' ? undefined : 'orange';
+  const headline = r.state === 'checking' ? 'Checking ticket…' : r.state === 'admitted' ? 'Checked in' : r.state === 'error' ? 'Can’t check in' : 'Ticket found';
+  const note =
+    r.state !== 'ready' || r.ok
+      ? null
+      : r.early
+        ? { text: r.early, warn: false }
+        : b?.status === 'checked_in'
+          ? { text: 'This pass was already used.', warn: true }
+          : { text: `This ticket is ${statusLabel[b!.status].toLowerCase()}, so it can’t be checked in.`, warn: true };
 
   return (
     <View style={{ gap: 12 }}>
       <Card tone={tone} style={{ gap: 10, padding: 18, borderRadius: 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {r.state === 'checking' ? null : tone === 'lime' ? (
-            <CircleCheck size={26} color={c.limeText} />
-          ) : (
-            <CircleAlert size={26} color={c.orange} />
-          )}
+          {r.state === 'checking' ? null : found ? <FoundCheck key={r.token} size={34} /> : <CircleAlert size={26} color={c.orange} />}
           <T size={20} weight="bold" style={{ flex: 1 }}>
             {headline}
           </T>
@@ -224,9 +221,10 @@ function ResultCard({
         ) : null}
         {r.state === 'error' ? <T color={c.orange}>{r.message}</T> : null}
         {r.state === 'admitted' ? <T color={c.limeText}>{name} can go to the pitch.</T> : null}
-        {r.state === 'ready' && !r.ok && r.early ? <T color={c.orange}>{r.early}</T> : null}
-        {r.state === 'ready' && !r.ok && !r.early && b?.status === 'checked_in' ? (
-          <T color={c.orange}>This pass was already used.</T>
+        {note ? (
+          <T weight="medium" color={note.warn ? c.orange : c.text}>
+            {note.text}
+          </T>
         ) : null}
       </Card>
 

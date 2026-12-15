@@ -4,7 +4,8 @@
  *  - makes the player account if it isn't there (player app review),
  *  - makes the owner account if it isn't there,
  *  - gives it one DRAFT turf (players never see it) with photos, hours and prices,
- *  - keeps a few walk-in bookings in the coming days, so Today and Bookings are never empty.
+ *  - keeps a few walk-in bookings in the coming days, so Today and Bookings are never empty,
+ *  - gives it one staff member (a demo account nobody signs in to), so Team isn't empty.
  * Everything goes through the normal owner services, so it is exactly what an owner would make.
  */
 import { one } from '../db';
@@ -15,6 +16,7 @@ import { createWalkin, walkinInput } from './owner-dash';
 export const REVIEW_EMAIL = 'playreview@turfsides.com';
 const PHONE = '1999000001'; // owner account
 const PLAYER_PHONE = '1999000002'; // player account
+const STAFF = { name: 'Sadia Akter (demo staff)', email: 'review-staff@turfsides.com' };
 
 const TURF = {
   name: 'Demo Turf (review)',
@@ -57,6 +59,26 @@ async function ensureReviewPlayer(log: (m: string) => void) {
   log(made ? 'review demo: player account created' : 'review demo: could not create the player (phone or email taken)');
 }
 
+/**
+ * One staff member on the review owner's team. Made directly (not via addStaff) so no invite email
+ * goes out; the account has no password and no review code, so nobody can sign in to it.
+ */
+async function ensureReviewStaff(ownerId: string, log: (m: string) => void) {
+  if (await one('select 1 from owner_staff where owner_id = $1', [ownerId])) return;
+  let staff = await one<{ id: string }>('select id from owners where email_canonical = ts_canonical_email($1) and deleted_at is null', [STAFF.email]);
+  staff ??= await one<{ id: string }>(
+    'insert into owners (name, email, password_hash) values ($1, $2, null) on conflict do nothing returning id',
+    [STAFF.name, STAFF.email],
+  );
+  if (!staff) return log('review demo: could not create the staff account');
+  const linked = await one(
+    `insert into owner_staff (staff_id, owner_id) select $1, $2
+      where not exists (select 1 from venues where owner_id = $1) on conflict (staff_id) do nothing returning staff_id`,
+    [staff.id, ownerId],
+  );
+  if (linked) log('review demo: staff member added');
+}
+
 export async function ensureReviewDemo(log: (m: string) => void = () => {}) {
   await ensureReviewPlayer(log);
   const listed = await one<{ ok: boolean }>(
@@ -81,6 +103,8 @@ export async function ensureReviewDemo(log: (m: string) => void = () => {}) {
     venue = await createVenue(owner.id, venueInput.parse(TURF));
     log('review demo: draft turf created');
   }
+
+  await ensureReviewStaff(owner.id, log);
 
   // Walk-ins today and the next two days, unless some are already there.
   const today = dhakaToday();

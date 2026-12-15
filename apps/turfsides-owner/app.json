@@ -13,7 +13,8 @@
       "bundleIdentifier": "app.turfsides.partner",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "appleTeamId": "45W83HJXRG"
     },
     "android": {
       "package": "app.turfsides.partner",
@@ -68,6 +69,14 @@
         {
           "color": "#161B1D",
           "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
         }
       ]
     ],

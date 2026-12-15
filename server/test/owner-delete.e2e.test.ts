@@ -106,5 +106,12 @@ d('owner delete account', () => {
       if (!turfs.length) await new Promise((r) => setTimeout(r, 500));
     }
     expect(turfs[0]?.status).toBe('draft');
+    // …and its demo staff member is back on the team (Team screen not empty for the reviewer).
+    let team: Json[] = [];
+    for (let i = 0; i < 20 && !team.length; i++) {
+      team = (await call('GET', '/v1/owner/staff', undefined, back!)).json as Json[];
+      if (!team.length) await new Promise((r) => setTimeout(r, 500));
+    }
+    expect(team.map((m) => m.email)).toContain('review-staff@turfsides.com');
   });
 });

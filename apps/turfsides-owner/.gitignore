@@ -8,3 +8,8 @@ android/
 
 # Play Store build files
 *.aab
+
+# Downloaded store builds (AAB/IPA). EAS uploads what git keeps, so these never go to a build.
+/builds/
+store/*.aab
+*.ipa

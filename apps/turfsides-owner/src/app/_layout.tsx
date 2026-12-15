@@ -4,7 +4,7 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -15,13 +15,14 @@ import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
 import { installDeviceLabel } from '@/lib/device';
+import { AnimatedSplash } from '@/ui/splash';
 import { ThemeProvider, useTheme } from '@/ui/theme';
 
 installDeviceLabel();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
 
-function Navigator() {
+function Navigator({ onReady }: { onReady: () => void }) {
   const { ready, user } = useSession();
   // The status bar colour comes from expo-status-bar (in Themed), not the navigator: the navigator's
   // own statusBarStyle needs a different iOS setting and logs an error on every screen change.
@@ -42,8 +43,8 @@ function Navigator() {
   }, []);
   const appReady = ready && (fonts || !!fontError || fontWaitOver);
   useEffect(() => {
-    if (appReady) SplashScreen.hideAsync().catch(() => {});
-  }, [appReady]);
+    if (appReady) onReady(); // the opening animation fades into the app
+  }, [appReady, onReady]);
   if (!appReady) return null;
 
   const stack = (
@@ -110,6 +111,8 @@ function Themed({ children }: { children: ReactNode }) {
 }
 
 export default function RootLayout() {
+  const [ready, setReady] = useState(false);
+  const onReady = useCallback(() => setReady(true), []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -117,7 +120,8 @@ export default function RootLayout() {
           <ThemeProvider>
             <SessionProvider>
               <Themed>
-                <Navigator />
+                <Navigator onReady={onReady} />
+                <AnimatedSplash ready={ready} />
               </Themed>
             </SessionProvider>
           </ThemeProvider>
