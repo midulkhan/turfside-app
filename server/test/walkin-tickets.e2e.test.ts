@@ -75,9 +75,8 @@ d('walk-in tickets', () => {
     const day = dayIn(3);
     const walk = (body: Json) => call('POST', '/v1/owner/bookings', { venueId: v.id, day, guestName: 'Rahim Uddin', ...body }, o.accessToken);
 
-    // Phone and email are required, and must be real-looking.
+    // Phone is required; email is optional (since Dec 2026, see no-show-walkin-pay), and both must be real-looking.
     expect((await walk({ starts: [420], guestEmail: 'a@b.co' })).status).toBe(400);
-    expect((await walk({ starts: [420], guestPhone: '01711000000' })).status).toBe(400);
     expect((await walk({ starts: [420], guestPhone: '12345', guestEmail: 'a@b.co' })).status).toBe(400);
     expect((await walk({ starts: [420], guestPhone: '01711000000', guestEmail: 'not-an-email' })).status).toBe(400);
 
