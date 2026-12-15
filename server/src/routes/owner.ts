@@ -188,6 +188,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   // Offers: automatic discounts, no code needed (owners only).
   app.get('/v1/owner/offers', owner, async (req) => offers.listOffers(me(req)));
   app.post('/v1/owner/offers', write, async (req) => offers.createOffer(me(req), parse(offers.offerInput, req.body)));
+  app.put('/v1/owner/offers/:id', write, async (req) => offers.editOffer(me(req), id(req), parse(offers.offerInput, req.body)));
   app.patch('/v1/owner/offers/:id', write, async (req) => offers.updateOffer(me(req), id(req), parse(offers.offerPatch, req.body ?? {})));
   app.delete('/v1/owner/offers/:id', write, async (req) => offers.deleteOffer(me(req), id(req)));
 
@@ -203,6 +204,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   // Promo codes players type at checkout (owners only).
   app.get('/v1/owner/promos', owner, async (req) => promos.listPromos(me(req)));
   app.post('/v1/owner/promos', write, async (req) => promos.createPromo(me(req), parse(promos.promoInput, req.body)));
+  app.put('/v1/owner/promos/:id', write, async (req) => promos.editPromo(me(req), id(req), parse(promos.promoInput, req.body)));
   app.patch('/v1/owner/promos/:id', write, async (req) => promos.updatePromo(me(req), id(req), parse(promos.promoPatch, req.body ?? {})));
   app.delete('/v1/owner/promos/:id', write, async (req) => promos.deletePromo(me(req), id(req)));
 

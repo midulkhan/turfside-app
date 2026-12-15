@@ -120,6 +120,27 @@ export async function updateOffer(ownerId: string, id: string, b: z.infer<typeof
   return out(r);
 }
 
+/**
+ * Change everything about an offer (the dashboard's Edit). Same checks as creating one. Bookings
+ * already made keep the discount they got; prices change at once. `active` is left as it is.
+ */
+export async function editOffer(ownerId: string, id: string, b: z.infer<typeof offerInput>) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError('not_found', 'Offer not found.');
+  const mine = await ownVenues(ownerId);
+  const venueIds = b.venueIds?.length ? [...new Set(b.venueIds)] : null;
+  if (venueIds?.some((v) => !mine.includes(v))) throw new ApiError('not_found', 'Turf not found.');
+  const weekdays = b.weekdays?.length && b.weekdays.length < 7 ? [...new Set(b.weekdays)].sort() : null;
+  const r = await one<{ id: string }>(
+    `update turf_offers set name = $3, percent = $4, venue_ids = $5, weekdays = $6, start_min = $7, end_min = $8,
+            starts_on = $9, ends_on = $10
+      where id = $1 and owner_id = $2 returning id`,
+    [id, ownerId, b.name, b.percent, venueIds, weekdays, b.from ?? null, b.to ?? null, b.startsOn ?? null, b.endsOn ?? null],
+  );
+  if (!r) throw new ApiError('not_found', 'Offer not found.');
+  await refresh(ownerId);
+  return (await listOffers(ownerId)).items.find((o) => o.id === id)!;
+}
+
 /** Delete an unused offer; one that bookings got is switched off instead (their record stays). */
 export async function deleteOffer(ownerId: string, id: string) {
   const used = await one<{ n: number }>('select count(*)::int n from bookings b join turf_offers o on o.id = b.offer_id where o.id = $1 and o.owner_id = $2', [id, ownerId]);

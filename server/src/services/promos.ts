@@ -193,6 +193,41 @@ export async function deletePromo(ownerId: string, id: string) {
   return { deleted: true, switchedOff: false };
 }
 
+/**
+ * Change everything about a code (the dashboard's Edit). Same checks as creating one. Bookings
+ * already made keep the discount they got; held carts keep theirs until they're paid or expire.
+ * `active` is left as it is (the On/Off switch uses PATCH).
+ */
+export async function editPromo(ownerId: string, id: string, p: z.infer<typeof promoInput>) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError('not_found', 'Promo code not found.');
+  const venues = await checkVenues(ownerId, p.venueIds);
+  try {
+    const r = await one<PromoRow>(
+      `update promo_codes set code = $3, kind = $4, value = $5, venue_ids = $6, starts_on = $7, ends_on = $8,
+              max_uses = $9, per_player = $10, min_spend = $11
+        where id = $1 and owner_id = $2 returning ${COLS}`,
+      [
+        id,
+        ownerId,
+        p.code,
+        p.kind,
+        p.kind === 'amount' ? poisha(p.value) : p.value,
+        venues,
+        p.startsOn,
+        p.endsOn,
+        p.maxUses,
+        p.perPlayer,
+        p.minSpend == null ? null : poisha(p.minSpend),
+      ],
+    );
+    if (!r) throw new ApiError('not_found', 'Promo code not found.');
+    return out(r, (await stats([r.id])).get(r.id));
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') throw new ApiError('conflict', `You already have a code called ${p.code}.`);
+    throw e;
+  }
+}
+
 // ── Player side: the turf's codes, shown on its page ──────────────────────────────────────
 
 /**
