@@ -49,3 +49,6 @@ server/deploy/
 .env
 server/.env
 dump.rdb
+
+# Sync scratch folder used by Claude (never commit)
+_to_delete/
