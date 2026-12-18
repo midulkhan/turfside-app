@@ -2,9 +2,10 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { router, useScrollToTop } from 'expo-router';
 import { Bell, ChevronDown, MapPin, Menu, Radar, Search } from 'lucide-react-native';
 import { useCallback, useMemo, useState, useRef } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { BannerSlider } from '@/components/explore/banner-slider';
+import { Chip } from '@/components/ui/chip';
 import { SideMenu } from '@/components/navigation/side-menu';
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
 import { SectionTitle } from '@/components/ui/headers';
@@ -19,7 +20,7 @@ import { VenueCard } from '@/components/venue/venue-card';
 import { VenueCardSkeleton } from '@/components/venue/venue-card-skeleton';
 import { useExploreFeed, useHasUnread } from '@/features/api/queries';
 import { useLiveExplore } from '@/features/api/realtime';
-import type { VenueSummary } from '@/features/api/types';
+import type { Sport, VenueSummary } from '@/features/api/types';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import { dhakaToday } from '@/lib/time';
@@ -32,6 +33,13 @@ const NO_ANCHOR = { disabled: true };
 const HEADER_BTN = 44;
 const SEARCH_H = 52;
 
+const SPORTS: { key: Sport | 'any'; label: string }[] = [
+  { key: 'any', label: 'All sports' },
+  { key: 'football', label: '⚽ Football' },
+  { key: 'cricket', label: '🏏 Cricket' },
+  { key: 'badminton', label: '🏸 Badminton' },
+];
+
 type Row = { type: 'header'; key: string; title: string; hint?: string } | { type: 'venue'; key: string; venue: VenueSummary };
 
 export default function Explore() {
@@ -43,12 +51,13 @@ export default function Explore() {
   const { requireAuth } = useAuthGate();
   const day = dhakaToday(); // Explore shows today's availability; the turf page picks other days
   const [sheet, setSheet] = useState<null | 'menu' | 'distance'>(null);
+  const [sport, setSport] = useState<Sport | 'any'>('any');
   const scrolled = useScrolled();
   useLiveExplore(day);
 
   const params = useMemo(
-    () => ({ lat: place.lat, lng: place.lng, day, format: 'any' as const, radiusKm }),
-    [place.lat, place.lng, day, radiusKm],
+    () => ({ lat: place.lat, lng: place.lng, day, format: 'any' as const, sport, radiusKm }),
+    [place.lat, place.lng, day, sport, radiusKm],
   );
   const { data: fetched, isPending, isPlaceholderData, isError, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useExploreFeed(params);
   // New distance / place: show skeletons at once instead of the old list, then the new results.
@@ -58,18 +67,22 @@ export default function Explore() {
 
   const rows = useMemo<Row[]>(() => {
     if (!data) return [];
+    // The server filters by sport; this also keeps an older server (which ignores `sport`) honest.
+    const fits = (v: VenueSummary) => sport === 'any' || (v.sports ?? ['football']).includes(sport);
+    const near = data.near.filter(fits);
+    const further = data.further.filter(fits);
     const out: Row[] = [];
-    if (data.near.length) {
+    if (near.length) {
       out.push({ type: 'header', key: 'h-near', title: 'Recommended nearby', hint: `Within ${radiusKm} km` });
-      data.near.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
+      near.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
     }
-    if (data.further.length) {
+    if (further.length) {
       // Further turfs simply continue the list; a heading only when nothing is near.
-      if (!data.near.length) out.push({ type: 'header', key: 'h-far', title: 'Closest to you', hint: `Within ${radiusKm} km` });
-      data.further.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
+      if (!near.length) out.push({ type: 'header', key: 'h-far', title: 'Closest to you', hint: `Within ${radiusKm} km` });
+      further.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
     }
     return out;
-  }, [data, radiusKm]);
+  }, [data, radiusKm, sport]);
 
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (item.type === 'header')
@@ -120,8 +133,19 @@ export default function Explore() {
           onPress={() => setSheet('distance')}
         />
       </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sports}
+        accessibilityLabel="Filter by sport">
+        {SPORTS.map((s) => (
+          <Chip key={s.key} label={s.label} small active={sport === s.key} onPress={() => setSport(s.key)} />
+        ))}
+      </ScrollView>
     </View>
   );
+
 
   return (
     <View style={styles.root}>
@@ -181,8 +205,8 @@ export default function Explore() {
           ) : (
             <EmptyState
               icon={MapPin}
-              title={`Nothing within ${radiusKm} km`}
-              body="Widen the distance or try another location."
+              title={sport === 'any' ? `Nothing within ${radiusKm} km` : `No ${sport} turfs within ${radiusKm} km`}
+              body={sport === 'any' ? 'Widen the distance or try another location.' : 'Widen the distance, try another location or pick another sport.'}
               action="Change distance"
               onAction={() => setSheet('distance')}
             />
@@ -207,6 +231,7 @@ const styles = createStyles(() => ({
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
   banners: { paddingTop: space[3], paddingBottom: space[4] },
   searchRow: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter },
+  sports: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter, paddingTop: space[3] },
   search: {
     flex: 1,
     height: SEARCH_H,

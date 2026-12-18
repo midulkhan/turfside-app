@@ -84,6 +84,7 @@ export const explore = (p: ExploreParams, signal?: AbortSignal, page?: { cursor:
       lng: p.lng,
       day: p.day,
       format: p.format,
+      sport: p.sport && p.sport !== 'any' ? p.sport : undefined,
       floodlit: p.floodlitOnly ? 'true' : undefined,
       q: p.query?.trim(),
       radius: p.radiusKm,

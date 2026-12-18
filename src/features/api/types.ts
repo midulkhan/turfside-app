@@ -7,6 +7,8 @@ import type { DayKey } from '@/lib/time';
  * treats anything other than a server-verified payment as a confirmed booking.
  */
 export type PitchFormat = '5-a-side' | '6-a-side' | '7-a-side';
+/** What a turf can be booked for. Older servers don't send `sports`: treat that as ['football']. */
+export type Sport = 'football' | 'cricket' | 'badminton';
 
 export type VenueSummary = {
   id: string;
@@ -17,6 +19,8 @@ export type VenueSummary = {
   rating: number;
   reviewCount: number;
   formats: PitchFormat[];
+  /** Missing on older servers: football only. */
+  sports?: Sport[];
   floodlit: boolean;
   /** Per hour. Kept for older builds; use `startingPrice` (via startingPriceOf). */
   hourlyFrom: Poisha;
@@ -156,6 +160,8 @@ export type ExploreParams = {
   lng: number;
   day: DayKey;
   format: PitchFormat | 'any';
+  /** Only turfs offering this sport. Older servers ignore it. */
+  sport?: Sport | 'any';
   floodlitOnly?: boolean;
   query?: string;
   /** Fixed search radius from the distance slider (km). */
