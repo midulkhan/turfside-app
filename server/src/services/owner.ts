@@ -27,6 +27,12 @@ const photo = z.string().refine((u) => /^\/static\/seed\/[a-z0-9-]+\.webp$/.test
   message: 'Photos must be uploaded through TurfSides (images.turfsides.com/venues/…) or a demo photo like /static/seed/venue-arena.webp.',
 });
 
+export const SPORTS = ['football', 'cricket', 'badminton'] as const;
+export type Sport = (typeof SPORTS)[number];
+
+/** The sports to save (no repeats), or null = leave as they are / football for a new turf. */
+const sportsToSave = (v: VenueInput) => (v.sports ? [...new Set(v.sports)] : null);
+
 export const venueInput = z.object({
   name: z.string().trim().min(3).max(80),
   area: z.string().trim().min(2).max(60),
@@ -49,6 +55,12 @@ export const venueInput = z.object({
       .nullable()
       .optional(),
   ),
+  /**
+   * What the turf can be booked for (one or more). Left out: football for a new turf, unchanged when
+   * saving (older clients).
+   */
+  sports: z.array(z.enum(SPORTS)).min(1, 'Pick at least one sport.').max(3).optional(),
+  /** Pitch sizes: at least one, whatever the sports. */
   formats: z.array(z.enum(['5-a-side', '6-a-side', '7-a-side'])).min(1).max(3),
   floodlit: z.boolean().default(false),
   amenities: z.array(z.string().trim().min(2).max(40)).max(20).default([]),
@@ -201,6 +213,7 @@ type OwnerRow = {
   lat: number;
   lng: number;
   formats: string[];
+  sports: string[];
   floodlit: boolean;
   amenities: string[];
   rules: string[];
@@ -236,7 +249,7 @@ type OwnerRow = {
 };
 
 const OWNER_SELECT = `
-  select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about,
+  select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.sports, v.floodlit, v.amenities, v.rules, v.about,
          v.cancellation_policy, v.status, v.rating, v.review_count,
          s.open_min, s.close_min, s.session_min, s.break_min, p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
          s.slot_mode, s.custom_slots, p.bands, s.slot_sets, v.booking_paused, v.booking_notice, v.advance_enabled, v.advance_per_slot, v.short_code, v.ref_no, v.map_url, v.location_source, v.first_published_at, v.archived_at,
@@ -265,6 +278,8 @@ function shape(r: OwnerRow) {
     mapUrl: r.map_url,
     /** 'link' = lat/lng were read from mapUrl (exact pin). null = not yet (the API keeps retrying). */
     locationSource: r.location_source === 'link' ? ('link' as const) : null,
+    /** What the turf can be booked for: 'football' | 'cricket' | 'badminton' (one or more). */
+    sports: r.sports,
     formats: r.formats,
     floodlit: r.floodlit,
     amenities: r.amenities,
@@ -362,6 +377,7 @@ async function pointFromMapUrl(url: string | null | undefined, waitMs = 7000) {
 }
 
 export async function createVenue(ownerId: string, v: VenueInput) {
+  const sports = sportsToSave(v) ?? ['football'];
   const point = await pointFromMapUrl(v.mapUrl);
   if (point) v = { ...v, ...point };
   else if (v.mapUrl) console.warn(`[geo] new turf "${v.name}": no point read from its link yet; will retry in the background`);
@@ -369,9 +385,9 @@ export async function createVenue(ownerId: string, v: VenueInput) {
     const count = (await c.query<{ n: number }>("select count(*)::int n from venues where owner_id = $1 and status <> 'suspended'", [ownerId])).rows[0].n;
     if (count >= 25) throw new ApiError('conflict', 'You can list up to 25 turfs. Contact support for more.');
     const r = await c.query<{ id: string }>(
-      `insert into venues (owner_id, name, area, city, address, lat, lng, formats, floodlit, amenities, rules, about, cancellation_policy, status, map_url)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,coalesce($13, 'Free cancellation up to 6 hours before kick-off.'),$14,$15) returning id`,
-      [ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl ?? null],
+      `insert into venues (owner_id, name, area, city, address, lat, lng, formats, floodlit, amenities, rules, about, cancellation_policy, status, map_url, sports)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,coalesce($13, 'Free cancellation up to 6 hours before kick-off.'),$14,$15,$16) returning id`,
+      [ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl ?? null, sports],
     );
     const vid = r.rows[0].id;
     if (v.status === 'published') await c.query('update venues set first_published_at = now() where id = $1', [vid]);
@@ -402,14 +418,16 @@ export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
       } else if (changed) source = null;
     } else if (changed) source = null; // link removed
   }
+  const sports = sportsToSave(v);
   await tx(async (c) => {
     const r = await c.query(
       `update venues set name=$3, area=$4, city=$5, address=$6, lat=$7, lng=$8, formats=$9, floodlit=$10, amenities=$11, rules=$12, about=$13,
+              sports = coalesce($18::text[], sports),
               cancellation_policy=coalesce($14, cancellation_policy), status=$15,
               first_published_at = coalesce(first_published_at, case when $15 = 'published' then now() end),
               map_url = case when $16::boolean then $17 else map_url end
         where id = $1 and owner_id = $2 and status <> 'suspended'`,
-      [id, ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl !== undefined, v.mapUrl ?? null],
+      [id, ownerId, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about, v.cancellationPolicy ?? null, v.status, v.mapUrl !== undefined, v.mapUrl ?? null, sports],
     );
     if (!r.rowCount) throw new ApiError('not_found', 'Turf not found.');
     if (source !== undefined) await c.query('update venues set location_source = $2 where id = $1', [id, source]);

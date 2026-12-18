@@ -30,6 +30,8 @@ export type VenueRow = {
   lat: number;
   lng: number;
   formats: string[];
+  /** Migration 061. Missing on older cached rows = football. */
+  sports?: string[] | null;
   floodlit: boolean;
   amenities: string[];
   rules: string[];
@@ -67,7 +69,7 @@ export type VenueRow = {
 };
 
 const VENUE_SELECT = `
-  select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.floodlit, v.amenities, v.rules, v.about,
+  select v.id, v.name, v.area, v.city, v.address, v.lat, v.lng, v.formats, v.sports, v.floodlit, v.amenities, v.rules, v.about,
          v.cancellation_policy, v.rating, v.review_count,
          s.open_min, s.close_min, s.session_min, s.break_min,
          p.standard_hourly, p.weekday_hourly, p.special_dates, p.price_per,
@@ -85,6 +87,7 @@ const VENUE_SELECT = `
   join venue_pricing p on p.venue_id = v.id
   where v.status = 'published'`;
 
+export const venueSports = (v: Pick<VenueRow, 'sports'>) => (v.sports?.length ? v.sports : ['football']);
 export const photoUrl = (u: string) => (u.startsWith('/') ? `${config.PUBLIC_URL}${u}` : u);
 export const rules = (v: VenueRow): PriceRules & { bands: PriceBand[] } => ({
   standardHourly: v.standard_hourly,
@@ -477,6 +480,8 @@ export function summary(v: VenueRow, opts: { lat?: number; lng?: number; saved?:
     distanceKm: opts.lat == null || opts.lng == null ? null : Math.round(haversineKm(opts.lat, opts.lng, v.lat, v.lng) * 10) / 10,
     rating: Number(v.rating),
     reviewCount: v.review_count,
+    /** What the turf can be booked for: 'football' | 'cricket' | 'badminton' (one or more). */
+    sports: venueSports(v),
     formats: v.formats,
     floodlit: v.floodlit,
     // Older app builds show this as "৳… / hour"; it now covers the next 7 days like startingPrice.

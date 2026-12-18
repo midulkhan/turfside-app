@@ -21,6 +21,7 @@ type Row = {
   rating: string;
   review_count: number;
   formats: string[];
+  sports: string[] | null;
   short_code: string;
   ref_no: number;
   photo: string | null;
@@ -33,7 +34,7 @@ export async function venueByCode(raw: string) {
   const code = raw.trim().toUpperCase();
   if (!SHORT_CODE.test(code)) return null;
   const v = await one<Row>(
-    `select v.id, v.name, v.area, v.city, v.rating, v.review_count, v.formats, v.short_code, v.ref_no, p.standard_hourly as hourly, p.price_per,
+    `select v.id, v.name, v.area, v.city, v.rating, v.review_count, v.formats, v.sports, v.short_code, v.ref_no, p.standard_hourly as hourly, p.price_per,
             (select url from venue_photos ph where ph.venue_id = v.id order by position limit 1) as photo
        from venues v join venue_pricing p on p.venue_id = v.id
       where v.short_code = $1 and v.status = 'published'`,
@@ -52,6 +53,11 @@ const cardInput = (v: Linked) => ({
   name: v.name,
   place: [v.area, v.city].filter(Boolean).join(', '),
   formats: v.formats ?? [],
+  // The lime line: the sports, then the pitch sizes ("Football / Cricket · 5-a-side / 7-a-side").
+  eyebrow: [
+    (v.sports?.length ? v.sports : ['football']).map((s) => s[0]!.toUpperCase() + s.slice(1)).join(' / '),
+    ...(v.formats?.length ? [v.formats.join(' / ')] : []),
+  ].join(' · '),
   price: v.from,
   rating: Number(v.rating) || 0,
   reviews: v.review_count ?? 0,

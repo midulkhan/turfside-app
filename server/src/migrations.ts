@@ -62,6 +62,7 @@ import m057 from '../db/migrations/057_review_logins.sql';
 import m058 from '../db/migrations/058_review_code.sql';
 import m059 from '../db/migrations/059_review_login_player.sql';
 import m060 from '../db/migrations/060_no_show_pay_method.sql';
+import m061 from '../db/migrations/061_venue_sports.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -124,6 +125,7 @@ const MIGRATIONS: [string, string][] = [
   ['058_review_code', m058],
   ['059_review_login_player', m059],
   ['060_no_show_pay_method', m060],
+  ['061_venue_sports', m061],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

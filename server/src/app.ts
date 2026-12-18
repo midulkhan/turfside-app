@@ -47,7 +47,7 @@ import * as reviews from './services/reviews';
 import * as payments from './services/payments';
 import { registerAdminRoutes } from './routes/admin';
 import { registerOwnerRoutes } from './routes/owner';
-import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, refLabel, searchMatch, shareUrl, summary } from './services/venues';
+import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
 
@@ -488,6 +488,8 @@ export async function buildApp() {
         lng: z.coerce.number().min(-180).max(180),
         day: z.string().refine(isDayKey).optional(),
         format: z.enum(['any', '5-a-side', '6-a-side', '7-a-side']).default('any'),
+        /** Only turfs that can be booked for this sport. */
+        sport: z.enum(['any', 'football', 'cricket', 'badminton']).default('any'),
         floodlit: z.enum(['true', 'false']).optional(),
         q: z.string().trim().max(60).optional(),
         /** Fixed search radius in km (the app's distance slider). Omit for the adaptive 5→30 km search. */
@@ -506,6 +508,7 @@ export async function buildApp() {
     const ql = p.q?.toLowerCase();
     const rows = (await allVenueRows())
       .filter((v) => (p.format === 'any' ? true : v.formats.includes(p.format)))
+      .filter((v) => (p.sport === 'any' ? true : venueSports(v).includes(p.sport)))
       .filter((v) => (p.floodlit === 'true' ? v.floodlit : true))
       .map((v) => ({ v, m: ql ? searchMatch(v, ql) : { hit: true, exact: false } }))
       .filter((x) => x.m.hit)
