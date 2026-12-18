@@ -103,6 +103,8 @@ type BookingRow = {
   series_id?: string | null;
   series_week?: number | null;
   series_weeks?: number | null;
+  no_show_at?: Date | null;
+  pay_method?: string | null;
 };
 const BOOKING_SELECT = `
   select b.id, b.code, b.venue_id, v.name venue_name, b.day::text, b.start_min, b.end_min, b.status, b.source, b.total,
@@ -111,6 +113,7 @@ const BOOKING_SELECT = `
          es.gross e_gross, es.commission e_commission, es.net e_net, es.rate_bp e_rate, es.payout_id e_payout,
          (select paid_at from payouts p where p.id = es.payout_id) e_paid_at,
          b.offer_percent, b.offer_discount,
+         b.no_show_at, od.pay_method,
          od.series_id, od.total order_total, od.paid_amount order_paid, od.addons order_addons, od.promo_discount order_promo,
          (select pc.code from promo_codes pc where pc.id = od.promo_id) promo_code,
          case when od.series_id is not null then
@@ -151,6 +154,10 @@ function bookingOut(b: BookingRow) {
     promo: b.promo_code ? { code: b.promo_code, discount: taka(b.order_promo ?? 0) } : null,
     /** An automatic discount (offer) on this slot: the percent and the taka it took off. */
     offer: b.offer_percent ? { percent: b.offer_percent, discount: taka(b.offer_discount ?? 0) } : null,
+    /** Set when the owner marked that nobody came (the booking and its money are unchanged). */
+    noShowAt: b.no_show_at ? b.no_show_at.toISOString() : null,
+    /** Walk-ins: how the customer paid at the counter, if the turf said (null = not said). */
+    payMethod: (b.source === 'walkin' ? (b.pay_method ?? null) : null) as PayMethod | null,
     balance:
       b.source === 'walkin' && b.order_total != null
         ? {
@@ -516,6 +523,8 @@ const guestPhone = z
   .refine((d) => /^1[3-9]\d{8}$/.test(d), 'Enter a valid Bangladesh mobile number, like 01712345678.')
   .transform((d) => `+880${d}`);
 const guestEmail = z.string({ message: 'Enter the customer’s email.' }).trim().toLowerCase().max(254).email('Enter a valid email address.');
+export const PAY_METHODS = ['cash', 'bkash', 'nagad', 'card', 'bank'] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
 
 export const walkinInput = z.object({
   venueId: z.string().max(60),
@@ -523,9 +532,14 @@ export const walkinInput = z.object({
   /** Session starts (minutes) from the day sheet; back-to-back or not, up to 8. */
   starts: z.array(z.number().int().min(0).max(2880)).min(1).max(8),
   guestName: z.string().trim().min(2).max(80),
-  /** Both required: the ticket is emailed, and a matching TurfSides account gets the booking. */
   guestPhone,
-  guestEmail,
+  /**
+   * Optional (since Dec 2026): with it the ticket is emailed, and a TurfSides account with that
+   * email gets the booking. Left out or '' = no email; the owner can still share the ticket link.
+   */
+  guestEmail: z.preprocess((x) => (typeof x === 'string' && !x.trim() ? undefined : x), guestEmail.optional()),
+  /** How the customer paid at the counter. Left out = not said. */
+  payMethod: z.enum(PAY_METHODS).optional(),
   /** Total actually charged, in taka (discounts); left out = the listed prices. */
   amount: z.number().min(0).max(1_000_000).optional(),
   note: z.string().trim().max(300).optional(),
@@ -712,13 +726,22 @@ async function walkinOn(
       );
       if (have.rowCount) return have.rows.map((r) => r.id);
     }
-    const player = await playerFor(c, b.guestPhone, b.guestEmail);
+    const player = await playerFor(c, b.guestPhone, b.guestEmail ?? null);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (
       await c.query<{ id: string }>(
-        `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by, series_id, paid_amount)
-         values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5, $6, $7) returning id`,
-        [player, v.id, JSON.stringify([{ label: 'Walk-in booking', amount: charged }]), charged, actorId, seriesId, paid == null || paid >= charged ? null : paid],
+        `insert into orders (user_id, venue_id, status, price_lines, total, confirmed_at, source, created_by, series_id, paid_amount, pay_method)
+         values ($1, $2, 'confirmed', $3, $4, now(), 'walkin', $5, $6, $7, $8) returning id`,
+        [
+          player,
+          v.id,
+          JSON.stringify([{ label: 'Walk-in booking', amount: charged }]),
+          charged,
+          actorId,
+          seriesId,
+          paid == null || paid >= charged ? null : paid,
+          b.payMethod ?? null,
+        ],
       )
     ).rows[0]!.id;
     const out: string[] = [];
@@ -754,7 +777,7 @@ async function walkinOn(
             b.guestPhone,
             b.note || null,
             actorId,
-            b.guestEmail,
+            b.guestEmail ?? null,
             player,
             order,
           ],
@@ -1053,6 +1076,28 @@ export async function checkIn(ownerId: string, id: string, actorId: string = own
       [ids, ownerId],
     );
     await audit(c, actorId, 'booking.check_in', 'booking', id);
+  });
+  return getBooking(ownerId, id);
+}
+
+/**
+ * Mark that nobody came (or undo it): every slot of that ticket that isn't checked in or cancelled.
+ * Only once the booking has started. Nothing else changes: the booking stays paid, in revenue and
+ * in payouts (an app booking can't be refunded after kick-off); this is the turf's record.
+ */
+export async function markNoShow(ownerId: string, id: string, noShow: boolean, actorId: string = ownerId) {
+  const b = await getBooking(ownerId, id);
+  if (b.status === 'cancelled') throw new ApiError('conflict', 'This booking is cancelled.');
+  if (b.status === 'checked_in') throw new ApiError('conflict', 'This player was checked in.');
+  if (instant(b.day, b.start).getTime() > Date.now()) throw new ApiError('conflict', 'You can mark a no-show once the booking has started.');
+  await tx(async (c) => {
+    await c.query(
+      `update bookings b set no_show_at = ${noShow ? 'coalesce(b.no_show_at, now())' : 'null'} from venues v
+        where v.id = b.venue_id and v.owner_id = $2 and b.status = 'confirmed'
+          and (b.id = $1 or (b.order_id is not null and b.order_id = (select order_id from bookings where id = $1)))`,
+      [id, ownerId],
+    );
+    await audit(c, actorId, noShow ? 'booking.no_show' : 'booking.no_show_undo', 'booking', id);
   });
   return getBooking(ownerId, id);
 }

@@ -123,6 +123,10 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason, req.user!.userId),
   );
   app.post('/v1/owner/bookings/:id/check-in', write, async (req) => forStaff(req, await dash.checkIn(me(req), id(req), req.user!.userId)));
+  app.post('/v1/owner/bookings/:id/no-show', write, async (req) => {
+    const body = parse(z.object({ noShow: z.boolean().default(true) }), req.body ?? {});
+    return forStaff(req, await dash.markNoShow(me(req), id(req), body.noShow, req.user!.userId));
+  });
   // Walk-in reminders (email, and SMS when set up) about a day before each game: on or off.
   app.get('/v1/owner/walkin-settings', owner, async (req) => reminders.getReminderSetting(me(req)));
   app.put('/v1/owner/walkin-settings', write, async (req) =>

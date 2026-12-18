@@ -24,6 +24,7 @@ const STAFF_ROUTES = new Set([
   'GET /v1/owner/bookings/:id/ticket',
   'POST /v1/owner/bookings',
   'POST /v1/owner/bookings/:id/check-in',
+  'POST /v1/owner/bookings/:id/no-show',
   'POST /v1/owner/bookings/:id/collect', // money taken at the gate
   'POST /v1/owner/bookings/:id/ticket/send',
   'GET /v1/owner/notifications',
