@@ -16,6 +16,7 @@ import { useAuthGate } from '@/features/session/auth-gate';
 import { haptic } from '@/lib/haptics';
 import { formatDistance } from '@/lib/geo';
 import { formatTaka, priceUnit, startingPriceOf } from '@/lib/money';
+import { sportsLine } from '@/lib/sports';
 import { colors, font, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -70,8 +71,8 @@ export const VenueCard = memo(function VenueCard({ venue }: { venue: VenueSummar
             <View style={styles.tags}>
               <View style={styles.tag}>
                 <UsersRound size={14} color={colors.textMuted} strokeWidth={1.6} />
-                <Text variant="body" color={colors.textMuted} style={styles.tagText}>
-                  {venue.formats[0]}
+                <Text variant="body" color={colors.textMuted} style={styles.tagText} numberOfLines={1}>
+                  {sportsLine(venue)}
                 </Text>
               </View>
             </View>
@@ -160,10 +161,10 @@ const styles = createStyles(() => ({
   price: { alignItems: 'flex-end', flexShrink: 0 },
   name: { fontFamily: font.medium, fontSize: 15.5, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 17 },
-  tagText: { fontSize: 12.5, lineHeight: 16 },
+  tagText: { fontSize: 12.5, lineHeight: 16, flexShrink: 1 },
   ctaText: { fontSize: 13, lineHeight: 16 },
   tags: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  tag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tag: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   avail: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#A8D52B', borderWidth: 2, borderColor: colors.limeTint },
   availOff: { backgroundColor: colors.borderStrong, borderColor: colors.surfaceMuted },

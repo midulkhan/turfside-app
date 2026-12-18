@@ -91,6 +91,7 @@ import { formatDistance } from '@/lib/geo';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka, priceUnit, startingPriceOf } from '@/lib/money';
+import { footballFormats, SPORT_EMOJI, SPORT_LABEL, sportsKicker, sportsOf } from '@/lib/sports';
 import { PayAndExtras, TurfDeals } from '@/components/venue/turf-deals';
 import {
   addDays,
@@ -458,7 +459,7 @@ export default function VenueScreen() {
           {v ? (
             <Animated.View entering={titleWasMissing ? FadeIn.duration(180) : undefined} style={styles.titleBlock}>
               <Text variant="overline" color={colors.limeText}>
-                {`FOOTBALL · ${v.formats.join(' / ').toUpperCase()}`}
+                {sportsKicker(v)}
               </Text>
               {/* Name on the left, rating on the right, sharing one baseline row. */}
               <View style={styles.nameRow}>
@@ -787,7 +788,7 @@ function PriceBar({
 
 function AmenityStrip({ v }: { v: VenueDetail }) {
   const items: { icon: LucideIcon; label: string }[] = [
-    { icon: UsersRound, label: v.formats[0] },
+    { icon: UsersRound, label: footballFormats(v)[0] ?? sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ') },
     ...v.amenities
       .filter((a) => AMENITY_ICON[a])
       .slice(0, 3)
@@ -1118,10 +1119,10 @@ function shareContent(v: VenueDetail) {
   const start = startingPriceOf(v);
   const place = [v.area, v.city].filter(Boolean).join(', ');
   const lines = [
-    `⚽ ${v.name}`,
+    `${SPORT_EMOJI[sportsOf(v)[0]]} ${v.name}`,
     `📍 ${place}`,
     [
-      v.formats?.length ? v.formats.join(' / ') : null,
+      sportsOf(v).map((s) => (s === 'football' && footballFormats(v).length ? `Football ${footballFormats(v).join(' / ')}` : SPORT_LABEL[s])).join(' · '),
       `from ${formatTaka(start.amount)}/${priceUnit(start)}`,
       v.rating && v.reviewCount ? `★ ${v.rating.toFixed(1)}` : null,
     ]
