@@ -9,7 +9,7 @@ import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
 import { payoutAccountShort } from '@/lib/payout';
-import { Button, Card, ErrorNote, Loading, T } from '@/ui/kit';
+import { Button, Card, ErrorNote, Loading, T, TabBar } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -41,29 +41,8 @@ export default function EarningsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <AppHeader eyebrow="App bookings and walk-ins" title="Earnings" />
-      <View style={{ marginHorizontal: 16, flexDirection: 'row', gap: 4, backgroundColor: c.chip, borderRadius: 14, padding: 4 }}>
-        {RANGES.map((r) => {
-          const on = r.key === range;
-          return (
-            <Pressable
-              key={r.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              onPress={() => setRange(r.key)}
-              style={{
-                flex: 1,
-                minHeight: 38,
-                borderRadius: 10,
-                backgroundColor: on ? c.card : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
-              <T size={13} weight={on ? 'semibold' : 'medium'} color={on ? c.text : c.dim}>
-                {r.label}
-              </T>
-            </Pressable>
-          );
-        })}
+      <View style={{ marginHorizontal: 16 }}>
+        <TabBar items={RANGES} value={range} onChange={setRange} />
       </View>
 
       <ScrollView

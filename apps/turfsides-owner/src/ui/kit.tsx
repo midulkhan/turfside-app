@@ -362,6 +362,83 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
   );
 }
 
+/** Equal tabs in one bar, for switching what a whole page shows (Earnings periods, Reports). */
+export function TabBar<K extends string>({ items, value, onChange }: { items: { key: K; label: string }[]; value: K; onChange: (k: K) => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: 4, backgroundColor: c.chip, borderRadius: 14, padding: 4 }}>
+      {items.map((it) => {
+        const on = it.key === value;
+        return (
+          <Pressable
+            key={it.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(it.key)}
+            style={{
+              flex: 1,
+              minHeight: 38,
+              borderRadius: 10,
+              backgroundColor: on ? c.card : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            <T size={13} weight={on ? 'semibold' : 'medium'} color={on ? c.text : c.dim}>
+              {it.label}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A card of menu rows, with an optional heading above it. */
+export function MenuGroup({ title, children }: { title?: string; children: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ gap: 8 }}>
+      {title ? (
+        <T size={13} weight="semibold" color={c.dim} accessibilityRole="header" style={{ paddingHorizontal: 4 }}>
+          {title}
+        </T>
+      ) : null}
+      <Card style={{ padding: 0, overflow: 'hidden' }}>{children}</Card>
+    </View>
+  );
+}
+
+/** One menu row: icon, name, a short note on the right, and an arrow. */
+export function MenuRow({ icon, label, sub, onPress, last }: { icon: ReactNode; label: string; sub?: string; onPress: () => void; last?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 56,
+        paddingHorizontal: 14,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: c.line,
+        backgroundColor: pressed ? c.muted : 'transparent',
+      })}>
+      <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>{icon}</View>
+      <T weight="semibold" style={{ flex: 1 }}>
+        {label}
+      </T>
+      {sub ? (
+        <T size={13} color={c.dim} numberOfLines={1} style={{ maxWidth: '45%' }}>
+          {sub}
+        </T>
+      ) : null}
+      <ChevronRight size={18} color={c.dim} />
+    </Pressable>
+  );
+}
+
 /** Pill tabs ("Upcoming · Today · 7 days"). */
 export function Segments<K extends string>({
   items,

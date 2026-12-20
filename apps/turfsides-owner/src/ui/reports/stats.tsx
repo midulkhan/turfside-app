@@ -9,12 +9,12 @@ import type { Stats } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { shareCsv } from '@/lib/csv';
 import { addDays, taka, takaShort, todayDhaka, weekStart } from '@/lib/format';
-import { Button, Card, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
+import { Button, Card, ErrorNote, Loading, Segments, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
-/** The website's Overview analytics, on one phone screen ("Stats & reports"). */
+/** The website's Overview analytics, on one phone screen (Reports > Stats). */
 type Period = 'week' | 'month' | 'year';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -39,8 +39,7 @@ function rangeFor(p: Period, offset: number, today: string) {
 const shortLabel = (day: string) => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
 const change = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : cur > 0 ? null : 0);
 
-export default function StatsScreen() {
-  const { c } = useTheme();
+export function StatsReport() {
   const insets = useSafeAreaInsets();
   const { filterId, venues } = useVenue();
   const today = todayDhaka();
@@ -74,60 +73,57 @@ export default function StatsScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Stats & reports" subtitle="How your turfs are doing" />
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
-      >
-        {venues.length > 1 ? (
-          <View style={{ flexDirection: 'row' }}>
-            <TurfPicker />
-          </View>
-        ) : null}
-        <Segments
-          items={[
-            { key: 'week', label: 'This week' },
-            { key: 'month', label: 'This month' },
-            { key: 'year', label: 'Last 12 months' },
-          ]}
-          value={period}
-          onChange={(p) => (setPeriod(p), setOffset(0))}
-        />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Arrow dir="left" onPress={() => setOffset((o) => o - 1)} />
-          <T weight="semibold">{r.label}</T>
-          <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
+    <ScrollView
+      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
+      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
+    >
+      {venues.length > 1 ? (
+        <View style={{ flexDirection: 'row' }}>
+          <TurfPicker />
         </View>
+      ) : null}
+      <Segments
+        items={[
+          { key: 'week', label: 'This week' },
+          { key: 'month', label: 'This month' },
+          { key: 'year', label: 'Last 12 months' },
+        ]}
+        value={period}
+        onChange={(p) => (setPeriod(p), setOffset(0))}
+      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Arrow dir="left" onPress={() => setOffset((o) => o - 1)} />
+        <T weight="semibold">{r.label}</T>
+        <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
+      </View>
 
-        {!s && q.error && !q.isFetching ? (
-          <ErrorNote error={q.error} onRetry={() => q.refetch()} />
-        ) : !s ? (
-          <Loading />
-        ) : (
-          <>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Kpi label="Total revenue" value={takaShort(s.current.revenue)} delta={change(s.current.revenue, s.previous.revenue)} prev={`${takaShort(s.previous.revenue)} the period before`} />
-              <Kpi label="Total bookings" value={String(s.current.bookings)} delta={change(s.current.bookings, s.previous.bookings)} prev={`${s.previous.bookings} the period before · ${s.current.hours} h booked`} />
-            </View>
-            <Kpi
-              label="Occupancy"
-              value={`${s.current.occupancy}%`}
-              delta={change(s.current.occupancy, s.previous.occupancy)}
-              prev={`of bookable time · ${s.current.players} app player${s.current.players === 1 ? '' : 's'} · ${s.current.cancelled} cancelled`}
-            />
-            <RevenueChart s={s} period={period} />
-            <Sources s={s} />
-            <BusiestHours s={s} />
-            <BusiestDays s={s} />
-            {venues.length > 1 || s.venues.length > 1 ? <TurfPerformance s={s} /> : null}
-          </>
-        )}
+      {!s && q.error && !q.isFetching ? (
+        <ErrorNote error={q.error} onRetry={() => q.refetch()} />
+      ) : !s ? (
+        <Loading />
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Kpi label="Total revenue" value={takaShort(s.current.revenue)} delta={change(s.current.revenue, s.previous.revenue)} prev={`${takaShort(s.previous.revenue)} the period before`} />
+            <Kpi label="Total bookings" value={String(s.current.bookings)} delta={change(s.current.bookings, s.previous.bookings)} prev={`${s.previous.bookings} the period before · ${s.current.hours} h booked`} />
+          </View>
+          <Kpi
+            label="Occupancy"
+            value={`${s.current.occupancy}%`}
+            delta={change(s.current.occupancy, s.previous.occupancy)}
+            prev={`of bookable time · ${s.current.players} app player${s.current.players === 1 ? '' : 's'} · ${s.current.cancelled} cancelled`}
+          />
+          <RevenueChart s={s} period={period} />
+          <Sources s={s} />
+          <BusiestHours s={s} />
+          <BusiestDays s={s} />
+          {venues.length > 1 || s.venues.length > 1 ? <TurfPerformance s={s} /> : null}
+        </>
+      )}
 
-        <MonthCalendar venueId={filterId} />
-        <Button kind="outline" label="Export statistics" icon={(fg) => <Download size={16} color={fg} />} disabled={!s} onPress={exportCsv} />
-      </ScrollView>
-    </View>
+      <MonthCalendar venueId={filterId} />
+      <Button kind="outline" label="Export statistics" icon={(fg) => <Download size={16} color={fg} />} disabled={!s} onPress={exportCsv} />
+    </ScrollView>
   );
 }
 

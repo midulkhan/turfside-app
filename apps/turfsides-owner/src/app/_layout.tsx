@@ -71,13 +71,12 @@ function Navigator({ onReady }: { onReady: () => void }) {
         <Stack.Screen name="profile" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="search" options={{ animation: 'fade' }} />
-        <Stack.Screen name="stats" />
+        <Stack.Screen name="reports" />
         <Stack.Screen name="staff" />
         <Stack.Screen name="customers" />
         <Stack.Screen name="payout-account" />
         <Stack.Screen name="promos" />
         <Stack.Screen name="addons" />
-        <Stack.Screen name="money" />
         <Stack.Screen name="customer/[key]" />
         <Stack.Screen name="turfs" />
         <Stack.Screen name="turf/[id]" />
@@ -85,6 +84,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
         <Stack.Screen name="tournament/edit" options={{ presentation: 'modal' }} />
       </Stack.Protected>
       {/* Signed in or not. Last, so it never becomes the first screen. */}
+      <Stack.Screen name="legal/index" />
       <Stack.Screen name="legal/[doc]" />
     </Stack>
   );

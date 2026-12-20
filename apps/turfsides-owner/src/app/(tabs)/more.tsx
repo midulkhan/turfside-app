@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
-import { router, type Href } from 'expo-router';
+import { router } from 'expo-router';
 import {
   ChartColumn,
   Contact,
@@ -11,17 +11,14 @@ import {
   FileText,
   LogOut,
   MapPin,
-  Plus,
-  ReceiptText,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Star,
   TicketPercent,
   Trophy,
   Users,
 } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
@@ -31,7 +28,7 @@ import type { Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, initials, todayDhaka } from '@/lib/format';
 import { openSupport } from '@/lib/support';
-import { Avatar, Button, Card, Field, Sheet, T } from '@/ui/kit';
+import { Avatar, Button, Card, Field, MenuGroup, MenuRow, Sheet, T } from '@/ui/kit';
 import { TS_MARK_SVG } from '@/ui/logo-svg';
 import { AppHeader } from '@/ui/parts';
 import { Switch } from '@/ui/switch';
@@ -63,7 +60,7 @@ export default function More() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingBottom: 32 }}>
       <AppHeader eyebrow="Your account and turfs" title="More" allTurfs={false} />
-      <View style={{ paddingHorizontal: 16, gap: 12 }}>
+      <View style={{ paddingHorizontal: 16, gap: 18 }}>
         <Pressable accessibilityRole="button" onPress={() => router.push('/profile')}>
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Avatar text={initials(user?.name ?? '')} uri={user?.avatarUrl} size={48} tone="lime" />
@@ -88,79 +85,54 @@ export default function More() {
 
         {venue && !staff ? <TurfCard v={venue} /> : null}
 
-        {staff ? (
-          <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <Item icon={<Star size={18} color={c.text} />} label="Reviews" href="/reviews" last />
-          </Card>
-        ) : (
-          <Card style={{ padding: 0, overflow: 'hidden' }}>
-            <Item icon={<Plus size={18} color={c.text} />} label="Add a turf" href={{ pathname: '/turf/[id]', params: { id: 'new' } }} />
-            <Item
-              icon={<MapPin size={18} color={c.text} />}
-              label="Turfs, sessions & prices"
-              sub={`${venues.length} turf${venues.length === 1 ? '' : 's'}`}
-              href="/turfs"
-            />
-            <Item
+        {staff ? null : (
+          <MenuGroup title="Your turf">
+            <MenuRow icon={<MapPin size={18} color={c.text} />} label="Turfs, sessions & prices" onPress={() => router.push('/turfs')} />
+            <MenuRow
               icon={<CalendarX size={18} color={c.text} />}
               label="Closures"
               sub={upcomingClosures ? `${upcomingClosures} upcoming` : 'None upcoming'}
-              href="/closures"
+              onPress={() => router.push('/closures')}
             />
-            <Item
-              icon={<Trophy size={18} color={c.text} />}
-              label="Tournaments"
-              sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
-              href="/tournaments"
-            />
-            <Item
-              icon={<Star size={18} color={c.text} />}
-              label="Reviews"
-              sub={
-                venue && venue.reviewCount
-                  ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}`
-                  : reviewCount
-                    ? `${reviewCount}`
-                    : undefined
-              }
-              href="/reviews"
-            />
-            <Item icon={<ChartColumn size={18} color={c.text} />} label="Stats & reports" href="/stats" />
-            <Item icon={<ReceiptText size={18} color={c.text} />} label="Daily summary" sub="Bookings and money in" href="/money" />
-            <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />
-            <Item icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" href="/promos" />
-            <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" last={role?.role !== 'owner'} />
-            {role?.role === 'owner' ? <Item icon={<Users size={18} color={c.text} />} label="Staff" sub="Who can use the app" href="/staff" last /> : null}
-          </Card>
+            <MenuRow icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" onPress={() => router.push('/addons')} last />
+          </MenuGroup>
         )}
 
-        <Card style={{ padding: 0, overflow: 'hidden' }}>
-          <Item
-            icon={<ShieldCheck size={18} color={c.text} />}
-            label="Profile & security"
-            sub="Photo, mobile number, devices"
-            href="/profile"
+        <MenuGroup title="Customers">
+          {staff ? null : <MenuRow icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" onPress={() => router.push('/customers')} />}
+          <MenuRow
+            icon={<Star size={18} color={c.text} />}
+            label="Reviews"
+            sub={venue && venue.reviewCount ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}` : reviewCount ? `${reviewCount}` : undefined}
+            onPress={() => router.push('/reviews')}
+            last={staff}
           />
-          <Item icon={<Settings size={18} color={c.text} />} label="Settings" sub="Dark mode" href="/settings" />
-          <Item icon={<CircleHelp size={18} color={c.text} />} label="Help & support" sub="WhatsApp" onPress={openSupport} />
-          <Item
-            icon={<FileText size={18} color={c.text} />}
-            label="Terms of Use"
-            sub="Partner terms"
-            href={{ pathname: '/legal/[doc]', params: { doc: 'terms' } }}
-          />
-          <Item
-            icon={<FileText size={18} color={c.text} />}
-            label="Privacy Policy"
-            href={{ pathname: '/legal/[doc]', params: { doc: 'privacy' } }}
-          />
-          <Item
-            icon={<FileText size={18} color={c.text} />}
-            label="Refund & Cancellation"
-            href={{ pathname: '/legal/[doc]', params: { doc: 'refund' } }}
-            last
-          />
-        </Card>
+          {staff ? null : (
+            <>
+              <MenuRow icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" onPress={() => router.push('/promos')} />
+              <MenuRow
+                icon={<Trophy size={18} color={c.text} />}
+                label="Tournaments"
+                sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
+                onPress={() => router.push('/tournaments')}
+                last
+              />
+            </>
+          )}
+        </MenuGroup>
+
+        {staff ? null : (
+          <MenuGroup title="Business">
+            <MenuRow icon={<ChartColumn size={18} color={c.text} />} label="Reports" sub="Daily summary, stats" onPress={() => router.push('/reports')} last={role?.role !== 'owner'} />
+            {role?.role === 'owner' ? <MenuRow icon={<Users size={18} color={c.text} />} label="Staff" sub="Who can use the app" onPress={() => router.push('/staff')} last /> : null}
+          </MenuGroup>
+        )}
+
+        <MenuGroup title="App">
+          <MenuRow icon={<Settings size={18} color={c.text} />} label="Settings" sub={staff ? 'Dark mode' : 'Dark mode, reminders'} onPress={() => router.push('/settings')} />
+          <MenuRow icon={<CircleHelp size={18} color={c.text} />} label="Help & support" sub="WhatsApp" onPress={openSupport} />
+          <MenuRow icon={<FileText size={18} color={c.text} />} label="Terms & policies" onPress={() => router.push('/legal')} last />
+        </MenuGroup>
 
         <Button
           kind="outline"
@@ -182,52 +154,6 @@ export default function More() {
         </View>
       </View>
     </ScrollView>
-  );
-}
-
-function Item({
-  icon,
-  label,
-  sub,
-  href,
-  onPress,
-  last,
-}: {
-  icon: ReactNode;
-  label: string;
-  sub?: string;
-  href?: Href;
-  onPress?: () => void;
-  last?: boolean;
-}) {
-  const { c } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress ?? (() => href && router.push(href))}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        minHeight: 56,
-        paddingHorizontal: 14,
-        borderBottomWidth: last ? 0 : 1,
-        borderBottomColor: c.line,
-        backgroundColor: pressed ? c.muted : 'transparent',
-      })}>
-      <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
-        {icon}
-      </View>
-      <T weight="semibold" style={{ flex: 1 }}>
-        {label}
-      </T>
-      {sub ? (
-        <T size={13} color={c.dim} numberOfLines={1} style={{ maxWidth: '45%' }}>
-          {sub}
-        </T>
-      ) : null}
-      <ChevronRight size={18} color={c.dim} />
-    </Pressable>
   );
 }
 

@@ -3,18 +3,17 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useIsStaff, useSummary } from '@/api/queries';
+import { useSummary } from '@/api/queries';
 import type { MoneySummary } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, monthTitle, rangeLabel, relDay, shortDay, taka, todayDhaka, weekStart } from '@/lib/format';
-import { Card, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
+import { Card, ErrorNote, Loading, Segments, T } from '@/ui/kit';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 /**
- * Daily summary: bookings, what came in and what's still owed, for a day, a week or a month.
- * Owners only.
+ * Reports > Daily summary: bookings, what came in and what's still owed, for a day, a week or a month.
  */
 type Period = 'day' | 'week' | 'month';
 
@@ -34,65 +33,49 @@ function rangeFor(p: Period, offset: number, today: string) {
   return { from, to, label: monthTitle(from) };
 }
 
-export default function Money() {
-  const { c } = useTheme();
+export function DailySummary() {
   const insets = useSafeAreaInsets();
-  const staff = useIsStaff();
   const { filterId, venues } = useVenue();
   const today = todayDhaka();
   const [period, setPeriod] = useState<Period>('day');
   const [offset, setOffset] = useState(0);
   const r = rangeFor(period, offset, today);
-  const sum = useSummary(filterId, r.from, r.to, !staff);
+  const sum = useSummary(filterId, r.from, r.to);
   const pull = usePullToRefresh(sum.refetch);
-
-  if (staff) {
-    return (
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
-        <Header title="Daily summary" />
-        <Empty title="Owner only" body="Only the turf owner sees the daily summary." />
-      </View>
-    );
-  }
 
   const s = sum.data?.from === r.from && sum.data.to === r.to ? sum.data : undefined;
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Daily summary" subtitle="Bookings and money in" />
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
-        {venues.length > 1 ? (
-          <View style={{ flexDirection: 'row' }}>
-            <TurfPicker />
-          </View>
-        ) : null}
-        <Segments
-          items={[
-            { key: 'day', label: 'Day' },
-            { key: 'week', label: 'Week' },
-            { key: 'month', label: 'Month' },
-          ]}
-          value={period}
-          onChange={(p) => (setPeriod(p), setOffset(0))}
-        />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Arrow dir="left" onPress={() => setOffset((o) => o - 1)} />
-          <T weight="semibold">{r.label}</T>
-          <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
+    <ScrollView
+      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}
+      refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
+      {venues.length > 1 ? (
+        <View style={{ flexDirection: 'row' }}>
+          <TurfPicker />
         </View>
+      ) : null}
+      <Segments
+        items={[
+          { key: 'day', label: 'Day' },
+          { key: 'week', label: 'Week' },
+          { key: 'month', label: 'Month' },
+        ]}
+        value={period}
+        onChange={(p) => (setPeriod(p), setOffset(0))}
+      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Arrow dir="left" onPress={() => setOffset((o) => o - 1)} />
+        <T weight="semibold">{r.label}</T>
+        <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
+      </View>
 
-        {sum.error ? (
-          <ErrorNote error={sum.error} onRetry={() => void sum.refetch()} />
-        ) : !s ? (
-          <Loading />
-        ) : (
-          <SummaryCards s={s} period={period} />
-        )}
-
-      </ScrollView>
-
-    </View>
+      {sum.error ? (
+        <ErrorNote error={sum.error} onRetry={() => void sum.refetch()} />
+      ) : !s ? (
+        <Loading />
+      ) : (
+        <SummaryCards s={s} period={period} />
+      )}
+    </ScrollView>
   );
 }
 
