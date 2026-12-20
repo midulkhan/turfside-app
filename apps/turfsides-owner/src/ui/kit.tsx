@@ -571,6 +571,9 @@ export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => 
   );
 }
 
+/** Pop-ups open the way the screen is held (iOS keeps them upright otherwise, even on an iPad held sideways). */
+export const ANY_WAY_UP: ('portrait' | 'portrait-upside-down' | 'landscape')[] = ['portrait', 'portrait-upside-down', 'landscape'];
+
 // ── Bottom sheet (modal) ──────────────────────────────────────────────────
 export function Sheet({
   visible,
@@ -616,7 +619,7 @@ export function Sheet({
     };
   }, [visible, screenH]);
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ANY_WAY_UP}>
       {/* The sheet rides up with the keyboard so its fields and buttons stay in view. */}
       <View
         onLayout={(e) => (rootH.current = e.nativeEvent.layout.height)}
@@ -626,6 +629,9 @@ export function Sheet({
           // One smooth slide that stops dead (a spring overshoots and looks like a jump).
           entering={SlideInDown.duration(240).easing(Easing.out(Easing.cubic))}
           style={{
+            width: '100%',
+            maxWidth: 560, // a tablet: a panel in the middle, not a band across the screen
+            alignSelf: 'center',
             backgroundColor: c.bg,
             borderTopLeftRadius: 28,
             borderTopRightRadius: 28,
@@ -806,7 +812,7 @@ export function SideSheet({
     },
   });
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={ANY_WAY_UP}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
       <GestureDetector gesture={swipe}>
         <Animated.View
@@ -817,6 +823,7 @@ export function SideSheet({
             right: 0,
             bottom: 0,
             width: '80%',
+            maxWidth: 420,
             backgroundColor: c.bg,
             borderTopLeftRadius: 24,
             borderBottomLeftRadius: 24,

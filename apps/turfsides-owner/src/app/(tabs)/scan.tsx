@@ -126,7 +126,7 @@ export default function Scan() {
             />
           </Card>
         ) : (
-          <View style={{ aspectRatio: 1, borderRadius: 24, overflow: 'hidden', backgroundColor: '#000' }}>
+          <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center', aspectRatio: 1, borderRadius: 24, overflow: 'hidden', backgroundColor: '#000' }}>
             {focused ? (
               <CameraView
                 style={{ flex: 1 }}

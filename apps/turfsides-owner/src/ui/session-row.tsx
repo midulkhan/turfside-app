@@ -10,6 +10,7 @@ import { clock, longDay, period, taka, timeRange, toHHMM, weekdayShort } from '@
 import { lengthLabel } from '@/lib/pricing';
 import { ActionSheet, T } from '@/ui/kit';
 import { payLine } from '@/ui/parts';
+import { useTicketGrid } from '@/ui/page';
 import { useTheme } from '@/ui/theme';
 import { TicketDivider, TicketSurface } from '@/ui/ticket';
 
@@ -392,6 +393,7 @@ export function SessionTimeline({
   grouped?: boolean;
 }) {
   const { c } = useTheme();
+  const { cols, basis } = useTicketGrid();
   // The session tapped (open or closed): its actions show in a bottom sheet.
   const [picked, setPicked] = useState<DaySession | null>(null);
   const closed = picked?.status === 'blocked';
@@ -433,7 +435,7 @@ export function SessionTimeline({
                   key={`${s.kind ?? 's'}-${s.start}-${s.booking?.id ?? i}`}
                   ref={mark && i === mark.index ? mark.ref : undefined}
                   onLayout={mark && i === mark.index ? mark.onLayout : undefined}
-                  style={{ flexBasis: '40%', flexGrow: 1 }}>
+                  style={{ flexBasis: basis, flexGrow: 1 }}>
                   {select ? (
                     s.status === 'available' && !s.past ? (
                       <PickTicket s={s} on={select.picked.includes(s.start)} error={select.error} onPress={() => select.onToggle(s)} />
@@ -445,7 +447,10 @@ export function SessionTimeline({
                   )}
                 </View>
               ))}
-              {g.items.length % 2 ? <View style={{ flexBasis: '40%', flexGrow: 1 }} /> : null}
+              {/* Empty places, so a short last row keeps the same ticket size. */}
+              {Array.from({ length: (cols - (g.items.length % cols)) % cols }, (_, k) => (
+                <View key={`gap-${k}`} style={{ flexBasis: basis, flexGrow: 1 }} />
+              ))}
             </View>
           </View>
         );

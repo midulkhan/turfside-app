@@ -19,7 +19,7 @@ import Animated, { FadeIn, FadeInLeft, FadeInRight, useAnimatedStyle, useSharedV
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect, SvgXml } from 'react-native-svg';
 
-import { KeyboardScreen, T } from './kit';
+import { ANY_WAY_UP, KeyboardScreen, T } from './kit';
 import { WORDMARK_SVG } from './logo-svg';
 import { font, useTheme } from './theme';
 
@@ -176,7 +176,7 @@ export function AuthShell({
           </View>
         </ScrollView>
 
-        <Modal visible={lang} transparent animationType="fade" onRequestClose={() => setLang(false)}>
+        <Modal visible={lang} transparent animationType="fade" onRequestClose={() => setLang(false)} supportedOrientations={ANY_WAY_UP}>
           <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.25)' }]} onPress={() => setLang(false)} />
           <View
             style={{

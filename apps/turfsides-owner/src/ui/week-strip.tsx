@@ -72,6 +72,14 @@ export function WeekStrip({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day]);
 
+  // The row got its width, or a new one (a tablet turned): the boxes have a new size, so line them up again.
+  useEffect(() => {
+    if (!rowW) return;
+    const id = requestAnimationFrame(() => centre(false, true));
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowW]);
+
   const pick = (d: string) => {
     void Haptics.selectionAsync().catch(() => {});
     onChange(d);
@@ -97,10 +105,8 @@ export function WeekStrip({
         showsHorizontalScrollIndicator={false}
         onLayout={(e) => {
           const w = e.nativeEvent.layout.width;
-          const firstLayout = !viewW.current;
           viewW.current = w;
           setRowW(w);
-          if (firstLayout) requestAnimationFrame(() => centre(false, true));
         }}
         onScroll={(e) => (scrollX.current = e.nativeEvent.contentOffset.x)}
         scrollEventThrottle={32}

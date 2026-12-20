@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCanManage } from '@/api/queries';
 import { T } from '@/ui/kit';
+import { useBar } from '@/ui/page';
 import { useTheme } from '@/ui/theme';
 
 /**
@@ -38,6 +39,7 @@ const ACTIONS: Action[] = [
 export function QuickActions() {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
+  const bar = useBar();
   const segments = useSegments() as string[];
   // Owners and staff with full access; while the role loads the bar shows Scan (safe for both).
   const owner = useCanManage();
@@ -67,7 +69,7 @@ export function QuickActions() {
   const icon = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get() * 45}deg` }] }));
   if (!shown) return null;
 
-  // The bar's right circle ((tabs)/_layout): 16 from the edge, its bottom padding below it.
+  // The bar's right circle ((tabs)/_layout): 16 from the bar's edge, its bottom padding below it.
   const barBottom = Math.max(insets.bottom - 6, 12);
   const shadow = { shadowColor: '#000000', shadowOpacity: dark ? 0.45 : 0.18, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 };
   const toggle = () => {
@@ -87,7 +89,7 @@ export function QuickActions() {
         </Animated.View>
       ) : null}
 
-      <View pointerEvents="box-none" style={{ position: 'absolute', right: 16, bottom: barBottom, alignItems: 'flex-end', gap: 12 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', right: bar.edge + 16, bottom: barBottom, alignItems: 'flex-end', gap: 12 }}>
         {open
           ? ACTIONS.map((a, i) => (
               <Animated.View key={a.key} entering={FadeInDown.duration(160).delay((ACTIONS.length - 1 - i) * 35)} exiting={FadeOut.duration(100)}>

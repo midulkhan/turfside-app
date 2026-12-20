@@ -5,7 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { setStatusBarStyle, StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -15,14 +15,18 @@ import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
 import { installDeviceLabel } from '@/lib/device';
+import { stackPage } from '@/ui/page';
 import { Opening } from '@/ui/splash';
 import { ThemeProvider, useTheme } from '@/ui/theme';
 
 installDeviceLabel();
 SplashScreen.preventAutoHideAsync().catch(() => {});
-setStatusBarStyle('light'); // before the first render, or the clock blinks black on the indigo
+setStatusBarStyle('light'); // as early as JS can: iOS itself shows a black clock for a moment before this
 SplashScreen.setOptions({ fade: false, duration: 80 }); // the same picture is already under it
 setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
+
+/** Forms slide up as a card on iPhone. An iPad would float them in a small window: there they're ordinary pages. */
+const FORM = { presentation: Platform.OS === 'ios' && Platform.isPad ? 'card' : 'modal' } as const;
 
 /** Once per start: not again if the root is rebuilt (after an error screen, say). */
 let splashPlayed = false;
@@ -53,7 +57,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
   if (!appReady) return null;
 
   const stack = (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+    <Stack screenLayout={stackPage} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         <Stack.Screen name="sign-up" />
@@ -62,9 +66,9 @@ function Navigator({ onReady }: { onReady: () => void }) {
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
         <Stack.Screen name="today" />
         <Stack.Screen name="booking/[id]" />
-        <Stack.Screen name="walkin" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="walkin-edit" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="close-time" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="walkin" options={FORM} />
+        <Stack.Screen name="walkin-edit" options={FORM} />
+        <Stack.Screen name="close-time" options={FORM} />
         <Stack.Screen name="notifications" />
         <Stack.Screen name="payouts" />
         <Stack.Screen name="closures" />
@@ -83,7 +87,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
         <Stack.Screen name="turfs" />
         <Stack.Screen name="turf/[id]" />
         <Stack.Screen name="tournament/[id]" />
-        <Stack.Screen name="tournament/edit" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="tournament/edit" options={FORM} />
       </Stack.Protected>
       {/* Signed in or not. Last, so it never becomes the first screen. */}
       <Stack.Screen name="legal/index" />

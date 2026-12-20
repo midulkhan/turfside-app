@@ -11,6 +11,7 @@ import { fromPoisha } from '@/lib/format';
 import { payoutAccountShort } from '@/lib/payout';
 import { Button, Card, ErrorNote, Loading, T, TabBar } from '@/ui/kit';
 import { AppHeader, EntryLine } from '@/ui/parts';
+import { useWide } from '@/ui/page';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
@@ -171,8 +172,9 @@ export default function EarningsScreen() {
 
 function Tile({ label, value, sub, lime }: { label: string; value: string | null; sub: string; lime?: boolean }) {
   const { c } = useTheme();
+  const wide = useWide();
   return (
-    <Card tone={lime ? 'lime' : undefined} style={{ width: '48.4%', borderRadius: 18, gap: 2 }}>
+    <Card tone={lime ? 'lime' : undefined} style={{ flexBasis: wide ? '21%' : '40%', flexGrow: 1, borderRadius: 18, gap: 2 }}>
       <T size={12.5} color={lime ? c.limeText : c.dim}>
         {label}
       </T>
