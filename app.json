@@ -3,6 +3,11 @@
     "name": "TurfSides",
     "slug": "turfsides",
     "version": "1.0.1",
+    "runtimeVersion": { "policy": "appVersion" },
+    "updates": {
+      "url": "https://u.expo.dev/73eb31ad-5d46-4d98-a137-085508a72213",
+      "requestHeaders": { "expo-channel-name": "production" }
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "turfsides",
