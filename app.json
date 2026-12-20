@@ -65,12 +65,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#0E1213",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 1
+          "imageWidth": 160
         }
       ],
-      "expo-video",
       [
         "expo-location",
         {
@@ -101,7 +100,7 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "backgroundColor": "#FFFFFF",
+    "backgroundColor": "#0E1213",
     "extra": {
       "router": {
         "asyncRoutes": {

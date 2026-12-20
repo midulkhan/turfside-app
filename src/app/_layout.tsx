@@ -17,7 +17,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { VideoSplash } from '@/components/splash/video-splash';
+import { Opening } from '@/components/splash/opening';
 import { OfflineBanner } from '@/components/ui/offline-banner';
 import { OverlayProvider } from '@/components/ui/overlay-host';
 import { installDeviceLabel } from '@/lib/device-label';
@@ -116,7 +116,7 @@ function RootNavigator() {
       ) : null}
       {appReady ? <OfflineBanner key={scheme} /> : null}
       {appReady && user && Platform.OS !== 'web' ? <PushManager /> : null}
-      {!splashDone ? <VideoSplash appReady={appReady} onDone={finishSplash} /> : null}
+      {!splashDone ? <Opening appReady={appReady} onDone={finishSplash} /> : null}
     </>
   );
 }

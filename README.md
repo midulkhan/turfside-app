@@ -10,7 +10,7 @@ npm install
 npx expo start          # press i / a, or scan with a development build
 ```
 
-Native modules used (expo-video, expo-location, expo-secure-store, react-native-svg, FlashList) are all in Expo Go, so Expo Go works for UI review. Use a development build for production testing.
+Native modules used (expo-location, expo-secure-store, react-native-svg, FlashList) are all in Expo Go, so Expo Go works for UI review. Use a development build for production testing.
 
 Demo OTP code on the verify screen: `123456`.
 
@@ -32,7 +32,6 @@ src/features/api/        types.ts (contracts), client.ts (mock), queries.ts (cac
 src/features/session/    auth/onboarding state, GPS → area
 src/lib/                 money (poisha), time (Asia/Dhaka), schedule, images, storage…
 assets/brand/            vector logo, icon and wordmark (SVG, traced from the supplied logo)
-assets/video/splash.mp4  logo reveal, re-encoded on pure white (140 KB)
 assets/fonts/Taka-*.ttf  1.4 KB subsets of Noto Sans Bengali containing only "৳" (OFL)
 ```
 

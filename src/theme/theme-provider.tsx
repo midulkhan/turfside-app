@@ -78,7 +78,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   if (pref) applyScheme(scheme);
 
   // The native window behind every screen: shown for a frame between screens and through
-  // crossfades. It starts as app.json's white, so match it to the theme (no white flash).
+  // crossfades. It starts as app.json's dark colour, so match it to the theme (no flash).
   useEffect(() => {
     if (pref) SystemUI.setBackgroundColorAsync(palettes[scheme].bg).catch(() => {});
   }, [pref, scheme]);
