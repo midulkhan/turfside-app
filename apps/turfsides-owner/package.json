@@ -42,7 +42,6 @@
     "expo-splash-screen": "~58.0.13",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
-    "expo-video": "~58.0.14",
     "lucide-react-native": "^1.67.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

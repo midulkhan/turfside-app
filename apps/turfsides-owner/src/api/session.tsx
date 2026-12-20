@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import * as api from './client';
 import { refreshTokens } from './http';
@@ -21,60 +21,79 @@ const NOT_OWNER = 'This account isn’t a TurfSides Partner account. Sign in wit
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  /** Counts sign-ins and sign-outs, so a slow start-up check never touches a later session. */
+  const changes = useRef(0);
+
+  const setUser = useCallback((u: User) => {
+    setUserState(u);
+    void tokens.saveUser(u);
+  }, []);
+
   const signOut = useCallback(async (why?: string) => {
+    changes.current += 1;
     api.logout().catch(() => {});
     await tokens.clear();
     await clearCache();
-    setUser(null);
+    setUserState(null);
     setNotice(why ?? null);
   }, []);
 
   const start = useCallback(
     async (s: Session) => {
+      changes.current += 1;
       await clearCache(); // the next account never sees the last one's data
       await tokens.set(s.accessToken, s.refreshToken);
       if (!s.user.roles.includes('owner')) return signOut(NOT_OWNER);
       setNotice(null);
       setUser(s.user);
     },
-    [signOut],
+    [setUser, signOut],
   );
 
-  // Start-up: a stored refresh token → refresh, then load the account.
+  // Start-up: a saved account opens the app at once, and the server is asked behind it (signed out if it says
+  // so). Without one: refresh, then load the account.
   useEffect(() => {
     let alive = true;
     (async () => {
       await tokens.load();
       if (!tokens.refresh) return;
-      if (!(await refreshTokens()) && !tokens.refresh) return;
+      const saved = await tokens.savedUser();
+      if (!alive) return;
+      // Started before the first screen mounts, so its requests wait for the new token.
+      const refreshed = tokens.fresh ? Promise.resolve(true) : refreshTokens();
+      if (saved?.roles.includes('owner')) {
+        setUserState(saved);
+        setReady(true);
+      }
+      if (!(await refreshed) && !tokens.refresh) return;
       try {
         const u = await api.me();
-        if (!alive) return;
+        if (!alive || changes.current) return;
         if (!u.roles.includes('owner')) await signOut(NOT_OWNER);
         else setUser(u);
       } catch (e) {
-        if (e instanceof ApiError && e.code === 'unauthorized') await signOut('Your session ended. Please sign in again.');
+        if (!changes.current && e instanceof ApiError && e.code === 'unauthorized') await signOut('Your session ended. Please sign in again.');
       }
     })().finally(() => alive && setReady(true));
     return () => {
       alive = false;
     };
-  }, [signOut]);
+  }, [setUser, signOut]);
 
   useEffect(
     () =>
       tokens.onExpired(() => {
         void clearCache();
-        setUser(null);
+        setUserState(null);
         setNotice('Your session ended. Please sign in again.');
       }),
     [],
   );
 
-  const value = useMemo(() => ({ ready, user, notice, start, signOut, setUser }), [ready, user, notice, start, signOut]);
+  const value = useMemo(() => ({ ready, user, notice, start, signOut, setUser }), [ready, user, notice, start, signOut, setUser]);
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }
 

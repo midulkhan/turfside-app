@@ -2,7 +2,7 @@ import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold, us
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
+import { setStatusBarStyle, StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -15,11 +15,13 @@ import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
 import { installDeviceLabel } from '@/lib/device';
-import { VideoSplash } from '@/ui/splash';
+import { Opening } from '@/ui/splash';
 import { ThemeProvider, useTheme } from '@/ui/theme';
 
 installDeviceLabel();
 SplashScreen.preventAutoHideAsync().catch(() => {});
+setStatusBarStyle('light'); // before the first render, or the clock blinks black on the indigo
+SplashScreen.setOptions({ fade: false, duration: 80 }); // the same picture is already under it
 setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
 
 /** Once per start: not again if the root is rebuilt (after an error screen, say). */
@@ -29,7 +31,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
   const { ready, user } = useSession();
   // The status bar colour comes from expo-status-bar (in Themed), not the navigator: the navigator's
   // own statusBarStyle needs a different iOS setting and logs an error on every screen change.
-  const { c } = useTheme();
+  const { c, loaded: themeLoaded } = useTheme();
   const [fonts, fontError] = useFonts({
     Geist_400Regular,
     Geist_500Medium,
@@ -44,7 +46,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
     const t = setTimeout(() => setFontWaitOver(true), 4000);
     return () => clearTimeout(t);
   }, []);
-  const appReady = ready && (fonts || !!fontError || fontWaitOver);
+  const appReady = ready && themeLoaded && (fonts || !!fontError || fontWaitOver);
   useEffect(() => {
     if (appReady) onReady(); // the opening animation fades into the app
   }, [appReady, onReady]);
@@ -100,7 +102,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
   );
 }
 
-function Themed({ children }: { children: ReactNode }) {
+function Themed({ opening, children }: { opening: boolean; children: ReactNode }) {
   const { c, dark } = useTheme();
   // The window behind the app: on older Android (11–14, also in Expo Go) it shows under the
   // navigation bar and around a letterboxed tablet window, and is white unless set.
@@ -109,7 +111,8 @@ function Themed({ children }: { children: ReactNode }) {
   }, [c.bg]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <StatusBar style={dark ? 'light' : 'dark'} />
+      {/* White on the indigo opening, then the theme's. */}
+      <StatusBar style={opening || dark ? 'light' : 'dark'} />
       {children}
     </View>
   );
@@ -129,9 +132,9 @@ export default function RootLayout() {
         <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
           <ThemeProvider>
             <SessionProvider>
-              <Themed>
+              <Themed opening={!splashDone}>
                 <Navigator onReady={onReady} />
-                {!splashDone ? <VideoSplash appReady={ready} onDone={finishSplash} /> : null}
+                {!splashDone ? <Opening appReady={ready} onDone={finishSplash} /> : null}
               </Themed>
             </SessionProvider>
           </ThemeProvider>

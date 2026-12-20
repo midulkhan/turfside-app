@@ -13,7 +13,8 @@
       "bundleIdentifier": "app.turfsides.partner",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIViewControllerBasedStatusBarAppearance": false
+        "UIViewControllerBasedStatusBarAppearance": false,
+        "UIStatusBarStyle": "UIStatusBarStyleLightContent"
       },
       "appleTeamId": "45W83HJXRG"
     },
@@ -64,8 +65,8 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 1,
-          "backgroundColor": "#FFFFFF"
+          "imageWidth": 160,
+          "backgroundColor": "#28235F"
         }
       ],
       "expo-image",
@@ -86,8 +87,7 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-asset",
-      "expo-video"
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true

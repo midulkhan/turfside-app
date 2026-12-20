@@ -50,11 +50,12 @@ export function refreshTokens(): Promise<boolean> {
     if (!rt) return false;
     try {
       const s = await send<Session>('POST', '/v1/owner/auth/refresh', { body: { refreshToken: rt }, auth: false });
+      if (tokens.refresh !== rt) return false; // signed out, or in again, while this was on its way
       await tokens.set(s.accessToken, s.refreshToken);
       return true;
     } catch (e) {
       // Only a definite rejection signs the owner out; a network blip keeps the session.
-      if (e instanceof ApiError && (e.code === 'unauthorized' || e.code === 'invalid')) {
+      if (tokens.refresh === rt && e instanceof ApiError && (e.code === 'unauthorized' || e.code === 'invalid')) {
         await tokens.clear();
         tokens.emitExpired();
       }
@@ -74,6 +75,7 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
   if (o.body !== undefined) headers['Content-Type'] = 'application/json';
   if (o.idempotencyKey) headers['Idempotency-Key'] = o.idempotencyKey;
   if (o.auth !== false) {
+    if (refreshing) await refreshing; // it would only be turned away with the old token
     await tokens.load();
     if (tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
   }

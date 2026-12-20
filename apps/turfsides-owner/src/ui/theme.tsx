@@ -87,14 +87,19 @@ export const font = {
 };
 
 export type ThemePref = 'system' | 'light' | 'dark';
-type Ctx = { c: Palette; dark: boolean; pref: ThemePref; setPref: (p: ThemePref) => void };
-const ThemeCtx = createContext<Ctx>({ c: light, dark: false, pref: 'system', setPref: () => {} });
+type Ctx = { c: Palette; dark: boolean; pref: ThemePref; /** The saved choice has been read. */ loaded: boolean; setPref: (p: ThemePref) => void };
+const ThemeCtx = createContext<Ctx>({ c: light, dark: false, pref: 'system', loaded: false, setPref: () => {} });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [pref, setPrefState] = useState<ThemePref>('system');
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    prefs.get('ts.theme').then((v) => (v === 'light' || v === 'dark' ? setPrefState(v) : undefined));
+    prefs
+      .get('ts.theme')
+      .then((v) => (v === 'light' || v === 'dark' ? setPrefState(v) : undefined))
+      .catch(() => {})
+      .finally(() => setLoaded(true));
   }, []);
   const value = useMemo<Ctx>(() => {
     const isDark = pref === 'system' ? system === 'dark' : pref === 'dark';
@@ -102,12 +107,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       c: isDark ? dark : light,
       dark: isDark,
       pref,
+      loaded,
       setPref: (p) => {
         setPrefState(p);
         void prefs.set('ts.theme', p);
       },
     };
-  }, [pref, system]);
+  }, [loaded, pref, system]);
   return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>;
 }
 
