@@ -93,7 +93,8 @@
           "enableBackgroundPlayback": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/with-android-look"
     ],
     "experiments": {
       "typedRoutes": true
