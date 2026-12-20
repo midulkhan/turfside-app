@@ -10,6 +10,7 @@ import { addDays, longDay, todayDhaka } from '@/lib/format';
 import { Button, Empty, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, LiveChip, MoneySplit } from '@/ui/parts';
 import { WeekStrip } from '@/ui/week-strip';
+import { useSide, useWide } from '@/ui/page';
 import { SessionTimeline, useSessionActions } from '@/ui/session-row';
 import { setQuickDay } from '@/ui/quick-actions';
 import { useTheme } from '@/ui/theme';
@@ -58,6 +59,8 @@ export function DaySchedule({
   // On opening a day, bring the first session that hasn't ended into view, only when it's off-screen
   // (so the stats stay in sight for a morning check).
   const { height: screenH } = useWindowDimensions();
+  const wide = useWide();
+  const side = useSide();
   const listRef = useRef<ScrollViewInstance>(null);
   const stripH = useRef(82);
   const upcomingRef = useRef<ViewInstance>(null);
@@ -94,10 +97,31 @@ export function DaySchedule({
     return () => clearTimeout(t);
   }, [nextHoldEnd, q]);
 
+  const header = (
+    <AppHeader
+      inset={false}
+      lead={lead}
+      allTurfs={false}
+      eyebrow={longDay(day)}
+      title={
+        day === today
+          ? 'Today'
+          : day === addDays(today, 1)
+            ? 'Tomorrow'
+            : day === addDays(today, -1)
+              ? 'Yesterday'
+              : longDay(day).split(',')[0]!
+      }
+      right={<LiveChip />}
+    />
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {/* Status bar band: the sticky day strip slides up to here, never under the notch. */}
       <View style={{ height: insets.top, backgroundColor: c.bg }} />
+      {/* On a tablet the title row stays; a phone needs the height, so it scrolls away. */}
+      {wide ? header : null}
       <ScrollView
         ref={listRef}
         style={{ flex: 1 }}
@@ -106,22 +130,7 @@ export function DaySchedule({
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />}>
         <View>
-          <AppHeader
-            inset={false}
-            lead={lead}
-            allTurfs={false}
-            eyebrow={longDay(day)}
-            title={
-              day === today
-                ? 'Today'
-                : day === addDays(today, 1)
-                  ? 'Tomorrow'
-                  : day === addDays(today, -1)
-                    ? 'Yesterday'
-                    : longDay(day).split(',')[0]!
-            }
-            right={<LiveChip />}
-          />
+          {wide ? null : header}
           {/* The day's takings are the owner's: staff see the schedule only. */}
           {staff ? null : (
             <View style={{ paddingHorizontal: 16 }}>
@@ -130,8 +139,8 @@ export function DaySchedule({
           )}
         </View>
 
-        {/* Staff can add walk-ins but not close time (owner only). */}
-        {!buttons ? null : quickActions || staff ? (
+        {/* Staff can add walk-ins but not close time (owner only). The side menu has its own Walk-in button. */}
+        {!buttons || (side && (quickActions || staff)) ? null : quickActions || staff ? (
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
             <Button
               small

@@ -1,10 +1,9 @@
 import { router } from 'expo-router';
-import { Bell, Check, ChevronDown, ChevronLeft, Search, Store } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronLeft, Store } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { useInbox } from '@/api/queries';
 import { useLive } from '@/api/realtime';
 import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
@@ -14,6 +13,8 @@ import { lengthLabel } from '@/lib/pricing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Card, goBack, Sheet, T } from './kit';
+import { BellButton, SearchButton } from '@/ui/header-buttons';
+import { useSide } from '@/ui/page';
 import { useTheme } from './theme';
 
 /** "All turfs ▾" / "Mohammadpur Football Hub ▾": opens a sheet to switch turf (owners with more than one). */
@@ -114,39 +115,6 @@ export function TurfPicker({ onDark, allowAll = true, label, big, pill }: { onDa
       </Pressable>
       {sheet}
     </>
-  );
-}
-
-/** Bell with an orange dot when something is unread. */
-export function BellButton({ onDark }: { onDark?: boolean }) {
-  const { c } = useTheme();
-  const unread = useInbox().data?.unread ?? 0;
-  const bg = onDark ? c.heroRaised : c.card;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={unread ? `Notifications, ${unread} new` : 'Notifications'}
-      onPress={() => router.push('/notifications')}
-      style={{ width: 40, height: 40, borderRadius: 20, borderWidth: onDark ? 0 : 1, borderColor: c.line, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}
-    >
-      <Bell size={20} color={onDark ? '#ffffff' : c.text} strokeWidth={2} />
-      {unread ? <View style={{ position: 'absolute', top: 8, right: 9, width: 9, height: 9, borderRadius: 5, backgroundColor: c.orangeDot, borderWidth: 2, borderColor: bg }} /> : null}
-    </Pressable>
-  );
-}
-
-/** Opens search (the website's "Search bookings, turfs…"). */
-export function SearchButton({ onDark }: { onDark?: boolean }) {
-  const { c } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Search bookings, turfs and tournaments"
-      onPress={() => router.push('/search')}
-      style={{ width: 40, height: 40, borderRadius: 20, borderWidth: onDark ? 0 : 1, borderColor: c.line, backgroundColor: onDark ? c.heroRaised : c.card, alignItems: 'center', justifyContent: 'center' }}
-    >
-      <Search size={19} color={onDark ? '#ffffff' : c.text} strokeWidth={2} />
-    </Pressable>
   );
 }
 
@@ -319,13 +287,16 @@ export function AppHeader({
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const side = useSide() && !lead; // the turf switcher is in the side menu: title and buttons share a row
   return (
-    <View style={{ paddingTop: (inset ? insets.top : 0) + 8, paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
+    <View style={{ paddingTop: (inset ? insets.top : 0) + (side ? 14 : 8), paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
+      {side ? null : (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>{lead ?? <TurfPicker pill allowAll={allTurfs} />}</View>
         {search ? <SearchButton /> : null}
         <BellButton />
       </View>
+      )}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           {eyebrow ? (
@@ -338,6 +309,8 @@ export function AppHeader({
           </T>
         </View>
         {right}
+        {side && search ? <SearchButton /> : null}
+        {side ? <BellButton /> : null}
       </View>
     </View>
   );

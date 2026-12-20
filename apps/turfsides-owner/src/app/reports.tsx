@@ -3,6 +3,8 @@ import { View } from 'react-native';
 
 import { useIsStaff } from '@/api/queries';
 import { Empty, Header, TabBar } from '@/ui/kit';
+import { usePageName } from '@/ui/page';
+import { AppHeader } from '@/ui/parts';
 import { DailySummary } from '@/ui/reports/daily-summary';
 import { StatsReport } from '@/ui/reports/stats';
 import { useTheme } from '@/ui/theme';
@@ -11,10 +13,11 @@ import { useTheme } from '@/ui/theme';
 export default function Reports() {
   const { c } = useTheme();
   const staff = useIsStaff();
+  const asTab = usePageName() === 'stats'; // a tab on iPad and Mac
   const [tab, setTab] = useState<'summary' | 'stats'>('summary');
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Reports" />
+      {asTab ? <AppHeader title="Reports" eyebrow="Daily summary and stats" /> : <Header title="Reports" />}
       {staff ? (
         <Empty title="Owner only" body="Ask the turf owner for full access to see reports." />
       ) : (

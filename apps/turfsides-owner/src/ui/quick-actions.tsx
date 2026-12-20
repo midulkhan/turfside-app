@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCanManage } from '@/api/queries';
 import { T } from '@/ui/kit';
-import { useBar } from '@/ui/page';
+import { useBar, useSide } from '@/ui/page';
 import { useTheme } from '@/ui/theme';
 
 /**
@@ -19,6 +19,8 @@ let homeDay: string | null = null;
 export const setQuickDay = (day: string | null) => {
   homeDay = day;
 };
+/** For opening Walk-in from the side menu on Home. */
+export const homeDayParams = () => (homeDay ? { day: homeDay } : {});
 
 type Action = { key: string; label: string; Icon: LucideIcon; go: (day: string | null) => void };
 
@@ -48,7 +50,8 @@ export function QuickActions() {
   const turn = useSharedValue(0);
 
   const tab = segments[0] === '(tabs)' ? (segments[1] ?? 'index') : null;
-  const shown = !!tab && owner;
+  const side = useSide(); // its actions are in the menu at the left
+  const shown = !!tab && owner && !side;
   const here = segments.join('/');
   const open = shown && openAt === here;
   const setOpen = (on: boolean) => setOpenAt(on ? here : null);

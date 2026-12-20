@@ -30,6 +30,7 @@ import { addDays, initials, todayDhaka } from '@/lib/format';
 import { openSupport } from '@/lib/support';
 import { Avatar, Button, Card, Field, MenuGroup, MenuRow, Sheet, T } from '@/ui/kit';
 import { TS_MARK_SVG } from '@/ui/logo-svg';
+import { useSide, useWide } from '@/ui/page';
 import { AppHeader } from '@/ui/parts';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
@@ -52,108 +53,117 @@ export default function More() {
   const reviewCount = reviews.data?.distribution.reduce((n, d) => n + d.count, 0) ?? 0;
   const role = useRole().data;
   const staff = useIsStaff();
+  const wide = useWide(); // the title row stays put
+  const side = useSide(); // the menu at the left has the rest
 
   const live = venues.filter((v) => v.status === 'published').length;
   const running = (tours.data ?? []).find((t) => t.status === 'published' || t.status === 'closed');
   const upcomingClosures = blocks.data?.length ?? 0;
 
+  const header = <AppHeader eyebrow="Your account and turfs" title={side ? 'Account' : 'More'} allTurfs={false} />;
+
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingBottom: 32 }}>
-      <AppHeader eyebrow="Your account and turfs" title="More" allTurfs={false} />
-      <View style={{ paddingHorizontal: 16, gap: 18 }}>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/profile')}>
-          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Avatar text={initials(user?.name ?? '')} uri={user?.avatarUrl} size={48} tone="lime" />
-            <View style={{ flex: 1 }}>
-              <T size={17} weight="semibold">
-                {user?.name}
-              </T>
-              <T size={13} color={c.dim}>
-                {role?.role === 'staff' ? (
-                  `${staff ? 'Staff' : 'Full access'} at ${role.owner.name}`
-                ) : (
-                  <>
-                    TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
-                    {venues.length ? (live === venues.length ? (venues.length === 1 ? ', live' : ', all live') : `, ${live} live`) : ''}
-                  </>
-                )}
-              </T>
-            </View>
-            <ChevronRight size={18} color={c.dim} />
-          </Card>
-        </Pressable>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {wide ? header : null}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 32 }}>
+        {wide ? null : header}
+        <View style={{ paddingHorizontal: 16, gap: 18 }}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/profile')}>
+            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Avatar text={initials(user?.name ?? '')} uri={user?.avatarUrl} size={48} tone="lime" />
+              <View style={{ flex: 1 }}>
+                <T size={17} weight="semibold">
+                  {user?.name}
+                </T>
+                <T size={13} color={c.dim}>
+                  {role?.role === 'staff' ? (
+                    `${staff ? 'Staff' : 'Full access'} at ${role.owner.name}`
+                  ) : (
+                    <>
+                      TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
+                      {venues.length ? (live === venues.length ? (venues.length === 1 ? ', live' : ', all live') : `, ${live} live`) : ''}
+                    </>
+                  )}
+                </T>
+              </View>
+              <ChevronRight size={18} color={c.dim} />
+            </Card>
+          </Pressable>
 
-        {venue && !staff ? <TurfCard v={venue} /> : null}
+          {venue && !staff ? <TurfCard v={venue} /> : null}
 
-        {staff ? null : (
-          <MenuGroup title="Your turf">
-            <MenuRow icon={<MapPin size={18} color={c.text} />} label="Turfs, sessions & prices" onPress={() => router.push('/turfs')} />
-            <MenuRow
-              icon={<CalendarX size={18} color={c.text} />}
-              label="Closures"
-              sub={upcomingClosures ? `${upcomingClosures} upcoming` : 'None upcoming'}
-              onPress={() => router.push('/closures')}
-            />
-            <MenuRow icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" onPress={() => router.push('/addons')} last />
-          </MenuGroup>
-        )}
-
-        <MenuGroup title="Customers">
-          {staff ? null : <MenuRow icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" onPress={() => router.push('/customers')} />}
-          <MenuRow
-            icon={<Star size={18} color={c.text} />}
-            label="Reviews"
-            sub={venue && venue.reviewCount ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}` : reviewCount ? `${reviewCount}` : undefined}
-            onPress={() => router.push('/reviews')}
-            last={staff}
-          />
-          {staff ? null : (
-            <>
-              <MenuRow icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" onPress={() => router.push('/promos')} />
+          {staff || side ? null : (
+            <MenuGroup title="Your turf">
+              <MenuRow icon={<MapPin size={18} color={c.text} />} label="Turfs, sessions & prices" onPress={() => router.push('/turfs')} />
               <MenuRow
-                icon={<Trophy size={18} color={c.text} />}
-                label="Tournaments"
-                sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
-                onPress={() => router.push('/tournaments')}
-                last
+                icon={<CalendarX size={18} color={c.text} />}
+                label="Closures"
+                sub={upcomingClosures ? `${upcomingClosures} upcoming` : 'None upcoming'}
+                onPress={() => router.push('/closures')}
               />
-            </>
+              <MenuRow icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" onPress={() => router.push('/addons')} last />
+            </MenuGroup>
           )}
-        </MenuGroup>
 
-        {staff ? null : (
-          <MenuGroup title="Business">
-            <MenuRow icon={<ChartColumn size={18} color={c.text} />} label="Reports" sub="Daily summary, stats" onPress={() => router.push('/reports')} last={role?.role !== 'owner'} />
-            {role?.role === 'owner' ? <MenuRow icon={<Users size={18} color={c.text} />} label="Staff" sub="Who can use the app" onPress={() => router.push('/staff')} last /> : null}
+          {side ? null : (
+          <MenuGroup title="Customers">
+            {staff ? null : <MenuRow icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" onPress={() => router.push('/customers')} />}
+            <MenuRow
+              icon={<Star size={18} color={c.text} />}
+              label="Reviews"
+              sub={venue && venue.reviewCount ? `★ ${venue.rating.toFixed(1)} · ${venue.reviewCount}` : reviewCount ? `${reviewCount}` : undefined}
+              onPress={() => router.push('/reviews')}
+              last={staff}
+            />
+            {staff ? null : (
+              <>
+                <MenuRow icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" onPress={() => router.push('/promos')} />
+                <MenuRow
+                  icon={<Trophy size={18} color={c.text} />}
+                  label="Tournaments"
+                  sub={running ? `${running.title} · ${running.teams}/${running.maxTeams} teams` : undefined}
+                  onPress={() => router.push('/tournaments')}
+                  last
+                />
+              </>
+            )}
           </MenuGroup>
-        )}
+          )}
 
-        <MenuGroup title="App">
-          <MenuRow icon={<Settings size={18} color={c.text} />} label="Settings" sub={staff ? 'Dark mode' : 'Dark mode, reminders'} onPress={() => router.push('/settings')} />
-          <MenuRow icon={<CircleHelp size={18} color={c.text} />} label="Help & support" sub="WhatsApp" onPress={openSupport} />
-          <MenuRow icon={<FileText size={18} color={c.text} />} label="Terms & policies" onPress={() => router.push('/legal')} last />
-        </MenuGroup>
+          {staff || side ? null : (
+            <MenuGroup title="Business">
+              <MenuRow icon={<ChartColumn size={18} color={c.text} />} label="Reports" sub="Daily summary, stats" onPress={() => router.push('/reports')} last={role?.role !== 'owner'} />
+              {role?.role === 'owner' ? <MenuRow icon={<Users size={18} color={c.text} />} label="Staff" sub="Who can use the app" onPress={() => router.push('/staff')} last /> : null}
+            </MenuGroup>
+          )}
 
-        <Button
-          kind="outline"
-          label="Sign out"
-          icon={(fg) => <LogOut size={17} color={fg} />}
-          onPress={() =>
-            Alert.alert('Sign out?', 'You’ll need a code from your email to sign in again.', [
-              { text: 'Stay signed in', style: 'cancel' },
-              { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
-            ])
-          }
-        />
+          <MenuGroup title="App">
+            <MenuRow icon={<Settings size={18} color={c.text} />} label="Settings" sub={staff ? 'Dark mode' : 'Dark mode, reminders'} onPress={() => router.push('/settings')} />
+            <MenuRow icon={<CircleHelp size={18} color={c.text} />} label="Help & support" sub="WhatsApp" onPress={openSupport} />
+            <MenuRow icon={<FileText size={18} color={c.text} />} label="Terms & policies" onPress={() => router.push('/legal')} last />
+          </MenuGroup>
 
-        <View style={{ alignItems: 'center', gap: 8, paddingTop: 8 }}>
-          <SvgXml xml={dark ? TS_MARK_SVG.replace('#161B1D', '#F2F4F1') : TS_MARK_SVG} width={33} height={22} />
-          <T size={12} color={c.dim} align="center">
-            TurfSides Partner · Version {Constants.expoConfig?.version ?? ''}
-          </T>
+          <Button
+            kind="outline"
+            label="Sign out"
+            icon={(fg) => <LogOut size={17} color={fg} />}
+            onPress={() =>
+              Alert.alert('Sign out?', 'You’ll need a code from your email to sign in again.', [
+                { text: 'Stay signed in', style: 'cancel' },
+                { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+              ])
+            }
+          />
+
+          <View style={{ alignItems: 'center', gap: 8, paddingTop: 8 }}>
+            <SvgXml xml={dark ? TS_MARK_SVG.replace('#161B1D', '#F2F4F1') : TS_MARK_SVG} width={33} height={22} />
+            <T size={12} color={c.dim} align="center">
+              TurfSides Partner · Version {Constants.expoConfig?.version ?? ''}
+            </T>
+          </View>
         </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 

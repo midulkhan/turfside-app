@@ -6,8 +6,8 @@ import Svg, { Defs, LinearGradient, Polygon, Stop, SvgXml } from 'react-native-s
 
 import { TS_MARK_SVG } from '@/ui/logo-svg';
 
-/** The app icon's colours. Same colour, logo and size as the native splash (app.json: a 160 pt square with the mark at 75%), so the swap can't be seen. */
-const BG = '#28235F';
+/** The dark app's own background, so opening it doesn't change colour. Same colour, logo and size as the native splash (app.json: a 160 pt square with the mark at 75%), so the swap can't be seen. */
+const BG = '#0D1113';
 const AMBER = '#F49F0D';
 const W = 120;
 const H = (W * 540) / 801;
@@ -22,7 +22,7 @@ const EXIT_MS = 240;
 
 /**
  * Opening: the native splash shows the TS mark at once, then this takes over with the same mark drawn as SVG.
- * While the app is still loading the icon's light stripes fade in and the amber slash moves; the moment the
+ * While the app is still loading the icon's stripes fade in, faintly, and the amber slash moves; the moment the
  * app is ready it stops and fades into the app. (The stripes can't be in the native splash: Android allows one flat colour.)
  * It never holds back an app that is ready.
  */
@@ -85,7 +85,7 @@ function Stripes() {
     <Svg width={w} height={h}>
       <Defs>
         <LinearGradient id="down" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.2} />
+          <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.07} />
           <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
         </LinearGradient>
       </Defs>

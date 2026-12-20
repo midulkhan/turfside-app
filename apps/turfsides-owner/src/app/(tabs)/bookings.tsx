@@ -13,6 +13,7 @@ import { addDays, clock, dayNum, daysBetween, monthRange, monthShort, rangeLabel
 import { RangeCalendar } from '@/ui/calendar';
 import { PeriodStrip, type StripItem } from '@/ui/period-strip';
 import { Button, Empty, ErrorNote, Loading, Segments, SideSheet, T } from '@/ui/kit';
+import { useWide } from '@/ui/page';
 import { AppHeader, BookingRow, SummaryCard, sourceLabel } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 
@@ -96,6 +97,7 @@ function filterFor(p: Period, range: Range): BookingFilter {
 export default function Bookings() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const wide = useWide();
   const { filterId, selected, venues } = useVenue();
   const today = todayDhaka();
   // Applied filters, and the copy the filter sheet edits until "Show bookings".
@@ -210,13 +212,10 @@ export default function Bookings() {
     </Pressable>
   );
 
+  const title = <AppHeader inset={false} eyebrow="From the app and the counter" title="Bookings" />;
   const header = (
     <View>
-      <AppHeader
-        inset={false}
-        eyebrow="From the app and the counter"
-        title="Bookings"
-      />
+      {wide ? null : title}
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         {staff ? (
           <SummaryCard label="Bookings today" value={num(todayQ.data?.total)} side={{ value: num(upQ.data?.total), label: 'upcoming' }} chips={[]} />
@@ -339,6 +338,8 @@ export default function Bookings() {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {/* Status bar band: the dark panel scrolls up under it, never under the notch. */}
       <View style={{ height: insets.top, backgroundColor: c.bg }} />
+      {/* On a tablet the title row stays while the list scrolls. */}
+      {wide ? title : null}
       <SectionList
         sections={list.isPending ? [] : sections}
         keyExtractor={(b) => b.id}

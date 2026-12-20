@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { House, List, ScanLine, WalletCards } from 'lucide-react-native';
+import { ChartColumn, Contact, House, List, ScanLine, WalletCards } from 'lucide-react-native';
 import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,7 +8,7 @@ import { useCanManage, useInbox, useIsStaff } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { MoreIcon } from '@/ui/more-icon';
-import { tabPage, useBar, useWide } from '@/ui/page';
+import { tabPage, useBar, useSide, useWide } from '@/ui/page';
 import { QuickActions } from '@/ui/quick-actions';
 
 const TABS = [
@@ -16,6 +16,9 @@ const TABS = [
   { name: 'bookings', label: 'Bookings', Icon: List },
   { name: 'scan', label: 'Scan ticket', Icon: ScanLine },
   { name: 'earnings', label: 'Earnings', Icon: WalletCards },
+  // On a tablet; on a phone both open from More.
+  { name: 'people', label: 'Customers', Icon: Contact },
+  { name: 'stats', label: 'Reports', Icon: ChartColumn },
   { name: 'more', label: 'More', Icon: MoreIcon },
 ] as const;
 
@@ -35,6 +38,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const owner = useCanManage(); // the + button, where other staff have Scan
   const wide = useWide(); // room for every tab's name
   const bar = useBar();
+  const side = useSide();
   const press = (key: string, focused: boolean) => {
     const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
     if (!focused && !e.defaultPrevented) navigateToTab(key);
@@ -43,6 +47,9 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const scanFocused = !!scanRoute && state.routes[state.index]?.key === scanRoute.key;
   const shadow = { shadowColor: '#000000', shadowOpacity: dark ? 0.4 : 0.16, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 };
 
+  if (side) return null; // the menu is at the left (SideMenu)
+  const extra = (name: string) => name === 'people' || name === 'stats';
+  const now = state.routes[state.index]?.name ?? '';
   return (
     <View
       accessibilityRole="tablist"
@@ -52,8 +59,9 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 60, borderRadius: 30, paddingHorizontal: 6, backgroundColor: dark ? '#1f272a' : c.hero, ...shadow }}>
           {state.routes.map((route, i) => {
             const tab = TABS.find((t) => t.name === route.name);
-            if (!tab || tab.name === 'scan' || (staff && tab.name === 'earnings')) return null;
-            const focused = state.index === i;
+            if (!tab || tab.name === 'scan' || (staff && (tab.name === 'earnings' || extra(tab.name))) || (!bar.six && extra(tab.name))) return null;
+            // A window made narrow on Customers or Reports: they're under More there.
+            const focused = state.index === i || (tab.name === 'more' && !bar.six && extra(now));
             const badge = tab.name === 'bookings' && unreadBookings > 0;
             return (
               <Pressable
@@ -61,12 +69,13 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: focused }}
                 accessibilityLabel={badge ? `${tab.label}, ${unreadBookings} new` : tab.label}
-                onPress={() => press(route.key, focused)}
+                onPress={() => press(route.key, state.index === i)}
                 style={({ pressed }) => ({
                   height: 48,
                   minWidth: 48,
                   borderRadius: 24,
-                  paddingHorizontal: focused || wide ? 14 : 10,
+                  paddingHorizontal: focused || (wide && !bar.six) ? 14 : 10,
+                  flexShrink: 1,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -90,7 +99,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
                   ) : null}
                 </View>
                 {focused || wide ? (
-                  <T size={13} weight="semibold" color={focused ? c.onLime : '#aab3b7'} numberOfLines={1}>
+                  <T size={13} weight="semibold" color={focused ? c.onLime : '#aab3b7'} numberOfLines={1} style={{ flexShrink: 1 }}>
                     {tab.label}
                   </T>
                 ) : null}

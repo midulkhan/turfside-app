@@ -15,7 +15,8 @@ import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
 import { installDeviceLabel } from '@/lib/device';
-import { stackPage } from '@/ui/page';
+import { stackPage, useSide } from '@/ui/page';
+import { SideMenu } from '@/ui/side-menu';
 import { Opening } from '@/ui/splash';
 import { ThemeProvider, useTheme } from '@/ui/theme';
 
@@ -45,6 +46,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
     'Taka-Bold': require('@/assets/fonts/Taka-Bold.ttf'),
     'Taka-ExtraBold': require('@/assets/fonts/Taka-ExtraBold.ttf'),
   });
+  const side = useSide();
   const [fontWaitOver, setFontWaitOver] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setFontWaitOver(true), 4000);
@@ -57,7 +59,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
   if (!appReady) return null;
 
   const stack = (
-    <Stack screenLayout={stackPage} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+    <Stack screenLayout={stackPage} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, ...(side ? { animation: 'fade' as const } : {}) }}>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         <Stack.Screen name="sign-up" />
@@ -97,7 +99,13 @@ function Navigator({ onReady }: { onReady: () => void }) {
   return user ? (
     <VenueProvider>
       <LiveProvider>
-        {stack}
+        {/* Sideways on a tablet (and on a Mac) the menu stays at the left of every page. */}
+        <View style={{ flex: 1, flexDirection: 'row', backgroundColor: c.bg }}>
+          {side ? <SideMenu key="menu" /> : null}
+          <View key="pages" style={{ flex: 1 }}>
+            {stack}
+          </View>
+        </View>
         <PushManager />
       </LiveProvider>
     </VenueProvider>
@@ -115,7 +123,7 @@ function Themed({ opening, children }: { opening: boolean; children: ReactNode }
   }, [c.bg]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      {/* White on the indigo opening, then the theme's. */}
+      {/* White on the dark opening, then the theme's. */}
       <StatusBar style={opening || dark ? 'light' : 'dark'} />
       {children}
     </View>

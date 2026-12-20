@@ -12,6 +12,8 @@ import { useVenue } from '@/api/venue';
 import { CUSTOMER_TAGS } from '@/lib/customers';
 import { initials, relDay, taka } from '@/lib/format';
 import { Avatar, Badge, Empty, ErrorNote, Header, Loading, Segments, T } from '@/ui/kit';
+import { usePageName } from '@/ui/page';
+import { AppHeader } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
@@ -47,13 +49,12 @@ export default function Customers() {
   const pull = usePullToRefresh(list.refetch);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total;
+  const people = total != null ? `${total} ${total === 1 ? 'person' : 'people'} booked your turfs` : undefined;
+  const tab = usePageName() === 'people'; // a tab on iPad and Mac
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header
-        title="Customers"
-        subtitle={total != null ? `${total} ${total === 1 ? 'person' : 'people'} booked your turfs` : undefined}
-      />
+      {tab ? <AppHeader title="Customers" eyebrow={people ?? ' '} /> : <Header title="Customers" subtitle={people} />}
       <View style={{ paddingHorizontal: 16, gap: 10, paddingBottom: 10 }}>
         <View
           style={{

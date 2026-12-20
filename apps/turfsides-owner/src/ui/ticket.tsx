@@ -106,11 +106,18 @@ export function TicketSurface({
 /** The dashed tear line; as a direct child of <TicketSurface/> it also places the notches. */
 export function TicketDivider({ inset = 14, dashColor, gap = 7 }: { inset?: number; dashColor: string; gap?: number }) {
   const report = use(ReportNotch);
+  const [w, setW] = useState(0); // measured: a "100%" line keeps its old length when the ticket is resized (an iPad turned)
+  const line = Math.max(0, w - inset * 2);
   return (
-    <View style={{ height: gap * 2, justifyContent: 'center' }} onLayout={(e) => report?.(e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2)}>
-      <Svg height={1.5} style={{ height: 1.5, alignSelf: 'stretch', marginHorizontal: inset }}>
-        <Line x1={0} y1={0.75} x2="100%" y2={0.75} stroke={dashColor} strokeWidth={1.5} strokeDasharray="5 4" />
-      </Svg>
+    <View style={{ height: gap * 2, justifyContent: 'center' }} onLayout={(e) => {
+        setW(e.nativeEvent.layout.width);
+        report?.(e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2);
+      }}>
+      {line ? (
+        <Svg key={line} width={line} height={1.5} style={{ marginHorizontal: inset }}>
+          <Line x1={0} y1={0.75} x2={line} y2={0.75} stroke={dashColor} strokeWidth={1.5} strokeDasharray="5 4" />
+        </Svg>
+      ) : null}
     </View>
   );
 }

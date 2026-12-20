@@ -32,6 +32,8 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, SlideInDown, SlideInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BellButton, SearchButton } from './header-buttons';
+import { useTopOfMenu } from './page';
 import { font, useTheme } from './theme';
 
 // ── Text ──────────────────────────────────────────────────────────────────
@@ -282,29 +284,32 @@ export function KeyboardScreen({ children, style }: { children: ReactNode; style
 export function Header({ title, subtitle, right, onBack }: { title: string; subtitle?: string; right?: ReactNode; onBack?: () => void }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const top = useTopOfMenu() && !onBack;
   return (
     <View
-      style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        hitSlop={8}
-        onPress={onBack ?? goBack}
-        style={({ pressed }) => ({
-          width: 40,
-          height: 40,
-          borderRadius: 20,
-          borderWidth: 1,
-          borderColor: c.line,
-          backgroundColor: c.card,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: pressed ? 0.8 : 1,
-        })}>
-        <ChevronLeft size={22} color={c.text} />
-      </Pressable>
-      <View style={{ flex: 1 }}>
-        <T size={18} weight="semibold" numberOfLines={1}>
+      style={{ paddingTop: insets.top + (top ? 14 : 8), paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      {top ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          hitSlop={8}
+          onPress={onBack ?? goBack}
+          style={({ pressed }) => ({
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            borderWidth: 1,
+            borderColor: c.line,
+            backgroundColor: c.card,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <ChevronLeft size={22} color={c.text} />
+        </Pressable>
+      )}
+      <View style={{ flex: 1, minHeight: 40, justifyContent: 'center' }}>
+        <T size={top ? 24 : 18} weight="semibold" numberOfLines={1}>
           {title}
         </T>
         {subtitle ? (
@@ -314,6 +319,9 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
         ) : null}
       </View>
       {right}
+      {/* Beside the side menu every page has search and the bell, like the tabs. */}
+      {top ? <SearchButton /> : null}
+      {top ? <BellButton /> : null}
     </View>
   );
 }
