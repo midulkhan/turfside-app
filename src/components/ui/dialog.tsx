@@ -1,6 +1,6 @@
 import { CircleAlert } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, Keyboard, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { FullWindowOverlay } from 'react-native-screens';
 
@@ -53,6 +53,7 @@ export function DialogHost() {
 
   useEffect(() => {
     if (!d) return;
+    Keyboard.dismiss(); // or it covers the popup's buttons
     if (d.buttons.length <= 2 && d.buttons.some((b) => b.style === 'destructive')) haptic.warning();
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {

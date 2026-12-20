@@ -8,6 +8,7 @@ import * as api from '@/features/api/client';
 import { ApiError } from '@/features/api/types';
 import { errorMessage } from '@/features/session/pending-signup';
 import { haptic } from '@/lib/haptics';
+import { CODE_KEYS } from '@/lib/keyboard';
 import { colors, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -105,7 +106,7 @@ export function EmailConfirm({
         hint={`Sent to ${sentTo}. It expires in 10 minutes.`}
         value={code}
         onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
-        keyboardType="number-pad"
+        keyboardType={CODE_KEYS}
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
         maxLength={6}

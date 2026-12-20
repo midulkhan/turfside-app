@@ -2,6 +2,7 @@ import { Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
 import { forwardRef, useState, type ReactNode } from 'react';
 import { Platform, TextInput, View, type TextInputInstance, type TextInputProps, type StyleProp, type ViewStyle } from 'react-native';
 
+import { PHONE_KEYS } from '@/lib/keyboard';
 import { colors, font, radius, size, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -127,10 +128,9 @@ export const PhoneInput = forwardRef<TextInputInstance, InputProps & { value: st
       <Input
         ref={ref}
         tone={tone}
-        keyboardType="phone-pad"
+        keyboardType={PHONE_KEYS}
         textContentType="telephoneNumber"
         autoComplete="tel"
-        inputMode="tel"
         maxLength={10}
         placeholder="1XXXXXXXXX"
         value={value}

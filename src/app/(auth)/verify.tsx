@@ -14,6 +14,7 @@ import { codeFlow, errorMessage } from '@/features/session/pending-signup';
 import { finishAuth } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
+import { CODE_KEYS } from '@/lib/keyboard';
 import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -153,7 +154,7 @@ export default function Verify() {
             if (digits.length === LEN) submit(digits);
           }}
           autoFocus
-          keyboardType="number-pad"
+          keyboardType={CODE_KEYS}
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
           maxLength={LEN}

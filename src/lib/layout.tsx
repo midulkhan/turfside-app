@@ -1,6 +1,8 @@
 import { createContext, use, useMemo, type ReactNode } from 'react';
 import { useWindowDimensions, View, type ModalProps } from 'react-native';
 
+import { colors } from '@/theme/tokens';
+
 /**
  * Tablets and Macs: pages sit in the middle at a readable width instead of stretching.
  * On a phone nothing here changes anything (every limit is wider than a phone).
@@ -73,7 +75,10 @@ export function Page({ name, children }: { name: string; children: ReactNode }) 
   const style = useMemo(() => ({ flex: 1, width: '100%' as const, maxWidth: max === Infinity ? undefined : max, alignSelf: 'center' as const }), [max]);
   return (
     <PageMax value={max}>
-      <View style={style}>{children}</View>
+      {/* The page colour on both sides too, in the current theme (screens re-mount on a switch). */}
+      <View style={{ flex: 1, backgroundColor: name === 'verify' ? colors.deep : colors.bg }}>
+        <View style={style}>{children}</View>
+      </View>
     </PageMax>
   );
 }
