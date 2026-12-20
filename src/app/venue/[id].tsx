@@ -107,6 +107,7 @@ import {
   type DayKey,
   type DayPart,
 } from '@/lib/time';
+import { SHEET_MAX, useCentred, usePageInset } from '@/lib/layout';
 import { colors, font, gutter, radius, shadow, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -139,7 +140,8 @@ export default function VenueScreen() {
   // `day`: open on that date (e.g. from a "slot is free" notification), if it's today or later.
   const { id, day: dayParam } = useLocalSearchParams<{ id: string; day?: string }>();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const edge = usePageInset(gutter); // tablets: the photo fills the window, the content stays in the middle
+  const { width, height: windowH } = useWindowDimensions();
   const { place } = useSession();
   const { requireAuth } = useAuthGate();
   const qc = useQueryClient();
@@ -366,7 +368,8 @@ export default function VenueScreen() {
   const openCalendar = useCallback(() => setCalendarOpen(true), []);
   const noneOpen = slotState === 'ready' && !slots.data!.slots.some((s) => s.status === 'available' || s.status === 'mine');
 
-  const heroH = Math.round(width * 0.68) + insets.top * 0.4;
+  // Never over half the window (a tablet on its side).
+  const heroH = Math.round(Math.min(width * 0.68, windowH * (width >= 700 ? 0.42 : 0.5))) + insets.top * 0.4;
   // Header goes white (and shows the name) once the photo has scrolled under it.
   const barAt = heroH - insets.top - HERO_BTN - space[4];
   const scrolled = useScrolled(barAt);
@@ -408,9 +411,12 @@ export default function VenueScreen() {
     [v],
   );
 
-  if (venue.isError) {
+  if (venue.isError && !v) {
     return (
-      <View style={[styles.root, { paddingTop: insets.top + space[8] }]}>
+      <View style={[styles.root, { paddingTop: insets.top + space[2] }]}>
+        <View style={[styles.errorBar, { paddingHorizontal: edge }]}>
+          <IconButton icon={ArrowLeft} label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/explore'))} />
+        </View>
         <ErrorState message={venue.error.message} onRetry={venue.refetch} />
       </View>
     );
@@ -451,7 +457,7 @@ export default function VenueScreen() {
               </ScrollView>
             </BlurTargetView>
           </Animated.View>
-          <View style={styles.counter}>
+          <View style={[styles.counter, { right: edge }]}>
             {!settled ? null : Platform.OS === 'ios' ? (
               <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
             ) : Platform.OS === 'android' && Number(Platform.Version) >= 31 ? (
@@ -464,7 +470,7 @@ export default function VenueScreen() {
         </View>
 
         {/* Content sheet: rounded top, overlaps the photo and slides over it. */}
-        <View style={styles.body}>
+        <View style={[styles.body, { paddingHorizontal: edge }]}>
           {/* ── Title block ─────────────────────────────────────── */}
           {v ? (
             <Animated.View entering={titleWasMissing ? FadeIn.duration(180) : undefined} style={styles.titleBlock}>
@@ -639,7 +645,7 @@ export default function VenueScreen() {
 
       {/* Sticky header: transparent over the photo, white with the name once scrolled. */}
       <StickyHeader progress={scrolled.progress} from="rgba(255,255,255,0)" floating style={styles.stickyBar}>
-        <View style={styles.heroBar}>
+        <View style={[styles.heroBar, { paddingHorizontal: edge - gutter }]}>
           <IconButton
             icon={ArrowLeft}
             label="Go back"
@@ -728,6 +734,7 @@ function PriceBar({
   loading: boolean;
   onContinue: () => void;
 }) {
+  const edge = useCentred(SHEET_MAX, space[4]);
   let content: BarContent | null = null;
   if (picks.length) {
     const one = picks.length === 1 ? picks[0] : null;
@@ -763,7 +770,7 @@ function PriceBar({
     transform: [{ translateY: (1 - visible.get()) * 120 }],
   }));
   return (
-    <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[styles.priceWrap, { bottom: Math.max(bottomInset, space[3]) }, anim]}>
+    <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[styles.priceWrap, { left: edge, right: edge, bottom: Math.max(bottomInset, space[3]) }, anim]}>
       <View style={[styles.priceBar, shadow.float]}>
         <View style={styles.priceText}>
           <Text variant="caption" color={colors.textOnDarkMuted} numberOfLines={1}>
@@ -1030,6 +1037,9 @@ const Timeline = memo(function Timeline({
     return () => cancelAnimation(pulse);
   }, [loading, pulse]);
   const parts = PARTS.filter((p) => grouped[p.key].length);
+  // Two sessions a row; three on a tablet.
+  const across = useWindowDimensions().width >= 600 ? 3 : 2;
+  const cell = across === 3 ? styles.slotCell3 : styles.slotCell;
   let n = 0;
   return (
     <View>
@@ -1052,11 +1062,11 @@ const Timeline = memo(function Timeline({
             <View style={styles.slotGrid}>
               {grouped[p.key].map((s) => {
                 const index = n++;
-                if (index >= limit) return <View key={s.start} style={[styles.slotCell, styles.slotSpacer]} />;
+                if (index >= limit) return <View key={s.start} style={[cell, styles.slotSpacer]} />;
                 return (
                   // Keyed by time of day, not slot id: switching dates updates these tickets in
                   // place instead of tearing down and re-measuring every SVG.
-                  <View key={s.start} style={styles.slotCell}>
+                  <View key={s.start} style={cell}>
                     <SlotTicket
                       slot={s}
                       selected={selectedIds.has(s.id)}
@@ -1068,7 +1078,9 @@ const Timeline = memo(function Timeline({
                   </View>
                 );
               })}
-              {grouped[p.key].length % 2 ? <View style={styles.slotCell} /> : null}
+              {Array.from({ length: (across - (grouped[p.key].length % across)) % across }, (_, k) => (
+                <View key={`gap${k}`} style={cell} />
+              ))}
             </View>
           </View>
         );
@@ -1215,6 +1227,7 @@ const styles = createStyles(() => ({
   stickyBar: { paddingHorizontal: gutter, paddingBottom: space[2] },
   heroBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], paddingTop: space[2] },
   barTitle: { flex: 1 },
+  errorBar: { alignItems: 'flex-start', paddingBottom: space[6] },
   counter: {
     position: 'absolute',
     right: space[5],
@@ -1307,6 +1320,7 @@ const styles = createStyles(() => ({
   // No negative margins: Android clips anything that pokes outside its parent (that cut the tickets' right borders).
   slotGrid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: space[2] },
   slotCell: { flexBasis: '40%', flexGrow: 1 },
+  slotCell3: { flexBasis: '30%', flexGrow: 1 },
 
   accordionHead: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], minHeight: 60 },
   accordionBody: { paddingHorizontal: space[4], paddingBottom: space[4], gap: space[2] },
@@ -1335,7 +1349,7 @@ const styles = createStyles(() => ({
   histTrack: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
   histFill: { height: '100%', backgroundColor: '#F5B301', borderRadius: 3 },
 
-  priceWrap: { position: 'absolute', left: space[4], right: space[4] },
+  priceWrap: { position: 'absolute' },
   priceBar: {
     flexDirection: 'row',
     alignItems: 'center',

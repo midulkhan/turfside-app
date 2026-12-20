@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { ArrowLeft, MailCheck } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, TextInput, View, type TextInputInstance } from 'react-native';
@@ -110,6 +111,7 @@ export default function Verify() {
 
   return (
     <SafeAreaView style={styles.root}>
+      <StatusBar style="light" />
       <View style={styles.top}>
         <IconButton icon={ArrowLeft} label="Go back" variant="dark" onPress={changeEmail} style={styles.back} />
       </View>

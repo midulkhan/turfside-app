@@ -20,6 +20,7 @@ import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withSp
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ANY_WAY_UP, SHEET_MAX, useCentred } from '@/lib/layout';
 import { colors, radius } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -52,6 +53,7 @@ type Props = {
 export function Sheet({ visible, onClose, onClosed, side = 'bottom', width = 320, style, scroll = true, children }: Props) {
   const { height: screenH } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const edge = useCentred(SHEET_MAX); // tablets: in the middle, not edge to edge
   const [kb, setKb] = useState(0); // keyboard overlap, for sizing (the lift below animates it)
   const [overflow, setOverflow] = useState(false); // content taller than the sheet: it scrolls
   const scroller = useRef<ScrollViewInstance>(null);
@@ -220,7 +222,7 @@ export function Sheet({ visible, onClose, onClosed, side = 'bottom', width = 320
   if (!mounted) return null;
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible transparent supportedOrientations={ANY_WAY_UP} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView
         style={styles.root}
         onLayout={(e) => {
@@ -234,7 +236,7 @@ export function Sheet({ visible, onClose, onClosed, side = 'bottom', width = 320
           <Animated.View
             onLayout={onLayout}
             // Fits between the status bar and the keyboard, so nothing ends up off-screen.
-            style={[styles.bottom, { maxHeight: Math.min(screenH * 0.9, (rootSize || screenH) - kb - insets.top - 8) }, style, panel]}
+            style={[styles.bottom, { left: edge, right: edge, maxHeight: Math.min(screenH * 0.9, (rootSize || screenH) - kb - insets.top - 8) }, style, panel]}
             accessibilityViewIsModal>
             <GestureDetector gesture={handlePan}>
               <View style={styles.handle} accessibilityLabel="Drag down to close">
@@ -271,7 +273,7 @@ export function Sheet({ visible, onClose, onClosed, side = 'bottom', width = 320
           <GestureDetector gesture={pan}>
             <Animated.View
               onLayout={onLayout}
-              style={[side === 'bottom' ? [styles.bottom, { maxHeight: screenH * 0.9 }] : [styles.left, { width }], style, panel]}
+              style={[side === 'bottom' ? [styles.bottom, { left: edge, right: edge, maxHeight: screenH * 0.9 }] : [styles.left, { width }], style, panel]}
               accessibilityViewIsModal>
               {side === 'bottom' ? <View style={styles.grabber} /> : null}
               {children}
@@ -288,8 +290,6 @@ const styles = createStyles(() => ({
   scrim: { backgroundColor: colors.scrim },
   bottom: {
     position: 'absolute',
-    left: 0,
-    right: 0,
     bottom: 0,
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,

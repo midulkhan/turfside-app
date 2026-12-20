@@ -3,6 +3,7 @@ import { StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, ty
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { usePageSide } from '@/lib/layout';
 import { colors, withAlpha } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -55,6 +56,7 @@ export function StickyHeader({
   floating?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const side = usePageSide(); // tablets: the bar's colour and line run the whole width of the window
   // Plain strings for the worklet (read at render, so they follow the active theme).
   const to = colors.surface;
   const line = colors.border;
@@ -64,14 +66,16 @@ export function StickyHeader({
     borderBottomColor: interpolateColor(progress.get(), [0, 1], [lineOff, line]),
   }));
   return (
-    <Animated.View style={[styles.base, floating && styles.floating, { paddingTop: safeTop ? insets.top : 0 }, anim]}>
+    <View style={[styles.base, floating && styles.floating, { paddingTop: safeTop ? insets.top : 0 }]}>
+      <Animated.View pointerEvents="none" style={[styles.back, { left: -side, right: -side }, anim]} />
       {/* `style` goes on an inner view so a screen's own padding can never cancel the status-bar inset. */}
       <View style={style}>{children}</View>
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = createStyles(() => ({
-  base: { borderBottomWidth: StyleSheet.hairlineWidth, zIndex: 10 },
+  base: { zIndex: 10 },
+  back: { position: 'absolute', top: 0, bottom: 0, borderBottomWidth: StyleSheet.hairlineWidth },
   floating: { position: 'absolute', left: 0, right: 0, top: 0 },
 }));

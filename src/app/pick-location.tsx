@@ -17,6 +17,7 @@ import { errorMessage } from '@/features/session/pending-signup';
 import { useSession } from '@/features/session/session';
 import { currentPosition, describePlace, round3 } from '@/features/session/use-locate';
 import { haptic } from '@/lib/haptics';
+import { SHEET_MAX, useCentred } from '@/lib/layout';
 import { colors, gutter, radius, shadow, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -37,6 +38,7 @@ const PRESETS = ['Home', 'Work'] as const;
  */
 export default function PickLocation() {
   const insets = useSafeAreaInsets();
+  const edge = useCentred(SHEET_MAX); // tablets: the bar and the sheet sit in the middle of the map
   const { mode = 'new', id } = useLocalSearchParams<{ mode?: 'new' | 'edit'; id?: string }>();
   const { place, setPlace, user } = useSession();
   // Guests pick an area to browse from; saving it as Home / Work needs an account.
@@ -229,7 +231,7 @@ export default function PickLocation() {
         </Animated.View>
       </View>
 
-      <View style={[styles.top, { paddingTop: insets.top + space[2] }]}>
+      <View style={[styles.top, { left: edge, right: edge, paddingTop: insets.top + space[2] }]}>
         <IconButton icon={ArrowLeft} label="Go back" onPress={() => router.back()} />
         <View style={styles.hint}>
           <Text variant="labelStrong">{editing ? 'Move the map to adjust' : 'Move the map to set the pin'}</Text>
@@ -237,7 +239,7 @@ export default function PickLocation() {
         {editing ? <IconButton icon={Trash2} label={`Delete ${existing.label}`} onPress={askDelete} /> : null}
       </View>
 
-      <KeyboardAvoidingView behavior="padding" style={styles.sheetWrap} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior="padding" style={[styles.sheetWrap, { left: edge, right: edge }]} pointerEvents="box-none">
         <View style={[styles.sheet, { paddingBottom: insets.bottom + space[4] }]}>
           <View style={styles.locateWrap}>
             <IconButton icon={LocateFixed} label="Use my current location" onPress={locateMe} />
@@ -330,7 +332,7 @@ const styles = createStyles(() => ({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  sheetWrap: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  sheetWrap: { position: 'absolute', bottom: 0 },
   labels: { gap: space[2] },
   chips: { flexDirection: 'row', gap: space[2] },
   chip: { flex: 1 },

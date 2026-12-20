@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -20,6 +20,7 @@ import { Wordmark } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useSession } from '@/features/session/session';
+import { SHEET_MAX, useCentred } from '@/lib/layout';
 import { colors, font, gutter, radius, space } from '@/theme/tokens';
 
 type Slide = { key: string; step: string; title: string; body: string; image: number };
@@ -55,8 +56,9 @@ const SLIDES: Slide[] = [
   },
 ];
 
-/** One full-screen photo: fades in as its page arrives, with a slow Ken Burns settle. */
-function Backdrop({ index, image, x, width }: { index: number; image: number; x: SharedValue<number>; width: number }) {
+/** On a window wider than it is tall (a tablet on its side, a Mac) the photo keeps the players in view, not the sky.
+ *  One full-screen photo: fades in as its page arrives, with a slow Ken Burns settle. */
+function Backdrop({ index, image, x, width, wide }: { index: number; image: number; x: SharedValue<number>; width: number; wide: boolean }) {
   const style = useAnimatedStyle(() => {
     const p = x.get() / width;
     return {
@@ -69,13 +71,13 @@ function Backdrop({ index, image, x, width }: { index: number; image: number; x:
   });
   return (
     <Animated.View style={[StyleSheet.absoluteFill, style]} pointerEvents="none">
-      <Image source={image} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top" transition={0} priority={index === 0 ? 'high' : 'normal'} />
+      <Image source={image} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={wide ? { top: '27%', left: '50%' } : 'top'} transition={0} priority={index === 0 ? 'high' : 'normal'} />
     </Animated.View>
   );
 }
 
 /** A page's words: they drift in from the swipe direction and fade, a beat behind the photo. */
-function Copy({ slide, index, x, width }: { slide: Slide; index: number; x: SharedValue<number>; width: number }) {
+function Copy({ slide, index, x, width, edge }: { slide: Slide; index: number; x: SharedValue<number>; width: number; edge: number }) {
   const lead = useAnimatedStyle(() => {
     const p = x.get() / width;
     return {
@@ -91,7 +93,7 @@ function Copy({ slide, index, x, width }: { slide: Slide; index: number; x: Shar
     };
   });
   return (
-    <View style={[styles.page, { width }]}>
+    <View style={[styles.page, { width, paddingHorizontal: edge }]}>
       <Animated.View style={lead}>
         <View style={styles.stepPill}>
           <Text variant="caption" color={colors.charcoal} style={styles.stepText}>
@@ -121,7 +123,7 @@ function Dot({ index, x, width }: { index: number; x: SharedValue<number>; width
 
 /** First run: four full-screen photos you swipe through, then straight into the app (no sign-in needed to browse). */
 export default function Onboarding() {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { completeOnboarding } = useSession();
   const list = useRef<FlatList<Slide>>(null);
@@ -131,6 +133,16 @@ export default function Onboarding() {
     x.set(e.contentOffset.x);
   });
   const last = page >= SLIDES.length - 1;
+  // Tablets: the words and the button stay at a phone-like width in the middle.
+  const edge = useCentred(SHEET_MAX, gutter);
+  // A tablet turned: stay on the same page.
+  const pageRef = useRef(0);
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+  useEffect(() => {
+    list.current?.scrollToOffset({ offset: pageRef.current * width, animated: false });
+  }, [width]);
 
   // `?preview=1` (Profile → View onboarding): just look through it, then go back.
   const { preview } = useLocalSearchParams<{ preview?: string }>();
@@ -148,7 +160,7 @@ export default function Onboarding() {
   return (
     <View style={styles.root}>
       {SLIDES.map((s, i) => (
-        <Backdrop key={s.key} index={i} image={s.image} x={x} width={width} />
+        <Backdrop key={s.key} index={i} image={s.image} x={x} width={width} wide={width > height} />
       ))}
       {/* Keeps the words readable on any photo: clear at the top, near-black at the bottom. */}
       <LinearGradient
@@ -183,11 +195,11 @@ export default function Onboarding() {
             scrollEventThrottle={16}
             onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
             getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-            renderItem={({ item, index }) => <Copy slide={item} index={index} x={x} width={width} />}
+            renderItem={({ item, index }) => <Copy slide={item} index={index} x={x} width={width} edge={edge} />}
           />
         </Animated.View>
 
-        <Animated.View entering={FadeInDown.duration(600).delay(300)} style={[styles.footer, { paddingBottom: insets.bottom + space[4] }]}>
+        <Animated.View entering={FadeInDown.duration(600).delay(300)} style={[styles.footer, { paddingHorizontal: edge, paddingBottom: insets.bottom + space[4] }]}>
           <View style={styles.dots} accessibilityRole="progressbar" accessibilityValue={{ min: 1, max: SLIDES.length, now: page + 1 }}>
             {SLIDES.map((s, i) => (
               <Dot key={s.key} index={i} x={x} width={width} />

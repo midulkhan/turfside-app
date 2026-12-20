@@ -15,6 +15,7 @@ import { VenueCardSkeleton } from '@/components/venue/venue-card-skeleton';
 import { useSaved } from '@/features/api/queries';
 import type { VenueSummary } from '@/features/api/types';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
+import { Columns, inRows, useTurfsAcross } from '@/lib/layout';
 import { colors, gutter, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -38,12 +39,14 @@ export default function SavedTab() {
 }
 
 function Saved() {
-  const listRef = useRef<FlashListRef<VenueSummary>>(null);
+  const listRef = useRef<FlashListRef<VenueSummary[]>>(null);
   useScrollToTop(listRef as never); // tap the active tab again → back to top
   const scrolled = useScrolled();
   const bottom = useTabBarSpace();
   const { data, isPending, isError, error, refetch } = useSaved();
   const pull = usePullToRefresh(refetch);
+  const across = useTurfsAcross();
+  const rows = inRows(data ?? [], across);
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
@@ -56,11 +59,11 @@ function Saved() {
         scrollEventThrottle={16}
         maintainVisibleContentPosition={NO_ANCHOR}
         ref={listRef}
-        data={data ?? []}
-        keyExtractor={(v) => v.id}
+        data={rows}
+        keyExtractor={(r) => r[0].id}
         renderItem={({ item }) => (
           <View style={styles.item}>
-            <VenueCard venue={{ ...item, isSaved: true }} />
+            <Columns items={item} across={across} gap={space[4]} render={(v) => <VenueCard venue={{ ...v, isSaved: true }} />} />
           </View>
         )}
         ListHeaderComponent={

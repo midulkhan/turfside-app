@@ -1,7 +1,8 @@
-import { createContext, Fragment, use, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Appearance, AppState, Platform, StyleSheet } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { Page } from '@/lib/layout';
 import { prefs } from '@/lib/storage';
 
 import * as SystemUI from 'expo-system-ui';
@@ -120,11 +121,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 /**
  * Navigator `screenLayout` that re-mounts a screen's content when the theme changes.
+ * It also keeps pages at a readable width on tablets (`Page`).
  * Pass `keep` for routes that hold a nested navigator (it re-themes its own screens).
  */
 export function themedScreen(scheme: Scheme, keep: string[] = []) {
   return function ThemedScreen({ route, children }: { route: { name: string }; children: ReactElement }): ReactElement {
-    return keep.includes(route.name) ? children : <Fragment key={scheme}>{children}</Fragment>;
+    if (keep.includes(route.name)) return children;
+    return (
+      <Page key={scheme} name={route.name}>
+        {children}
+      </Page>
+    );
   };
 }
 

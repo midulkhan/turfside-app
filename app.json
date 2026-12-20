@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/images/icon.png",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "app.turfsides",
       "associatedDomains": [
         "applinks:turfsides.com"
@@ -17,7 +17,13 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "TurfSides uses your location to show turfs near you.",
         "UIViewControllerBasedStatusBarAppearance": true,
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       }
     },
     "android": {
@@ -94,7 +100,8 @@
           "color": "#161B1D",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "./plugins/with-tablet-rotation"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -6,6 +6,7 @@ import { FullWindowOverlay } from 'react-native-screens';
 
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
+import { ANY_WAY_UP } from '@/lib/layout';
 import { haptic } from '@/lib/haptics';
 import { createStyles } from '@/theme/styles';
 import { colors, radius, space } from '@/theme/tokens';
@@ -68,7 +69,7 @@ export function DialogHost() {
   if (Platform.OS === 'ios') return <FullWindowOverlay>{body}</FullWindowOverlay>;
   if (Platform.OS === 'android')
     return (
-      <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {
+      <Modal visible transparent supportedOrientations={ANY_WAY_UP} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {
           if (d.cancelable) close(d, d.buttons.find((b) => b.style === 'cancel'));
         }}>
         {body}

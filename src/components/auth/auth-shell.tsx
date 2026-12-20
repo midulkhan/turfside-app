@@ -72,6 +72,7 @@ export function AuthShell({ title, subtitle, corner, badge, children, wave = 'a'
           <Path d={d} fill={colors.deep} />
         </Svg>
         <View style={[styles.dark, { paddingBottom: insets.bottom + space[6] }]}>
+          <View style={styles.form}>
           {/* The title sits on the dark side, right above the form it introduces. */}
           <View style={styles.heading}>
             <Text variant="h1" color={colors.textOnDark}>
@@ -82,6 +83,7 @@ export function AuthShell({ title, subtitle, corner, badge, children, wave = 'a'
             </Text>
           </View>
           {children}
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -107,5 +109,7 @@ const styles = createStyles(() => ({
   close: { width: 36, height: 44, justifyContent: 'center', marginLeft: -4 },
   heading: { gap: space[1], marginBottom: space[2] },
   wave: { backgroundColor: colors.authTop, marginTop: -1 },
-  dark: { flex: 1, backgroundColor: colors.deep, paddingHorizontal: gutter, gap: space[4], marginTop: -1 },
+  dark: { flex: 1, backgroundColor: colors.deep, paddingHorizontal: gutter, marginTop: -1 },
+  // Tablets: the form stays at a phone-like width.
+  form: { flex: 1, width: '100%', maxWidth: 480, alignSelf: 'center', gap: space[4] },
 }));

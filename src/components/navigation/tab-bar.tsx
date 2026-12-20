@@ -14,6 +14,7 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
 import { Text } from '@/components/ui/text';
 import { haptic } from '@/lib/haptics';
+import { SHEET_MAX, useCentred } from '@/lib/layout';
 import { colors, radius, shadow, size, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -102,6 +103,7 @@ const TabItem = memo(function TabItem({
  */
 export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const edge = useCentred(SHEET_MAX, space[4]);
   const routes = state.routes.filter((r) => TABS[r.name]);
   const activeIndex = Math.max(
     0,
@@ -115,7 +117,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   }, [activeIndex, position]);
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { bottom: Math.max(insets.bottom, space[3]) }]}>
+    <View pointerEvents="box-none" style={[styles.wrap, { left: edge, right: edge, bottom: Math.max(insets.bottom, space[3]) }]}>
       <View style={[styles.bar, shadow.float]} accessibilityRole="tablist">
         {routes.map((route, i) => {
           const focused = i === activeIndex;
@@ -143,7 +145,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 }
 
 const styles = createStyles(() => ({
-  wrap: { position: 'absolute', left: space[4], right: space[4] },
+  wrap: { position: 'absolute' },
   bar: {
     height: size.tabBar,
     borderRadius: radius.pill,

@@ -9,6 +9,7 @@ import {
   Maximize2,
   MapPin,
   Ticket,
+  ArrowLeft,
   UsersRound,
   X,
 } from 'lucide-react-native';
@@ -102,9 +103,14 @@ export default function BookingTicket() {
   };
   const close = () => (justBooked ? toExplore() : router.back());
 
-  if (isError) {
+  // A ticket already on the phone stays up when a refresh fails (poor signal at the gate).
+  if (isError && !b) {
     return (
-      <View style={[styles.root, { paddingTop: insets.top + space[8] }]}>
+      <View style={[styles.root, { paddingTop: insets.top + space[2] }]}>
+        {/* This page has no swipe back, so there must always be a way out. */}
+        <View style={{ alignItems: 'flex-start', paddingHorizontal: gutter, paddingBottom: space[6] }}>
+          <IconButton icon={ArrowLeft} label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/bookings'))} />
+        </View>
         <ErrorState message={error.message} onRetry={refetch} />
       </View>
     );

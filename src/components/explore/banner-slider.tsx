@@ -1,7 +1,7 @@
 import { useIsFocused } from 'expo-router';
 import { Image } from 'expo-image';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { AppState, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import Animated, {
   interpolate,
   useAnimatedRef,
@@ -11,6 +11,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { usePageWidth } from '@/lib/layout';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -42,7 +43,7 @@ const AUTOPLAY_MS = 4500;
  *  - Endless: after the last banner comes a copy of the first, then a silent jump back.
  */
 export const BannerSlider = memo(function BannerSlider() {
-  const { width } = useWindowDimensions();
+  const width = usePageWidth();
   const cardW = width - gutter * 2;
   const cardH = Math.round(cardW / ASPECT);
   const ref = useAnimatedRef<Animated.ScrollView>();
@@ -77,6 +78,11 @@ export const BannerSlider = memo(function BannerSlider() {
     },
     [ref, width],
   );
+
+  // A tablet turned or a window resized: stay on the same banner.
+  useEffect(() => {
+    ref.current?.scrollTo({ x: page.current * width, animated: false });
+  }, [ref, width]);
 
   useEffect(() => {
     if (!focused || !active || !rest) return;

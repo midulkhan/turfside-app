@@ -6,6 +6,7 @@ import Svg, { Path } from 'react-native-svg';
 import QRCodeCore from 'qrcode/lib/core/qrcode';
 
 import { Text } from '@/components/ui/text';
+import { ANY_WAY_UP } from '@/lib/layout';
 import { radius } from '@/theme/tokens';
 
 const QR_BG = '#FFFFFF';
@@ -68,7 +69,7 @@ export function QRPopup({
   const { width } = useWindowDimensions();
   const size = Math.min(width - 112, 300);
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={visible} transparent supportedOrientations={ANY_WAY_UP} animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={popup.scrim}>
         {/* Tap outside the card to close (a layer behind it, so no button sits inside a button). */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close QR code" />

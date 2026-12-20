@@ -5,6 +5,7 @@ import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-na
 import Animated, { Easing, FadeIn, SlideInLeft, SlideInRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ANY_WAY_UP } from '@/lib/layout';
 import { haptic } from '@/lib/haptics';
 import { dayOfWeekIndex, dhakaToday, formatDay, type DayKey } from '@/lib/time';
 import { colors, radius, shadow, space } from '@/theme/tokens';
@@ -228,7 +229,7 @@ export function CalendarModal({
         : 'Pick one or more dates';
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible transparent supportedOrientations={ANY_WAY_UP} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.root}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrim]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close calendar" />

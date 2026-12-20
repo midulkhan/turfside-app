@@ -23,6 +23,7 @@ import { useLiveExplore } from '@/features/api/realtime';
 import type { Sport, VenueSummary } from '@/features/api/types';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
+import { Columns, inRows, useTurfsAcross } from '@/lib/layout';
 import { dhakaToday } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { colors, gutter, radius, size, space } from '@/theme/tokens';
@@ -40,7 +41,7 @@ const SPORTS: { key: Sport | 'any'; label: string }[] = [
   { key: 'badminton', label: '🏸 Badminton' },
 ];
 
-type Row = { type: 'header'; key: string; title: string; hint?: string } | { type: 'venue'; key: string; venue: VenueSummary };
+type Row = { type: 'header'; key: string; title: string; hint?: string } | { type: 'venue'; key: string; venues: VenueSummary[] };
 
 export default function Explore() {
   const listRef = useRef<FlashListRef<Row>>(null);
@@ -51,6 +52,7 @@ export default function Explore() {
   const { requireAuth } = useAuthGate();
   const day = dhakaToday(); // Explore shows today's availability; the turf page picks other days
   const [sheet, setSheet] = useState<null | 'menu' | 'distance'>(null);
+  const across = useTurfsAcross();
   const [sport, setSport] = useState<Sport | 'any'>('any');
   const scrolled = useScrolled();
   useLiveExplore(day);
@@ -74,15 +76,15 @@ export default function Explore() {
     const out: Row[] = [];
     if (near.length) {
       out.push({ type: 'header', key: 'h-near', title: 'Recommended nearby', hint: `Within ${radiusKm} km` });
-      near.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
+      inRows(near, across).forEach((r) => out.push({ type: 'venue', key: r[0].id, venues: r }));
     }
     if (further.length) {
       // Further turfs simply continue the list; a heading only when nothing is near.
       if (!near.length) out.push({ type: 'header', key: 'h-far', title: 'Closest to you', hint: `Within ${radiusKm} km` });
-      further.forEach((v) => out.push({ type: 'venue', key: v.id, venue: v }));
+      inRows(further, across).forEach((r) => out.push({ type: 'venue', key: r[0].id, venues: r }));
     }
     return out;
-  }, [data, radiusKm, sport]);
+  }, [data, radiusKm, sport, across]);
 
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (item.type === 'header')
@@ -102,10 +104,10 @@ export default function Explore() {
       );
     return (
       <View style={styles.card}>
-        <VenueCard venue={item.venue} />
+        <Columns items={item.venues} across={across} gap={space[4]} render={(v) => <VenueCard venue={v} />} />
       </View>
     );
-  }, []);
+  }, [across]);
 
   const header = (
     <View>

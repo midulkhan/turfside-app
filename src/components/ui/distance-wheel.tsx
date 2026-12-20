@@ -17,8 +17,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ANY_WAY_UP } from '@/lib/layout';
 import { haptic } from '@/lib/haptics';
-import { colors, getScheme, gutter, space, withAlpha } from '@/theme/tokens';
+import { colors, getScheme, gutter, radius, space, withAlpha } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
 import { Button } from './button';
@@ -120,6 +121,11 @@ const Label = memo(function Label({ km, R, a, active }: { km: number; R: number;
 // Real blur needs Android 12+ (RenderNode); older phones get the frosted layer.
 const androidBlur = Platform.OS === 'android' && Number(Platform.Version) >= 31;
 
+/** Tablets: the dial's card. */
+const CARD_W = 440;
+const CARD_H = 720;
+const CARD_INSETS = { top: 8, bottom: 0, left: 0, right: 0 };
+
 /** Hardware back closes the overlay (a Modal would do this for us). */
 function AndroidBack({ onBack }: { onBack: () => void }) {
   useEffect(() => {
@@ -143,9 +149,14 @@ export function DistanceWheel({
   onApply: (km: number) => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const blurTarget = useBlurTarget();
-  const { width, height } = useWindowDimensions();
+  const screen = useWindowDimensions();
+  const safe = useSafeAreaInsets();
+  // A phone: the whole screen. A tablet: the same dial in a card in the middle.
+  const card = screen.width >= 700;
+  const width = card ? CARD_W : screen.width;
+  const height = card ? Math.min(screen.height - 96, CARD_H) : screen.height;
+  const insets = card ? CARD_INSETS : safe;
   const R = Math.round(Math.min(height * 0.42, 380)); // disc radius
   const pointerX = Math.round(width * 0.44); // where the rim (and pointer) sits
   const cy = Math.round(height * 0.47);
@@ -246,6 +257,10 @@ export function DistanceWheel({
         <View style={[StyleSheet.absoluteFill, styles.frost]} />
       )}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.veil]} />
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
+      <View
+        pointerEvents="box-none"
+        style={card ? [styles.card, { width, height, left: (screen.width - width) / 2, top: (screen.height - height) / 2 }] : StyleSheet.absoluteFill}>
       <LinearGradient
         pointerEvents="none"
         colors={[withAlpha(colors.bg, 0.78), withAlpha(colors.bg, 0)]}
@@ -256,8 +271,6 @@ export function DistanceWheel({
         colors={[withAlpha(colors.bg, 0), withAlpha(colors.bg, 0.8)]}
         style={[styles.fadeBottom, { height: insets.bottom + 190 }]}
       />
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-
       {/* the dial */}
       <Animated.View entering={FadeIn.duration(240)} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         <View pointerEvents="none" style={[styles.disc, { left: pointerX, top: cy - R, width: R * 2, height: R * 2, borderRadius: R }]}>
@@ -320,13 +333,14 @@ export function DistanceWheel({
           }}
         />
       </View>
+      </View>
     </>
   );
 
   // iOS: a native modal blurs whatever is underneath.
   if (Platform.OS === 'ios') {
     return (
-      <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <Modal visible={visible} transparent supportedOrientations={ANY_WAY_UP} animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
         <GestureHandlerRootView style={styles.flex}>{content}</GestureHandlerRootView>
       </Modal>
     );
@@ -344,6 +358,14 @@ export function DistanceWheel({
 
 const styles = createStyles(() => ({
   flex: { flex: 1 },
+  card: {
+    position: 'absolute',
+    backgroundColor: colors.bg,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
   frost: { backgroundColor: withAlpha(colors.bg, 0.72) }, // Android: no live blur behind a modal
   veil: { backgroundColor: 'rgba(22,27,29,0.06)' },
   fadeTop: { position: 'absolute', left: 0, right: 0, top: 0 },

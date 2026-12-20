@@ -48,6 +48,7 @@ import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka } from '@/lib/money';
 import { playsLabel } from '@/lib/sports';
 import { calendarDay, formatDay, formatRange } from '@/lib/time';
+import { usePageSide } from '@/lib/layout';
 import { colors, getScheme, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -129,6 +130,7 @@ export default function Checkout() {
   const { holdId, match: matchId } = useLocalSearchParams<{ holdId?: string; match?: string }>();
   const isShare = !!matchId;
   const insets = useSafeAreaInsets();
+  const side = usePageSide(); // tablets: the pay bar reaches both edges of the window
   const qc = useQueryClient();
   const { user } = useSession();
   const hold = useHold(isShare ? undefined : holdId);
@@ -668,7 +670,7 @@ export default function Checkout() {
       )}
 
       {/* Pay bar */}
-      <View style={[styles.payBar, { paddingBottom: Math.max(insets.bottom, space[3]) }]}>
+      <View style={[styles.payBar, { left: -side, right: -side, paddingHorizontal: gutter + side, paddingBottom: Math.max(insets.bottom, space[3]) }]}>
         <Text variant="caption" color={colors.textMuted} align="center">
           By paying you agree to the{' '}
           <Text variant="caption" style={styles.u} accessibilityRole="link" onPress={() => openLegal('terms')}>

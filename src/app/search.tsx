@@ -20,6 +20,7 @@ import type { VenueSummary } from '@/features/api/types';
 import { useSession } from '@/features/session/session';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { dhakaToday } from '@/lib/time';
+import { Columns, inRows, useTurfsAcross } from '@/lib/layout';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
@@ -97,6 +98,8 @@ export default function Search() {
     : enabled && data && !searching && !isError
       ? [...data.near, ...data.further]
       : [];
+  const across = useTurfsAcross();
+  const rows = inRows(results, across);
   const shownQ = local ? typed : q;
   const hasQuery = typed.length >= 2;
   const areas = hasQuery ? KNOWN_AREAS.filter((a) => a.name.toLowerCase().includes(typed)) : KNOWN_AREAS.slice(0, 6);
@@ -133,8 +136,8 @@ export default function Search() {
         onScroll={scrolled.onScroll}
         scrollEventThrottle={16}
         maintainVisibleContentPosition={NO_ANCHOR}
-        data={results}
-        keyExtractor={(v) => v.id}
+        data={rows}
+        keyExtractor={(r) => r[0].id}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={() => !local && hasNextPage && !isFetchingNextPage && fetchNextPage()}
@@ -142,7 +145,7 @@ export default function Search() {
         ListFooterComponent={results.length && !local ? <ListLoader loading={isFetchingNextPage} /> : null}
         renderItem={({ item }) => (
           <View style={styles.item}>
-            <VenueCard venue={item} />
+            <Columns items={item} across={across} gap={space[4]} render={(v) => <VenueCard venue={v} />} />
           </View>
         )}
         ListHeaderComponent={
