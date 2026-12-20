@@ -301,7 +301,7 @@ export type OwnerSettings = { notifications: boolean; twoFactor: boolean; hasEma
 export type DeviceSession = { id: string; device: string; lastActive: number; current: boolean };
 
 // ── Earnings and payouts (poisha) ─────────────────────────────────────────
-export type EarningsRange = '24h' | '7d' | '30d' | '1y';
+export type EarningsRange = 'today' | 'month' | '1y' | 'all';
 export type Payout = {
   id: string;
   status: 'paid' | 'void';

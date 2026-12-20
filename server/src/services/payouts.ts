@@ -142,19 +142,28 @@ const entryOut = (e: EntryRow) => ({
 
 export const RANGES = { '24h': 1, '7d': 7, '30d': 30, '1y': 365 } as const;
 export const earningsQuery = z.object({
-  range: z.enum(['24h', '7d', '30d', '1y']).default('7d'),
+  range: z.enum(['today', 'month', '24h', '7d', '30d', '1y', 'all']).default('7d'),
   venueId: z.string().max(60).optional(),
 });
 
 /**
  * The overview's money card: sales, commission and earnings over the last 24 hours / 7 days /
- * 30 days / 365 days (rolling, up to now), cancellations and what they cost, walk-ins, and the
+ * 30 days / 365 days (rolling, up to now), today / this calendar month so far (Dhaka time) or all
+ * time, cancellations and what they cost, walk-ins, and the
  * payout balance (paid so far, pending for the next payout). The balance is always for all the
  * owner's turfs (payouts are per owner); the rest follows `venueId`.
  */
 export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQuery>, venueIds: string[]) {
   const to = new Date();
-  const from = new Date(to.getTime() - RANGES[f.range] * DAY_MS);
+  const today = dhakaToday(to.getTime());
+  const from =
+    f.range === 'today'
+      ? instant(today, 0)
+      : f.range === 'month'
+        ? instant(`${today.slice(0, 7)}-01`, 0)
+        : f.range === 'all'
+          ? new Date(0)
+          : new Date(to.getTime() - RANGES[f.range] * DAY_MS);
   const [e] = await q<{
     sales: string;
     sales_gross: string;

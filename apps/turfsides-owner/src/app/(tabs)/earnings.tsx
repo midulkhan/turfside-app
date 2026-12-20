@@ -15,10 +15,10 @@ import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 
 const RANGES: { key: EarningsRange; label: string; span: string }[] = [
-  { key: '24h', label: '24 hours', span: 'last 24 hours' },
-  { key: '7d', label: '7 days', span: 'last 7 days' },
-  { key: '30d', label: '30 days', span: 'last 30 days' },
-  { key: '1y', label: '1 year', span: 'last year' },
+  { key: 'today', label: 'Today', span: 'today' },
+  { key: 'month', label: 'This month', span: 'this month' },
+  { key: '1y', label: '1 year', span: 'last 12 months' },
+  { key: 'all', label: 'All time', span: 'all time' },
 ];
 
 /**
@@ -29,7 +29,7 @@ export default function EarningsScreen() {
   const { c } = useTheme();
   const qc = useQueryClient();
   const { filterId } = useVenue();
-  const [range, setRange] = useState<EarningsRange>('7d');
+  const [range, setRange] = useState<EarningsRange>('today');
   const q = useEarnings(range, filterId);
   const owner = useIsOwner(); // where payouts go is the owner's alone (not staff with full access)
   const pending = useEntries('pending');

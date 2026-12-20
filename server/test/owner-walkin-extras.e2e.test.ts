@@ -70,6 +70,16 @@ d('walk-in balance and reminders', () => {
     const pass = (await call('GET', `/v1/owner/bookings/${id}/ticket`, undefined, o.accessToken)).json.pass;
     expect((await call('POST', '/v1/passes/verify', { token: pass }, o.accessToken)).json.booking).toMatchObject({ total: 200_000, paid: 50_000, dueAtVenue: 150_000, payMode: 'partial' });
 
+    // Earnings for today and this month: from 12:00 AM in Dhaka (today's, or the 1st's) up to now.
+    const midnight = new Date(Date.parse(`${new Date(Date.now() + DHAKA).toISOString().slice(0, 10)}T00:00:00Z`) - DHAKA).toISOString();
+    const today = (await call('GET', '/v1/owner/earnings?range=today', undefined, o.accessToken)).json;
+    expect(today).toMatchObject({ range: 'today', from: midnight, walkins: { bookings: 1, amount: 200_000 } });
+    const all = (await call('GET', '/v1/owner/earnings?range=all', undefined, o.accessToken)).json;
+    expect(all).toMatchObject({ range: 'all', walkins: { bookings: 1, amount: 200_000 } });
+    const month = (await call('GET', '/v1/owner/earnings?range=month', undefined, o.accessToken)).json;
+    const first = new Date(Date.parse(`${new Date(Date.now() + DHAKA).toISOString().slice(0, 7)}-01T00:00:00Z`) - DHAKA).toISOString();
+    expect(month).toMatchObject({ range: 'month', from: first, walkins: { bookings: 1, amount: 200_000 } });
+
     const c1 = await call('POST', `/v1/owner/bookings/${id}/collect`, { amount: 1000 }, o.accessToken);
     expect(c1.status, JSON.stringify(c1.json)).toBe(200);
     expect(c1.json.balance).toEqual({ total: 2000, paid: 1500, due: 500 });
