@@ -18,4 +18,3 @@ npx eas-cli@latest build -p android --profile production
   `GOOGLE_MAPS_ANDROID_API_KEY`. Without it the map does not work.
 - The version is already set: 1.0.1, version code 10.
 - When it finishes, download the `.aab` and upload it to Play Console > Closed testing.
-  This keystore is accepted only until 22 December 2026, 2:21 PM (Dhaka time).
