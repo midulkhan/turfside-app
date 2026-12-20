@@ -32,8 +32,8 @@ const schema = z.object({
   DATABASE_URL: z.string().optional(),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(20).default(5),
   DB_SSL: bool.default(true),
-  /** Refuse a database that can't prove its identity. First release reports only; see /health dbCertificate. */
-  DB_SSL_VERIFY: bool.default(false),
+  /** Refuse a database that can't prove its identity (lib/db-tls). Only turn off in an emergency; /health shows dbCertificate. */
+  DB_SSL_VERIFY: bool.default(true),
 
   JWT_SECRET: z.string().min(32).optional(),
   PASS_SECRET: z.string().min(32).optional(),

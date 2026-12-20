@@ -156,7 +156,9 @@ const MIN_RESULTS = 5;
 
 export async function buildApp() {
   const app = Fastify({
-    trustProxy: config.TRUST_PROXY, // behind cPanel's Apache/Passenger proxy
+    // Behind cPanel's Apache/Passenger on the same machine: believe that one hop about the caller's
+    // address, and nothing the caller may have written in front of it.
+    trustProxy: config.TRUST_PROXY ? (_addr: string, hop: number) => hop === 0 : false,
     bodyLimit: 32 * 1024,
     logger: {
       level: isProd ? 'info' : 'debug',
@@ -224,7 +226,7 @@ export async function buildApp() {
     if (!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY) return published ? 'needs SUPABASE_URL + SUPABASE_ANON_KEY' : 'not_configured';
     return published ? 'ok' : 'slot_updates not in supabase_realtime publication';
   };
-  app.get('/health', async (req) => {
+  app.get('/health', async () => {
     const dbQueries = dbStats.queries; // before this check's own queries
     let db = 'not_configured';
     if (config.DATABASE_URL) db = await one('select 1 ok')
@@ -239,7 +241,6 @@ export async function buildApp() {
       env: config.NODE_ENV,
       db,
       dbCertificate,
-      seenAs: req.ips, // the caller's own address as it reaches us: how many proxies to trust
       schema: schema.state === 'error' ? `error: ${schema.error}` : schema.state,
       cache: `${cacheBackend}:${(await pingCache()) ? 'ok' : 'error'}`,
       cacheStats: { ...cacheStats(), dbQueries },

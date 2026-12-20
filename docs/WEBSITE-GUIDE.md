@@ -293,6 +293,9 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
 
 ### 6.4 Rate limits
 - Global: `RATE_LIMIT_PER_MIN` per IP (default 120; check cPanel env). Many Bangladeshi users share carrier IPs.
+- Address ceiling over all routes together, whatever token or install id is sent: `IP_CEILING_PER_MIN`
+  (default 10x `RATE_LIMIT_PER_MIN`). Server-side rendering calls the API from a few Vercel addresses: raise it if
+  the website gets busy.
 - Auth routes: `AUTH_RATE_LIMIT` (default 10/min). Explore: 60/min per session.
 - Per-session limits key on the bearer token; **guests** are keyed on `X-Install-Id` (a UUID; the website should
   generate one per browser and keep it in a first-party cookie or localStorage). Without it, guests fall back to IP.
