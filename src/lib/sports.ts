@@ -19,6 +19,9 @@ export function sportsLine(v: HasSports): string {
     .join(' · ');
 }
 
+/** Tickets and checkout: the pitch size ("5-a-side"), or the sports at a turf without football. */
+export const playsLabel = (v: HasSports): string => footballFormats(v)[0] ?? sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ');
+
 /** Turf page kicker: "FOOTBALL · 5-A-SIDE / 7-A-SIDE · CRICKET". */
 export function sportsKicker(v: HasSports): string {
   const sizes = footballFormats(v);

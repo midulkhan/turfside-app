@@ -36,6 +36,7 @@ import { useBooking } from '@/features/api/queries';
 import type { OtherTicket } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
+import { playsLabel } from '@/lib/sports';
 import { ticketTimes, timesText } from '@/lib/ticket-times';
 import { formatDuration, formatRange, onCalendar, weekday, dayOfMonth } from '@/lib/time';
 import { colors, gutter, radius, space } from '@/theme/tokens';
@@ -147,13 +148,11 @@ export default function BookingTicket() {
             <View>
               <TicketSurface fill={colors.surface} stroke={colors.border} radius={radius.lg} notch={13} style={styles.ticket}>
                 <Photo source={b.venue.photo} style={styles.photo} />
-                {b ? (
-                  <View style={styles.formatBadge}>
-                    <Text variant="labelStrong" color={colors.textOnDark}>
-                      {b.venue.formats[0]}
-                    </Text>
-                  </View>
-                ) : null}
+                <View style={styles.formatBadge}>
+                  <Text variant="labelStrong" color={colors.textOnDark}>
+                    {playsLabel(b.venue)}
+                  </Text>
+                </View>
                 <View style={styles.ticketBody}>
                   <View style={styles.titleRow}>
                     <Text variant="h3" style={[styles.venueName, styles.flex]} numberOfLines={2}>
@@ -203,14 +202,18 @@ export default function BookingTicket() {
                   <View style={styles.flex}>
                     <View style={styles.passBadge}>
                       <Text variant="caption" style={styles.passBadgeText}>
-                        YOUR ENTRY PASS
+                        {b.passToken ? 'YOUR ENTRY PASS' : 'BOOKING CODE'}
                       </Text>
                     </View>
                     <Text variant="h2" color={colors.textOnDark} style={styles.code} adjustsFontSizeToFit numberOfLines={1}>
                       {b?.code ?? ' '}
                     </Text>
                     <Text variant="label" color={colors.textOnDarkMuted}>
-                      Show this code at reception
+                      {b.passToken
+                        ? 'Show this code at reception'
+                        : b.status === 'cancelled'
+                          ? 'This booking was cancelled'
+                          : 'This game is over'}
                     </Text>
                   </View>
                   <View style={styles.passRule} />

@@ -53,9 +53,9 @@ export function SideMenu({ visible, onClose }: { visible: boolean; onClose: () =
   );
 
   const askLogout = () =>
-    Alert.alert('Log out?', 'You can sign back in any time.', [
+    Alert.alert('Sign out?', 'You can sign back in any time.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Logout', style: 'destructive', onPress: () => go(() => signOut()) },
+      { text: 'Sign out', style: 'destructive', onPress: () => go(() => signOut()) },
     ]);
 
   return (
@@ -94,7 +94,7 @@ export function SideMenu({ visible, onClose }: { visible: boolean; onClose: () =
                 <LogOut size={17} color="#FFFFFF" strokeWidth={2} />
               </View>
               <Text variant="bodyStrong" style={styles.flex}>
-                Logout
+                Sign out
               </Text>
             </Pressable>
           ) : (

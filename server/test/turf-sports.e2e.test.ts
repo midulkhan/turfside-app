@@ -81,5 +81,11 @@ d('turf sports', () => {
     expect(await ex('cricket')).not.toContain(old.id);
     expect(await ex('football')).toContain(old.id);
     expect(await ex('football')).not.toContain(multi.json.id);
+
+    // Checkout says what the turf is booked for too (the app shows "Cricket", not a football pitch size).
+    const p = await newUser('player');
+    const hold = await call('POST', '/v1/holds', { slotId: `${multi.json.id}:${dayIn(1)}:600` }, p.accessToken, { 'Idempotency-Key': randomUUID() });
+    expect(hold.status, JSON.stringify(hold.json)).toBe(200);
+    expect(hold.json.venue.sports).toEqual(['cricket', 'badminton']);
   });
 });

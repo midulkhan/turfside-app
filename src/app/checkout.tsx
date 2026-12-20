@@ -46,6 +46,7 @@ import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka } from '@/lib/money';
+import { playsLabel } from '@/lib/sports';
 import { calendarDay, formatDay, formatRange } from '@/lib/time';
 import { colors, getScheme, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
@@ -168,7 +169,7 @@ export default function Checkout() {
           photo: hold.data.venue.photo,
           name: hold.data.venue.name,
           place: `${hold.data.venue.area}, ${hold.data.venue.city}`,
-          format: hold.data.venue.formats[0],
+          format: playsLabel(hold.data.venue),
           slots: hold.data.slots ?? [{ id: '', day: hold.data.day, start: hold.data.start, end: hold.data.end }],
           lines: hold.data.lines,
           total: hold.data.total,

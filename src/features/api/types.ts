@@ -99,7 +99,7 @@ export type QuoteLine = { label: string; detail?: string; amount: Poisha };
 export type Hold = {
   holdId: string;
   expiresAt: number;
-  venue: Pick<VenueDetail, 'id' | 'name' | 'area' | 'city' | 'photo' | 'formats'>;
+  venue: Pick<VenueDetail, 'id' | 'name' | 'area' | 'city' | 'photo' | 'formats' | 'sports'>;
   /** Every slot in this order (one turf, possibly several days). Older servers omit it. */
   slots?: { id: string; day: DayKey; start: number; end: number; price?: Poisha }[];
   /** First slot (kept for older code paths). */
@@ -124,7 +124,7 @@ export type OtherTicket = { id: string; code: string; day: DayKey; start: number
 export type Booking = {
   id: string;
   code: string; // human code shown at reception
-  venue: Pick<VenueDetail, 'id' | 'name' | 'area' | 'city' | 'photo' | 'formats' | 'latitude' | 'longitude'>;
+  venue: Pick<VenueDetail, 'id' | 'name' | 'area' | 'city' | 'photo' | 'formats' | 'sports' | 'latitude' | 'longitude'>;
   day: DayKey;
   start: number;
   end: number;

@@ -172,6 +172,7 @@ export default function VenueScreen() {
   const [visited, setVisited] = useState<Record<Tab, boolean>>({ book: true, details: false, reviews: false });
   // Lime underline slides on the UI thread the instant you tap, independent of React rendering.
   const tabX = useRef<Partial<Record<Tab, { x: number; w: number }>>>({});
+  const scrollY = useSharedValue(0);
   const lineX = useSharedValue(0);
   const lineW = useSharedValue(0);
   const moveLine = (t: Tab, animate: boolean) => {
@@ -183,14 +184,18 @@ export default function VenueScreen() {
     lineW.set(slide ? withTiming(m.w, cfg) : m.w);
   };
   const lineStyle = useAnimatedStyle(() => ({ width: lineW.get(), transform: [{ translateX: lineX.get() }] }));
-  // Switching tabs never shrinks the page under your thumb: the new tab starts at least as
-  // tall as the one it replaces, so the scroll position (and the tab bar) stay exactly put.
+  // Switching tabs never shrinks the page under your thumb: the new tab is at least tall enough
+  // to fill down to the bottom of the screen, so the scroll position (and the tab bar) stay put.
+  // No taller, or a short tab would end in a long empty page.
   const tabH = useRef(0);
+  const contentH = useRef(0);
+  const viewH = useRef(0);
   const [tabMinH, setTabMinH] = useState(0);
   const setTab = (t: Tab) => {
     if (t === tab) return;
     moveLine(t, true);
-    setTabMinH(tabH.current);
+    const below = Math.max(0, contentH.current - scrollY.get() - viewH.current);
+    setTabMinH(Math.max(0, tabH.current - below));
     setVisited((v) => (v[t] ? v : { ...v, [t]: true }));
     setTabRaw(t);
   };
@@ -365,8 +370,7 @@ export default function VenueScreen() {
   // Header goes white (and shows the name) once the photo has scrolled under it.
   const barAt = heroH - insets.top - HERO_BTN - space[4];
   const scrolled = useScrolled(barAt);
-  // Scroll tracked on the UI thread: drives the photo parallax and flips the header past `barAt`.
-  const scrollY = useSharedValue(0);
+  // Scroll (`scrollY`) tracked on the UI thread: drives the photo parallax and flips the header past `barAt`.
   const pastBar = useSharedValue(false);
   const setPast = scrolled.setPast;
   const onScroll = useAnimatedScrollHandler((e) => {
@@ -424,6 +428,12 @@ export default function VenueScreen() {
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}
+        onLayout={(e) => {
+          viewH.current = e.nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_, h) => {
+          contentH.current = h;
+        }}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}>
         {/* ── Gallery (full-bleed, parallax) ──────────────────── */}
@@ -488,7 +498,7 @@ export default function VenueScreen() {
                 <View style={[styles.metaRow, styles.metaRowTop]}>
                   <MapPin size={16} color={colors.textMuted} strokeWidth={1.7} style={styles.metaIconTop} />
                   <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.address]}>
-                    {v.shortAddress} · {distance} radius
+                    {v.shortAddress} · {distance} away
                   </Text>
                   <Pressable accessibilityRole="link" onPress={openMap} hitSlop={8} style={styles.mapLink}>
                     <Text variant="labelStrong">Map</Text>
@@ -1067,6 +1077,9 @@ const Timeline = memo(function Timeline({
   );
 });
 
+/** A turf that closes when it opens never closes: "Daily, 6:00 AM – 6:00 AM" reads as a mistake. */
+const hoursText = (h: string) => (/^Daily, (.+) – \1$/.test(h) ? 'Open 24 hours, every day' : h);
+
 const DetailsTab = memo(function DetailsTab({ v, onDirections }: { v: VenueDetail; onDirections: () => void }) {
   return (
     <View style={styles.gap}>
@@ -1077,7 +1090,7 @@ const DetailsTab = memo(function DetailsTab({ v, onDirections }: { v: VenueDetai
         </Text>
         <View style={[styles.row, styles.mtSm]}>
           <CalendarDays size={18} color={colors.ink} strokeWidth={1.8} />
-          <Text variant="label">{v.openingHours}</Text>
+          <Text variant="label">{hoursText(v.openingHours)}</Text>
         </View>
       </Card>
       <Card style={styles.gapSm}>

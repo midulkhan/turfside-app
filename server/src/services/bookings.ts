@@ -12,7 +12,7 @@ import { signPass, signPass2 } from '../lib/tokens';
 import { sendCancelEmail } from './booking-emails';
 import { onBookingCancelled } from './matches';
 import { sameTicket, ticketSlots, ticketStatus, timesOf, walkinDue } from './ticket-groups';
-import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules } from './venues';
+import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules, venueSports } from './venues';
 import { venueAddons } from './addons';
 import { promoOf, repriceAfterChange } from './promos';
 
@@ -172,7 +172,7 @@ async function holdShape(o: OrderRow) {
   return {
     holdId: o.id,
     expiresAt: o.hold_expires_at ? new Date(o.hold_expires_at).getTime() : Date.now(),
-    venue: { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats },
+    venue: { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats, sports: venueSports(v) },
     // A slot's own price (before any promo code; the code is its own line).
     slots: slots.map((b) => ({ id: `${v.id}:${b.day}:${b.start_min}`, day: b.day, start: b.start_min, end: b.end_min, price: b.list_price == null ? Number(b.total) : Number(b.list_price) })),
     day: first?.day ?? dhakaToday(),
@@ -467,7 +467,7 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     id: b.id,
     code: b.code,
     venue: v
-      ? { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats, latitude: v.lat, longitude: v.lng }
+      ? { id: v.id, name: v.name, area: v.area, city: v.city, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null, formats: v.formats, sports: venueSports(v), latitude: v.lat, longitude: v.lng }
       : { id: b.venue_id, name: 'Turf', area: '', city: '', photo: null, formats: [], latitude: 0, longitude: 0 },
     day: times[0]!.day,
     start,
