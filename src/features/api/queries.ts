@@ -6,7 +6,7 @@ import type { DayKey } from '@/lib/time';
 
 import * as api from './client';
 import { beginSaved, endSaved } from './saved-store';
-import type { Booking, BookingFilter, BookingPage, DaySlots, SlotStatus, ExploreParams, ExploreResult, Match, MatchFeedParams, MatchManage, Page, SavedPlace, SavedPlaceInput, VenueDetail, VenueSummary } from './types';
+import type { Booking, BookingFilter, BookingPage, DaySlots, SlotStatus, ExploreParams, ExploreResult, Match, MatchFeedParams, MatchManage, Page, ReportReason, ReviewSummary, SavedPlace, SavedPlaceInput, VenueDetail, VenueSummary } from './types';
 import { ApiError } from './types';
 
 /**
@@ -250,6 +250,17 @@ export function useSaveReview(venueId: string) {
       void qc.invalidateQueries({ queryKey: qk.reviews(venueId) });
       void qc.invalidateQueries({ queryKey: qk.venue(venueId) });
       void qc.invalidateQueries({ queryKey: ['explore'] }); // card ratings
+    },
+  });
+}
+
+/** Report a review: it leaves this player's list at once. */
+export function useReportReview(venueId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: { reviewId: string; reason: ReportReason }) => api.reportReview(venueId, b.reviewId, b.reason),
+    onSuccess: (_r, b) => {
+      qc.setQueryData<ReviewSummary>(qk.reviews(venueId), (d) => d && { ...d, items: d.items.filter((r) => r.id !== b.reviewId) });
     },
   });
 }

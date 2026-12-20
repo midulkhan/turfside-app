@@ -20,10 +20,10 @@ export const reviewsCacheKey = publicKey;
 export async function publicReviews(venueId: string) {
   return cached(publicKey(venueId), 3600, async () => {
     const [agg, hist, items] = await Promise.all([
-      one<{ average: string | null; count: number }>('select round(avg(rating)::numeric, 1) average, count(*)::int count from reviews where venue_id = $1', [venueId]),
-      q<{ rating: number; n: number }>('select rating, count(*)::int n from reviews where venue_id = $1 group by rating', [venueId]),
+      one<{ average: string | null; count: number }>('select round(avg(rating)::numeric, 1) average, count(*)::int count from reviews where venue_id = $1 and hidden_at is null', [venueId]),
+      q<{ rating: number; n: number }>('select rating, count(*)::int n from reviews where venue_id = $1 and hidden_at is null group by rating', [venueId]),
       q<{ id: string; author_name: string; rating: number; created_at: Date; updated_at: Date; body: string; owner_reply: string | null; owner_reply_at: Date | null }>(
-        'select id, author_name, rating, created_at, updated_at, body, owner_reply, owner_reply_at from reviews where venue_id = $1 order by updated_at desc limit 30',
+        'select id, author_name, rating, created_at, updated_at, body, owner_reply, owner_reply_at from reviews where venue_id = $1 and hidden_at is null order by updated_at desc limit 30',
         [venueId],
       ),
     ]);

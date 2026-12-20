@@ -74,6 +74,7 @@ export type VenueDeals = { promos: TurfPromo[]; extras: { name: string; price: P
 /** reply: the turf's answer to the review, if they wrote one. */
 export type ReviewReply = { text: string; at: number };
 export type Review = { id: string; author: string; rating: number; at: number; text: string; reply?: ReviewReply | null };
+export type ReportReason = 'abuse' | 'spam' | 'false' | 'other';
 /** `canReview`: signed in, played here, not reviewed yet. `mine`: your own review (final once posted). */
 export type MyReview = { id: string; rating: number; text: string; at: number; reply?: ReviewReply | null };
 export type ReviewSummary = {

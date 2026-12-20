@@ -65,6 +65,7 @@ import m060 from '../db/migrations/060_no_show_pay_method.sql';
 import m061 from '../db/migrations/061_venue_sports.sql';
 import m062 from '../db/migrations/062_rls_all.sql';
 import m063 from '../db/migrations/063_staff_access.sql';
+import m064 from '../db/migrations/064_review_reports.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -130,6 +131,7 @@ const MIGRATIONS: [string, string][] = [
   ['061_venue_sports', m061],
   ['062_rls_all', m062],
   ['063_staff_access', m063],
+  ['064_review_reports', m064],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

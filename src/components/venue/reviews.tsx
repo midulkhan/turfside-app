@@ -1,4 +1,4 @@
-import { MessageSquareText, Star } from 'lucide-react-native';
+import { Flag, MessageSquareText, Star } from 'lucide-react-native';
 import { memo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -11,13 +11,20 @@ import { Sheet } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { ErrorState } from '@/components/ui/states';
-import { useSaveReview } from '@/features/api/queries';
-import type { ReviewSummary } from '@/features/api/types';
+import { useReportReview, useSaveReview } from '@/features/api/queries';
+import type { ReportReason, Review, ReviewSummary } from '@/features/api/types';
+import { useAuthGate } from '@/features/session/auth-gate';
 import { haptic } from '@/lib/haptics';
 import { colors, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
 const GOLD = '#F5B301';
+const REASONS: [ReportReason, string][] = [
+  ['abuse', 'Rude or abusive'],
+  ['spam', 'Spam or advertising'],
+  ['false', 'Fake or untrue'],
+  ['other', 'Something else'],
+];
 const WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 
 function ago(at: number, now: number) {
@@ -59,6 +66,8 @@ export const ReviewsTab = memo(function ReviewsTab({
 }) {
   const [now] = useState(() => Date.now());
   const [writing, setWriting] = useState(false);
+  const [reporting, setReporting] = useState<Review | null>(null);
+  const { requireAuth } = useAuthGate();
   if (!data && error) return <ErrorState message={error.message || 'Could not load reviews.'} onRetry={onRetry ?? (() => {})} />;
   if (loading || !data) return <Skeleton height={180} r={radius.lg} />;
   const max = Math.max(...Object.values(data.histogram), 1);
@@ -136,6 +145,13 @@ export const ReviewsTab = memo(function ReviewsTab({
               </Text>
             </View>
             <Stars value={r.rating} size={13} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Report the review by ${r.author}`}
+              hitSlop={12}
+              onPress={() => requireAuth('Sign in to report this review', () => setReporting(r))}>
+              <Flag size={16} color={colors.textMuted} strokeWidth={1.8} />
+            </Pressable>
           </View>
           {r.text ? (
             <Text variant="label" color={colors.textMuted}>
@@ -153,6 +169,7 @@ export const ReviewsTab = memo(function ReviewsTab({
       ) : null}
 
       <ReviewSheet venueId={venueId} visible={writing} onClose={() => setWriting(false)} />
+      <ReportSheet venueId={venueId} review={reporting} onClose={() => setReporting(null)} />
     </View>
   );
 });
@@ -221,6 +238,50 @@ function ReviewSheet({ venueId, visible, onClose }: { venueId: string; visible: 
           maxLength={1000}
         />
         <Button label="Post review" onPress={submit} loading={save.isPending} disabled={!rating} />
+      </View>
+    </Sheet>
+  );
+}
+
+/** Why a review is being reported. It leaves this player's list; TurfSides decides about everyone's. */
+function ReportSheet({ venueId, review, onClose }: { venueId: string; review: Review | null; onClose: () => void }) {
+  const report = useReportReview(venueId);
+  const send = (reason: ReportReason) => {
+    if (!review || report.isPending) return;
+    report.mutate(
+      { reviewId: review.id, reason },
+      {
+        onSuccess: () => {
+          haptic.success();
+          onClose();
+          Alert.alert('Thanks for telling us', 'You won’t see this review any more. We check reports within 24 hours and remove what breaks our rules.');
+        },
+        onError: (e) => {
+          haptic.error();
+          Alert.alert('Report not sent', e.message);
+        },
+      },
+    );
+  };
+  return (
+    <Sheet visible={!!review} onClose={onClose}>
+      <View style={styles.sheet}>
+        <View style={styles.sheetHead}>
+          <Text variant="h2">Report this review</Text>
+          <Text variant="label" color={colors.textMuted}>
+            What’s wrong with it? The writer won’t know who reported it.
+          </Text>
+        </View>
+        {REASONS.map(([id, label]) => (
+          <Button
+            key={id}
+            label={label}
+            variant="outline"
+            onPress={() => send(id)}
+            loading={report.isPending && report.variables?.reason === id}
+            disabled={report.isPending}
+          />
+        ))}
       </View>
     </Sheet>
   );

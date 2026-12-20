@@ -46,6 +46,7 @@ import { blockToAdmit, ticketSlots, timesOf, tooEarly } from './services/ticket-
 import * as owner from './services/owner';
 import * as matches from './services/matches';
 import * as reviews from './services/reviews';
+import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
 import { registerAdminRoutes } from './routes/admin';
 import { registerOwnerRoutes } from './routes/owner';
@@ -672,7 +673,29 @@ export async function buildApp() {
     const { id } = req.params as { id: string };
     await getVenueRow(id); // 404 for unknown turfs
     const pub = await reviews.publicReviews(id);
-    return req.user ? { ...pub, ...(await reviews.myReviewState(req.user.userId, id)) } : { ...pub, canReview: false, mine: null };
+    if (!req.user) return { ...pub, canReview: false, mine: null };
+    const [state, reported] = await Promise.all([reviews.myReviewState(req.user.userId, id), reviewReports.reportedBy(req.user.userId, id)]);
+    return { ...pub, items: pub.items.filter((r) => !reported.has(r.id)), ...state };
+  });
+  app.post('/v1/venues/:id/reviews/:reviewId/report', { preHandler: requireUser, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
+    const { id, reviewId } = req.params as { id: string; reviewId: string };
+    const { reason } = parse(z.object({ reason: z.enum(['abuse', 'spam', 'false', 'other']) }), req.body);
+    return reviewReports.reportReview(req.user!.userId, id, reviewId, reason);
+  });
+  // The link in the report email: look, then remove or keep (signed link, no account needed).
+  const reportLimit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+  app.get('/review-report/:id/:sig', reportLimit, async (req, reply) => {
+    const { id, sig } = req.params as { id: string; sig: string };
+    const page = await reviewReports.reportPage(id, sig);
+    reply.code(page.status).headers(reviewReports.REPORT_PAGE_HEADERS).type('text/html; charset=utf-8');
+    return page.html;
+  });
+  app.post('/review-report/:id/:sig', reportLimit, async (req, reply) => {
+    const { id, sig } = req.params as { id: string; sig: string };
+    const act = parse(z.object({ do: z.enum(['remove', 'keep']) }), req.query).do;
+    const page = await reviewReports.reportPage(id, sig, act);
+    reply.code(page.status).headers(reviewReports.REPORT_PAGE_HEADERS).type('text/html; charset=utf-8');
+    return page.html;
   });
   app.put('/v1/venues/:id/reviews/mine', { preHandler: requireUser, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
     const { id } = req.params as { id: string };
@@ -811,7 +834,7 @@ export async function buildApp() {
     return { ok: true };
   });
   if (config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production') {
-    app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests }));
+    app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests, reports: reviewReports.reportEmailsForTests }));
     // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
     app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
   }

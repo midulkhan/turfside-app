@@ -73,6 +73,8 @@ const schema = z.object({
   SENDER_API_URL: z.string().url().default('https://api.sender.net/v2'),
   EMAIL_FROM: z.string().email().default('noreply@turfsides.com'),
   EMAIL_FROM_NAME: z.string().default('TurfSides'),
+  /** Who hears about reported reviews (each email has links to remove or keep the review). */
+  REPORTS_EMAIL: z.string().email().default('support@turfsides.com'),
 
   BKASH_MODE: z.enum(['off', 'simulate', 'sandbox', 'live']).default('off'),
   BKASH_APP_KEY: z.string().optional(),

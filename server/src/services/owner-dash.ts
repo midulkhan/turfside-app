@@ -1324,7 +1324,7 @@ export async function stats(ownerId: string, f: z.infer<typeof statsQuery>) {
       [venues, f.from, f.to],
     ),
     one<{ rating: string | null; reviews: number }>(
-      `select round(avg(rating)::numeric, 1)::text rating, count(*)::int reviews from reviews where venue_id = any($1::text[])`,
+      `select round(avg(rating)::numeric, 1)::text rating, count(*)::int reviews from reviews where venue_id = any($1::text[]) and hidden_at is null`,
       [venues],
     ),
     q<{
@@ -1439,12 +1439,12 @@ export async function listReviews(ownerId: string, venueId: string | undefined, 
     owner_reply_at: Date | null;
   }>(
     `select r.id, r.venue_id, v.name venue_name, r.author_name, r.rating, r.body, r.created_at, r.owner_reply, r.owner_reply_at
-       from reviews r join venues v on v.id = r.venue_id where r.venue_id = any($1::text[])
+       from reviews r join venues v on v.id = r.venue_id where r.venue_id = any($1::text[]) and r.hidden_at is null
       order by r.created_at desc offset $2 limit 31`,
     [venues, cursor],
   );
   const dist = await q<{ rating: number; n: number }>(
-    'select rating, count(*)::int n from reviews where venue_id = any($1::text[]) group by 1',
+    'select rating, count(*)::int n from reviews where venue_id = any($1::text[]) and hidden_at is null group by 1',
     [venues],
   );
   return {
@@ -1813,7 +1813,7 @@ export async function notifications(ownerId: string, limit = 40, viewerId = owne
        select 'r:' || r.id, 'review', r.created_at, r.venue_id, v.name, 'New ' || r.rating || '★ review',
               r.author_name || coalesce(': ' || nullif(left(r.body, 120), ''), ''), r.id::text
          from reviews r join venues v on v.id = r.venue_id
-        where r.venue_id = any($1::text[]) and r.created_at > now() - interval '30 days'
+        where r.venue_id = any($1::text[]) and r.hidden_at is null and r.created_at > now() - interval '30 days'
        union all
        select 't:' || x.id, 'tournament', x.created_at, t.venue_id, v.name, 'Team registered',
               x.name || ' joined ' || t.title, t.id::text

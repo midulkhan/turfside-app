@@ -37,6 +37,7 @@ import type {
   SavedPlace,
   SavedPlaceInput,
   UploadTicket,
+  ReportReason,
   ReviewSummary,
   User,
   VenueDetail,
@@ -123,6 +124,10 @@ export const getReviews = (venueId: string, signal?: AbortSignal) =>
 /** Post your review, once (only after you've played there). */
 export const saveReview = (venueId: string, b: { rating: number; text: string }) =>
   request<{ canReview: boolean; mine: MyReview | null }>('PUT', `/v1/venues/${enc(venueId)}/reviews/mine`, { auth: 'required', body: b });
+
+/** Report someone's review to TurfSides. It's no longer shown to you; the team decides about the rest. */
+export const reportReview = (venueId: string, reviewId: string, reason: ReportReason) =>
+  request<{ ok: true }>('POST', `/v1/venues/${enc(venueId)}/reviews/${enc(reviewId)}/report`, { auth: 'required', body: { reason } });
 
 export const getSaved = (signal?: AbortSignal) => request<VenueSummary[]>('GET', '/v1/me/saved', { auth: 'required', signal });
 
