@@ -89,7 +89,33 @@ const THEMES: { value: ThemePref; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ];
 
-/** Guests see a sign-in prompt; members see their profile. */
+/** Help and the legal pages: the same rows for guests and members. */
+function SupportRows() {
+  return (
+    <>
+      <Row icon={CircleHelp} label="Help & support" detail="WhatsApp" onPress={openWhatsAppSupport} />
+      <Divider />
+      <Row icon={FileText} label="Terms of Use" onPress={() => openLegal('terms')} />
+      <Divider />
+      <Row icon={FileText} label="Privacy Policy" onPress={() => openLegal('privacy')} />
+      <Divider />
+      <Row icon={FileText} label="Refund & Cancellation" onPress={() => openLegal('refund')} />
+    </>
+  );
+}
+
+function AppVersion() {
+  return (
+    <View style={styles.footer}>
+      <LogoMark height={22} />
+      <Text variant="caption" color={colors.textSubtle}>
+        Version {Constants.expoConfig?.version ?? '1.0.0'}
+      </Text>
+    </View>
+  );
+}
+
+/** Guests see a sign-in prompt, help and the legal pages; members see their profile. */
 export default function ProfileTab() {
   const { user } = useSession();
   if (!user)
@@ -100,6 +126,15 @@ export default function ProfileTab() {
         heading="Your TurfSides account"
         body="Sign in to manage your profile, places, notifications and security."
         why="Sign in to your account"
+        footer={
+          <View style={styles.guest}>
+            <Overline>Support</Overline>
+            <Card padded={false}>
+              <SupportRows />
+            </Card>
+            <AppVersion />
+          </View>
+        }
       />
     );
   return <Profile />;
@@ -238,13 +273,7 @@ function Profile() {
 
         <Overline>Support</Overline>
         <Card padded={false}>
-          <Row icon={CircleHelp} label="Help & support" detail="WhatsApp" onPress={openWhatsAppSupport} />
-          <Divider />
-          <Row icon={FileText} label="Terms of Use" onPress={() => openLegal('terms')} />
-          <Divider />
-          <Row icon={FileText} label="Privacy policy" onPress={() => openLegal('privacy')} />
-          <Divider />
-          <Row icon={FileText} label="Refund & Cancellation" onPress={() => openLegal('refund')} />
+          <SupportRows />
           <Divider />
           <Row
             icon={LogOut}
@@ -259,12 +288,7 @@ function Profile() {
           />
         </Card>
 
-        <View style={styles.footer}>
-          <LogoMark height={22} />
-          <Text variant="caption" color={colors.textSubtle}>
-            Version {Constants.expoConfig?.version ?? '1.0.0'}
-          </Text>
-        </View>
+        <AppVersion />
       </ScrollView>
     </View>
   );
@@ -273,6 +297,7 @@ function Profile() {
 const styles = createStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
   offSheet: { gap: space[4], paddingHorizontal: gutter, paddingTop: space[2], paddingBottom: space[5] },
+  guest: { gap: space[4], paddingHorizontal: gutter },
   scroll: { flex: 1 },
   sticky: { paddingHorizontal: gutter, paddingTop: space[4], paddingBottom: space[3] },
   flex: { flex: 1 },

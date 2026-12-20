@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react-native';
-import { View } from 'react-native';
+import type { ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
@@ -14,7 +15,22 @@ import { colors, gutter, space } from '@/theme/tokens';
  * A members-only tab (Bookings, Saved, Profile) seen by a guest: the tab's title and one clear
  * way in. Signing in comes back to this tab, now filled in.
  */
-export function GuestTab({ title, icon, heading, body, why }: { title: string; icon: LucideIcon; heading: string; body: string; why: string }) {
+export function GuestTab({
+  title,
+  icon,
+  heading,
+  body,
+  why,
+  footer,
+}: {
+  title: string;
+  icon: LucideIcon;
+  heading: string;
+  body: string;
+  why: string;
+  /** Shown under the prompt (e.g. help and the legal pages). */
+  footer?: ReactNode;
+}) {
   const bottom = useTabBarSpace();
   const { requireAuth } = useAuthGate();
   const still = useSharedValue(0);
@@ -25,9 +41,10 @@ export function GuestTab({ title, icon, heading, body, why }: { title: string; i
           <Text variant="pageTitle">{title}</Text>
         </View>
       </StickyHeader>
-      <View style={[styles.body, { paddingBottom: bottom }]}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: bottom }]}>
         <EmptyState icon={icon} title={heading} body={body} action="Sign in or create an account" onAction={() => requireAuth(why)} />
-      </View>
+        {footer}
+      </ScrollView>
     </View>
   );
 }
@@ -35,5 +52,5 @@ export function GuestTab({ title, icon, heading, body, why }: { title: string; i
 const styles = createStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
   sticky: { paddingHorizontal: gutter, paddingTop: space[4], paddingBottom: space[3] },
-  body: { flex: 1, justifyContent: 'center' },
+  body: { flexGrow: 1, justifyContent: 'center' },
 }));

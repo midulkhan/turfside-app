@@ -3,6 +3,7 @@ import { ArrowRight, Mail, UserPlus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { openLegal } from '@/features/legal';
 import { Alert } from '@/components/ui/dialog';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { Button } from '@/components/ui/button';
@@ -104,7 +105,13 @@ export default function SignIn() {
           </Text>
         </Pressable>
         <Text variant="caption" color={colors.textOnDarkMuted} align="center">
-          Terms of service · Privacy policy
+          <Text variant="caption" color={colors.textOnDark} accessibilityRole="link" onPress={() => openLegal('terms')}>
+            Terms of Use
+          </Text>
+          {'  ·  '}
+          <Text variant="caption" color={colors.textOnDark} accessibilityRole="link" onPress={() => openLegal('privacy')}>
+            Privacy Policy
+          </Text>
         </Text>
       </View>
     </AuthShell>

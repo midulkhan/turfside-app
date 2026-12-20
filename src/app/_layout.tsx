@@ -96,6 +96,8 @@ function RootNavigator() {
           <Stack.Screen name="search" options={Platform.OS === 'android' ? {} : { animation: 'fade' }} />
           <Stack.Screen name="locations" options={{ animation: 'slide_from_bottom', gestureDirection: 'vertical' }} />
           <Stack.Screen name="pick-location" options={{ animation: 'slide_from_bottom' }} />
+          {/* Terms, privacy, refunds, account deletion: read in the app, signed in or not. */}
+          <Stack.Screen name="legal/[page]" />
           {/* Members only: booking, tickets, squads, notifications and the account. Guests reach
               these through the sign-in drawer (useAuthGate), so the redirect is only a safety net. */}
           <Stack.Protected guard={!!user} redirectTo="/explore">
