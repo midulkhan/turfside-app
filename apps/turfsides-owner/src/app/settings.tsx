@@ -2,9 +2,7 @@ import { router } from 'expo-router';
 import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_URL } from '@/api/http';
-import { useConfig, useIsStaff, useSetWalkinSettings, useWalkinSettings } from '@/api/queries';
-import { useLive } from '@/api/realtime';
+import { useIsStaff, useSetWalkinSettings, useWalkinSettings } from '@/api/queries';
 import { Button, Card, Header, Segments, T } from '@/ui/kit';
 import { Switch } from '@/ui/switch';
 import { useTheme, type ThemePref } from '@/ui/theme';
@@ -12,8 +10,6 @@ import { useTheme, type ThemePref } from '@/ui/theme';
 export default function Settings() {
   const { c, pref, setPref } = useTheme();
   const insets = useSafeAreaInsets();
-  const config = useConfig();
-  const live = useLive();
   const staff = useIsStaff();
   const walkin = useWalkinSettings(!staff);
   const setWalkin = useSetWalkinSettings();
@@ -60,21 +56,6 @@ export default function Settings() {
             </T>
           </View>
           <Button small kind="outline" label="Open profile" onPress={() => router.push('/profile')} style={{ alignSelf: 'flex-start' }} />
-        </Card>
-
-        <Card style={{ gap: 6 }}>
-          <T weight="semibold">Connection</T>
-          <T size={13} color={c.dim}>
-            Server: {API_URL.replace(/^https?:\/\//, '')}
-          </T>
-          <T size={13} color={c.dim}>
-            Live updates: {live === 'live' ? 'On' : live === 'connecting' ? 'Connecting…' : 'Refreshing every 20 seconds'}
-          </T>
-          {config.data ? (
-            <T size={13} color={c.dim}>
-              Bookings open up to {config.data.horizonDays} days ahead
-            </T>
-          ) : null}
         </Card>
       </ScrollView>
     </View>
