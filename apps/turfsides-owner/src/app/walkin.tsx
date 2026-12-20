@@ -13,6 +13,7 @@ import { newIdempotencyKey } from '@/lib/ids';
 import { addDays, relDay, taka, timeRange, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { TimesList, TurfPicker } from '@/ui/parts';
+import { useLeaveGuard } from '@/ui/leave-guard';
 import { SessionTimeline } from '@/ui/session-row';
 import { WeekStrip } from '@/ui/week-strip';
 import { useTheme } from '@/ui/theme';
@@ -24,6 +25,7 @@ const MAX_DAYS = 30;
 /**
  * Book a customer in at the counter or on the phone. Sessions can be picked on several dates:
  * everything picked is one booking, with one ticket (QR code) and one email listing every date.
+ * Two steps: the times, then the customer. Back on the second returns to the times, nothing lost.
  */
 export default function Walkin() {
   const { c } = useTheme();
@@ -56,6 +58,9 @@ export default function Walkin() {
   const [note, setNote] = useState('');
   // Paid now at the counter; empty = paid in full.
   const [paidNow, setPaidNow] = useState('');
+  const [step, setStep] = useState<'times' | 'details'>('times');
+  const toTimes = () => (setStep('times'), setError(null));
+  const [timesTried, setTimesTried] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ bookings: Booking[]; series?: SeriesResult } | null>(null);
@@ -126,8 +131,17 @@ export default function Walkin() {
     key.current = newIdempotencyKey();
   };
 
+  const next = () => {
+    setTimesTried(true);
+    if (problems.sessions) return scroll.current?.scrollTo({ y: 0, animated: true });
+    setTimesTried(false);
+    setStep('details');
+  };
+
   const submit = () => {
     if (loadingPicks) return;
+    // Everything picked was taken by someone else meanwhile: back to the times to pick again.
+    if (problems.sessions) return setTimesTried(true), toTimes();
     setTried(true);
     setError(null);
     if (!ok) return showFirstProblem();
@@ -157,76 +171,87 @@ export default function Walkin() {
   const upcoming = (sheet.data?.sessions ?? []).filter((s) => !s.past);
   const overCount = (sheet.data?.sessions.length ?? 0) - upcoming.length;
 
+  // Going back by accident would lose every pick: ask first.
+  useLeaveGuard(!done && !create.isPending && (count > 0 || name !== (params.name ?? '') || phone !== (params.phone ?? '') || email !== (params.email ?? '') || !!note), {
+    title: 'Leave this booking?',
+    message: count
+      ? `You picked ${count === 1 ? '1 session' : `${count} sessions`}${many ? ` on ${dates.length} dates` : ''}. Nothing is booked yet, and you’ll have to start again.`
+      : 'Nothing is booked yet, and you’ll have to start again.',
+    stay: 'Keep booking',
+    go: 'Leave',
+    back: step === 'details' ? toTimes : undefined,
+  });
+
   if (done) return <Done bookings={done.bookings} series={done.series} />;
 
   return (
     <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header
-        title="Walk-in booking"
+        title={step === 'times' ? 'Walk-in booking' : 'Customer details'}
         subtitle={venue?.name ?? ''}
+        onBack={step === 'times' ? undefined : toTimes}
       />
       <ScrollView
+        key={step} // each step opens at its top
         ref={scroll}
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 16 }}
         keyboardShouldPersistTaps="handled">
-        {/* Several turfs: show which one this books, and let it change (with "All turfs" picked
-            elsewhere it would quietly be the first turf). */}
-        {venues.length > 1 ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <T size={13} weight="semibold" color={c.dim}>
-              Turf
-            </T>
-            <TurfPicker allowAll={false} pill />
-          </View>
-        ) : null}
-        <View style={{ marginHorizontal: -16, marginTop: -8, marginBottom: -8 }}>
-          <WeekStrip day={day} today={today} min={today} max={addDays(today, horizon)} marked={pickDays} onChange={setDay} />
-        </View>
-        <View
-          style={{ gap: 8 }}
-          onLayout={(e) => {
-            at.current.sessions = e.nativeEvent.layout.y;
-          }}>
-          {sheet.data ? (
-            <T size={13} weight="semibold" color={c.dim}>
-              {open.length ? 'Pick open sessions. You can pick on more than one date.' : 'Nothing open this day: every session is booked, closed or over'}
-            </T>
-          ) : null}
-          {sheet.error && !sheet.data ? (
-            <ErrorNote error={sheet.error} onRetry={() => sheet.refetch()} />
-          ) : !sheet.data ? (
-            <Loading />
-          ) : !sheet.data.sessions.length ? (
-            <Empty title="No sessions this day" body="This day has no sessions set." />
-          ) : (
-            <>
-              {/* Sessions that are over can't take a walk-in: leave them out so the open ones come first. */}
-              {overCount ? (
-                <T size={12.5} color={c.dim}>
-                  {overCount} earlier {overCount === 1 ? 'session is' : 'sessions are'} over
+        {step === 'times' ? (
+          <>
+            {/* Several turfs: show which one this books, and let it change (with "All turfs" picked
+                elsewhere it would quietly be the first turf). */}
+            {venues.length > 1 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <T size={13} weight="semibold" color={c.dim}>
+                  Turf
+                </T>
+                <TurfPicker allowAll={false} pill />
+              </View>
+            ) : null}
+            <View style={{ marginHorizontal: -16, marginTop: -8, marginBottom: -8 }}>
+              <WeekStrip day={day} today={today} min={today} max={addDays(today, horizon)} marked={pickDays} onChange={setDay} />
+            </View>
+            <View style={{ gap: 8 }}>
+              {sheet.data ? (
+                <T size={13} weight="semibold" color={c.dim}>
+                  {open.length ? 'Pick open sessions. You can pick on more than one date.' : 'Nothing open this day: every session is booked, closed or over'}
                 </T>
               ) : null}
-              <SessionTimeline
-                sessions={upcoming}
-                day={day}
-                grouped={false}
-                select={{ picked: picks[day] ?? [], onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }}
-              />
-            </>
-          )}
-          {tried && problems.sessions ? (
-            <T size={12} color={c.danger}>
-              {problems.sessions}
-            </T>
-          ) : null}
-          {many || dates.some((d) => d.day !== day) ? (
-            <Card style={{ gap: 4, marginTop: 4 }}>
-              <T weight="semibold">
-                {dates.length} {dates.length === 1 ? 'date' : 'dates'} picked
-              </T>
+              {sheet.error && !sheet.data ? (
+                <ErrorNote error={sheet.error} onRetry={() => sheet.refetch()} />
+              ) : !sheet.data ? (
+                <Loading />
+              ) : !sheet.data.sessions.length ? (
+                <Empty title="No sessions this day" body="This day has no sessions set." />
+              ) : (
+                <>
+                  {/* Sessions that are over can't take a walk-in: leave them out so the open ones come first. */}
+                  {overCount ? (
+                    <T size={12.5} color={c.dim}>
+                      {overCount} earlier {overCount === 1 ? 'session is' : 'sessions are'} over
+                    </T>
+                  ) : null}
+                  <SessionTimeline
+                    sessions={upcoming}
+                    day={day}
+                    grouped={false}
+                    select={{ picked: picks[day] ?? [], onToggle: (x) => toggle(x.start), error: !!(problems.sessions && timesTried) }}
+                  />
+                </>
+              )}
+              {timesTried && problems.sessions ? (
+                <T size={12} color={c.danger}>
+                  {problems.sessions}
+                </T>
+              ) : null}
+            </View>
+          </>
+        ) : (
+          <>
+            <Card style={{ gap: 4 }}>
               {dates.map((d) => (
                 <View key={d.day} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Pressable accessibilityRole="button" accessibilityHint="Shows this date" onPress={() => setDay(d.day)} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
+                  <Pressable accessibilityRole="button" accessibilityHint="Goes back to this date’s sessions" onPress={() => (setDay(d.day), toTimes())} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
                     <T size={14} weight="medium">
                       {relDay(d.day)}
                     </T>
@@ -234,9 +259,11 @@ export default function Walkin() {
                       {d.sessions.map((s) => timeRange(s.start, s.end)).join(', ')} · {taka(d.listed)}
                     </T>
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${relDay(d.day)}`} hitSlop={6} onPress={() => dropDay(d.day)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-                    <X size={18} color={c.dim} />
-                  </Pressable>
+                  {many ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${relDay(d.day)}`} hitSlop={6} onPress={() => dropDay(d.day)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+                      <X size={18} color={c.dim} />
+                    </Pressable>
+                  ) : null}
                 </View>
               ))}
               {many ? (
@@ -245,147 +272,146 @@ export default function Walkin() {
                 </T>
               ) : null}
             </Card>
-          ) : null}
-        </View>
-
-        <View
-          onLayout={(e) => {
-            at.current.name = e.nativeEvent.layout.y;
-          }}>
-          <Field
-            inputRef={nameInput}
-            label="Customer name"
-            value={name}
-            onChangeText={setName}
-            autoCapitalize="words"
-            autoComplete="name"
-            returnKeyType="next"
-            onSubmitEditing={() => phoneInput.current?.focus()}
-            error={tried ? problems.name : null}
-          />
-        </View>
-        <View
-          onLayout={(e) => {
-            at.current.phone = e.nativeEvent.layout.y;
-          }}>
-          <Field
-            inputRef={phoneInput}
-            label="Phone"
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            placeholder="01712 345678"
-            error={tried ? problems.phone : null}
-          />
-        </View>
-        <View
-          onLayout={(e) => {
-            at.current.email = e.nativeEvent.layout.y;
-          }}>
-          <Field
-            inputRef={emailInput}
-            label="Email"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            placeholder="name@example.com"
-            hint="Their ticket (QR code) is emailed here."
-            error={tried ? problems.email : null}
-          />
-        </View>
-        <View
-          style={{ flexDirection: 'row', gap: 10 }}
-          onLayout={(e) => {
-            at.current.amount = e.nativeEvent.layout.y;
-          }}>
-          <View style={{ flex: 1 }}>
-            <Field
-              inputRef={amountInput}
-              label="Amount charged"
-              value={amount ?? (listed ? String(listed) : '')}
-              onChangeText={setAmount}
-              keyboardType="number-pad"
-              placeholder="0"
-              error={tried ? problems.amount : null}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Field
-              label="Paid now (optional)"
-              value={paidNow}
-              onChangeText={setPaidNow}
-              keyboardType="number-pad"
-              placeholder="Full amount"
-              error={problems.paid}
-            />
-          </View>
-        </View>
-        {paidNum != null && Number.isFinite(paidNum) && Number.isFinite(amountNum) && paidNum < amountNum ? (
-          <T size={12} color={c.orange}>
-            {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' for this week' : ''}. You can mark it paid on the booking.
-          </T>
-        ) : null}
-        <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
-        <View style={{ gap: 4 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <T size={12} color={c.dim}>
-              {count
-                ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}`
-                : 'Pick a session to see its price.'}
-            </T>
-            {custom && amountNum !== listed ? (
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAmount(null)}>
-                <T size={12} weight="semibold" color={c.limeText}>
-                  Use listed price
-                </T>
-              </Pressable>
-            ) : null}
-          </View>
-          <T size={12} color={c.dim}>
-            Tell the customer you’re saving their name and phone for this booking. If this phone or email has a TurfSides account, the booking shows in their app too.
-          </T>
-        </View>
-        {many ? null : (
-          <View style={{ gap: 8 }}>
-            <T size={13} weight="medium" color={c.dim}>
-              Repeat every week
-            </T>
-            <Segments
-              items={REPEATS.map((n) => ({ key: String(n), label: n === 1 ? 'Just once' : `${n} weeks` }))}
-              value={String(weeks)}
-              onChange={(k) => setWeeks(Number(k))}
-            />
-            {weeks > 1 ? (
-              <T size={12} color={c.dim}>
-                Same time every {weekdayOf(dates[0]?.day ?? day)} for {weeks} weeks, {taka(perWeek)} each week. Each week is its own ticket; weeks that are
-                already taken or closed are skipped.
+            <View
+              onLayout={(e) => {
+                at.current.name = e.nativeEvent.layout.y;
+              }}>
+              <Field
+                inputRef={nameInput}
+                label="Customer name"
+                value={name}
+                onChangeText={setName}
+                autoCapitalize="words"
+                autoComplete="name"
+                returnKeyType="next"
+                onSubmitEditing={() => phoneInput.current?.focus()}
+                error={tried ? problems.name : null}
+              />
+            </View>
+            <View
+              onLayout={(e) => {
+                at.current.phone = e.nativeEvent.layout.y;
+              }}>
+              <Field
+                inputRef={phoneInput}
+                label="Phone"
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                placeholder="01712 345678"
+                error={tried ? problems.phone : null}
+              />
+            </View>
+            <View
+              onLayout={(e) => {
+                at.current.email = e.nativeEvent.layout.y;
+              }}>
+              <Field
+                inputRef={emailInput}
+                label="Email"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+                placeholder="name@example.com"
+                hint="Their ticket (QR code) is emailed here."
+                error={tried ? problems.email : null}
+              />
+            </View>
+            <View
+              style={{ flexDirection: 'row', gap: 10 }}
+              onLayout={(e) => {
+                at.current.amount = e.nativeEvent.layout.y;
+              }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  inputRef={amountInput}
+                  label="Amount charged"
+                  value={amount ?? (listed ? String(listed) : '')}
+                  onChangeText={setAmount}
+                  keyboardType="number-pad"
+                  placeholder="0"
+                  error={tried ? problems.amount : null}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Paid now (optional)"
+                  value={paidNow}
+                  onChangeText={setPaidNow}
+                  keyboardType="number-pad"
+                  placeholder="Full amount"
+                  error={problems.paid}
+                />
+              </View>
+            </View>
+            {paidNum != null && Number.isFinite(paidNum) && Number.isFinite(amountNum) && paidNum < amountNum ? (
+              <T size={12} color={c.orange}>
+                {taka(amountNum - paidNum)} due at the turf{weeks > 1 ? ' for this week' : ''}. You can mark it paid on the booking.
               </T>
             ) : null}
-          </View>
+            <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
+            <View style={{ gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <T size={12} color={c.dim}>
+                  {count
+                    ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}`
+                    : 'Pick a session to see its price.'}
+                </T>
+                {custom && amountNum !== listed ? (
+                  <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAmount(null)}>
+                    <T size={12} weight="semibold" color={c.limeText}>
+                      Use listed price
+                    </T>
+                  </Pressable>
+                ) : null}
+              </View>
+              <T size={12} color={c.dim}>
+                Tell the customer you’re saving their name and phone for this booking. If this phone or email has a TurfSides account, the booking shows in their app too.
+              </T>
+            </View>
+            {many ? null : (
+              <View style={{ gap: 8 }}>
+                <T size={13} weight="medium" color={c.dim}>
+                  Repeat every week
+                </T>
+                <Segments
+                  items={REPEATS.map((n) => ({ key: String(n), label: n === 1 ? 'Just once' : `${n} weeks` }))}
+                  value={String(weeks)}
+                  onChange={(k) => setWeeks(Number(k))}
+                />
+                {weeks > 1 ? (
+                  <T size={12} color={c.dim}>
+                    Same time every {weekdayOf(dates[0]?.day ?? day)} for {weeks} weeks, {taka(perWeek)} each week. Each week is its own ticket; weeks that are
+                    already taken or closed are skipped.
+                  </T>
+                ) : null}
+              </View>
+            )}
+            {weeks > 1 ? (
+              <View style={{ gap: 8 }}>
+                <T size={13} weight="medium" color={c.dim}>
+                  Later weeks
+                </T>
+                <Segments
+                  items={[
+                    { key: 'due', label: 'Pay each week at the turf' },
+                    { key: 'paid', label: 'Paid for all weeks now' },
+                  ]}
+                  value={later}
+                  onChange={setLater}
+                />
+                <T size={12} color={c.dim}>
+                  {later === 'due'
+                    ? `Weeks 2–${weeks} show ${taka(perWeek)} due. Mark each one paid when they pay that week.`
+                    : `Weeks 2–${weeks} are marked paid. Collect ${taka(perWeek * (weeks - 1))} for them now, on top of this week.`}
+                </T>
+              </View>
+            ) : null}
+          </>
         )}
-        {weeks > 1 ? (
-          <View style={{ gap: 8 }}>
-            <T size={13} weight="medium" color={c.dim}>
-              Later weeks
-            </T>
-            <Segments
-              items={[
-                { key: 'due', label: 'Pay each week at the turf' },
-                { key: 'paid', label: 'Paid for all weeks now' },
-              ]}
-              value={later}
-              onChange={setLater}
-            />
-            <T size={12} color={c.dim}>
-              {later === 'due'
-                ? `Weeks 2–${weeks} show ${taka(perWeek)} due. Mark each one paid when they pay that week.`
-                : `Weeks 2–${weeks} are marked paid. Collect ${taka(perWeek * (weeks - 1))} for them now, on top of this week.`}
-            </T>
-          </View>
-        ) : null}
       </ScrollView>
       {/* Errors sit next to the button, where the owner is looking. */}
       {error ? (
@@ -401,7 +427,7 @@ export default function Walkin() {
             {error}
           </T>
         </View>
-      ) : tried && !ok ? (
+      ) : (step === 'times' ? timesTried && problems.sessions : tried && !ok) ? (
         <View
           style={{
             backgroundColor: c.orangeSoft,
@@ -437,95 +463,99 @@ export default function Walkin() {
             {taka(weeks > 1 && later === 'paid' ? perWeek * weeks : perWeek)}
           </T>
         </View>
-        <Button label="Book & email ticket" loading={create.isPending} disabled={loadingPicks} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
-      </View>
-    </KeyboardScreen>
-  );
-}
+        {step === 'times' ? (
+              <Button label="Continue" disabled={loadingPicks} onPress={next} style={{ minHeight: 52, paddingHorizontal: 32 }} />
+            ) : (
+              <Button label="Book & email ticket" loading={create.isPending} disabled={loadingPicks} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
+            )}
+          </View>
+        </KeyboardScreen>
+      );
+    }
 
-const REPEATS = [1, 4, 8, 12, 26];
-const weekdayOf = (day: string) =>
-  ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
+    const REPEATS = [1, 4, 8, 12, 26];
+    const weekdayOf = (day: string) =>
+      ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day}T00:00:00Z`).getUTCDay()]!;
 
-function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult }) {
-  const { c } = useTheme();
-  const insets = useSafeAreaInsets();
-  const [copied, setCopied] = useState<string | null>(null);
-  // The link is fetched on tap, so show which button is working and say if it fails.
-  const [busy, setBusy] = useState<string | null>(null);
-  const run = (key: string, fn: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(key);
-    fn()
-      .catch(() => Alert.alert('Couldn’t get the ticket link', 'Check your connection and try again.'))
-      .finally(() => setBusy(null));
-  };
+    function Done({ bookings, series }: { bookings: Booking[]; series?: SeriesResult }) {
+      const { c } = useTheme();
+      const insets = useSafeAreaInsets();
+      const [copied, setCopied] = useState<string | null>(null);
+      // The link is fetched on tap, so show which button is working and say if it fails.
+      const [busy, setBusy] = useState<string | null>(null);
+      const run = (key: string, fn: () => Promise<void>) => {
+        if (busy) return;
+        setBusy(key);
+        fn()
+          .catch(() => Alert.alert('Couldn’t get the ticket link', 'Check your connection and try again.'))
+          .finally(() => setBusy(null));
+      };
 
-  const linkOf = async (b: Booking) => (await api.ticket(b.id)).url;
-  const share = async (b: Booking) => {
-    const url = await linkOf(b);
-    await Share.share({
-      message: `Your TurfSides ticket ${b.code}: ${b.venue.name}, ${timesLabel(b)}\n${url}`,
-    });
-  };
-  const copy = async (b: Booking) => {
-    await Clipboard.setStringAsync(await linkOf(b));
-    setCopied(b.id);
-  };
+      const linkOf = async (b: Booking) => (await api.ticket(b.id)).url;
+      const share = async (b: Booking) => {
+        const url = await linkOf(b);
+        await Share.share({
+          message: `Your TurfSides ticket ${b.code}: ${b.venue.name}, ${timesLabel(b)}\n${url}`,
+        });
+      };
+      const copy = async (b: Booking) => {
+        await Clipboard.setStringAsync(await linkOf(b));
+        setCopied(b.id);
+      };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Booked" subtitle="The ticket is on its way to their email" onBack={goBack} />
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 10, paddingBottom: insets.bottom + 24 }}>
-        {bookings.map((b) => (
-          <Card key={b.id} style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <T weight="semibold">{b.code}</T>
-              <T weight="semibold">{taka(b.amount)}</T>
-            </View>
-            <T size={13} color={c.dim}>
-              {b.customer.name}
-            </T>
-            <TimesList b={b} dayLabel={relDay} />
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Button
-                small
-                kind="outline"
-                label="Share"
-                icon={(fg) => <Share2 size={16} color={fg} />}
-                style={{ flex: 1 }}
-                loading={busy === `share-${b.id}`}
-                onPress={() => run(`share-${b.id}`, () => share(b).then(() => {}))}
-              />
-              <Button
-                small
-                kind="outline"
-                label={copied === b.id ? 'Copied' : 'Copy link'}
-                icon={(fg) => <Copy size={16} color={fg} />}
-                style={{ flex: 1 }}
-                loading={busy === `copy-${b.id}`}
-                onPress={() => run(`copy-${b.id}`, () => copy(b))}
-              />
-            </View>
-          </Card>
-        ))}
-        {series ? (
-          <Card style={{ gap: 6 }}>
-            <T weight="semibold">
-              Booked {series.weeks} week{series.weeks === 1 ? '' : 's'}
-            </T>
-            <T size={13} color={c.dim}>
-              {series.skipped.length
-                ? `Skipped ${series.skipped.map((x) => relDay(x.day)).join(', ')}: already taken or closed.`
-                : 'Every week is booked. This is the first week’s ticket; each week has its own in Bookings.'}
-            </T>
-          </Card>
-        ) : null}
-        <Card tone="orange">
-          <T size={12} color={c.orange}>
-            Anyone with a link can see that ticket and its QR code, so send it only to the customer.
-          </T>
-        </Card>
+      return (
+        <View style={{ flex: 1, backgroundColor: c.bg }}>
+          <Header title="Booked" subtitle="The ticket is on its way to their email" onBack={goBack} />
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 10, paddingBottom: insets.bottom + 24 }}>
+            {bookings.map((b) => (
+              <Card key={b.id} style={{ gap: 10 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <T weight="semibold">{b.code}</T>
+                  <T weight="semibold">{taka(b.amount)}</T>
+                </View>
+                <T size={13} color={c.dim}>
+                  {b.customer.name}
+                </T>
+                <TimesList b={b} dayLabel={relDay} />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    small
+                    kind="outline"
+                    label="Share"
+                    icon={(fg) => <Share2 size={16} color={fg} />}
+                    style={{ flex: 1 }}
+                    loading={busy === `share-${b.id}`}
+                    onPress={() => run(`share-${b.id}`, () => share(b).then(() => {}))}
+                  />
+                  <Button
+                    small
+                    kind="outline"
+                    label={copied === b.id ? 'Copied' : 'Copy link'}
+                    icon={(fg) => <Copy size={16} color={fg} />}
+                    style={{ flex: 1 }}
+                    loading={busy === `copy-${b.id}`}
+                    onPress={() => run(`copy-${b.id}`, () => copy(b))}
+                  />
+                </View>
+              </Card>
+            ))}
+            {series ? (
+              <Card style={{ gap: 6 }}>
+                <T weight="semibold">
+                  Booked {series.weeks} week{series.weeks === 1 ? '' : 's'}
+                </T>
+                <T size={13} color={c.dim}>
+                  {series.skipped.length
+                    ? `Skipped ${series.skipped.map((x) => relDay(x.day)).join(', ')}: already taken or closed.`
+                    : 'Every week is booked. This is the first week’s ticket; each week has its own in Bookings.'}
+                </T>
+              </Card>
+            ) : null}
+            <Card tone="orange">
+              <T size={12} color={c.orange}>
+                Anyone with a link can see that ticket and its QR code, so send it only to the customer.
+              </T>
+            </Card>
         <Button label="Done" onPress={goBack} />
       </ScrollView>
     </View>

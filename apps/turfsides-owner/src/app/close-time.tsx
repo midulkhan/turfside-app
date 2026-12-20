@@ -10,6 +10,7 @@ import { addDays, shortDay, todayDhaka } from '@/lib/format';
 import { Button, Card, Field, Header, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { RangeCalendar } from '@/ui/calendar';
 import { DayCalendar } from '@/ui/ends';
+import { useLeaveGuard } from '@/ui/leave-guard';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 
@@ -52,6 +53,10 @@ export default function CloseTime() {
           ? 'Enter times as HH:MM, like 18:00.'
           : null;
 
+  const form = JSON.stringify([span, from, to, whole, start, end, kind, reason.trim()]);
+  const [opened] = useState(form);
+  const leave = useLeaveGuard(form !== opened && !add.isPending, { title: 'Discard changes?', message: 'This time isn’t closed yet.' });
+
   const save = () => {
     setError(null);
     if (problem || !venue) return setError(problem);
@@ -65,7 +70,7 @@ export default function CloseTime() {
         kind,
         reason: reason.trim() || undefined,
       },
-      { onSuccess: goBack, onError: (e) => setError(e.message) },
+      { onSuccess: () => leave(goBack), onError: (e) => setError(e.message) },
     );
   };
 

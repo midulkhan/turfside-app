@@ -7,6 +7,7 @@ import { useBooking, useDaySheet, useEditWalkin } from '@/api/queries';
 import type { Booking } from '@/api/types';
 import { addDays, clock, dayNum, shortDay, taka, todayDhaka, validBdPhone, validEmail, weekdayShort } from '@/lib/format';
 import { Button, Card, ErrorNote, Field, goBack, Header, Loading, T, KeyboardScreen } from '@/ui/kit';
+import { useLeaveGuard } from '@/ui/leave-guard';
 import { useTheme } from '@/ui/theme';
 
 /** Edit a walk-in (like the website's "Edit walk-in"): customer, amount, note, or move it to another free session. */
@@ -78,22 +79,25 @@ function Form({ b }: { b: Booking }) {
             ? 'Enter the amount in taka.'
             : null;
 
+  // Only what changed; moving sends day and start together.
+  const body: Parameters<typeof edit.mutate>[0]['body'] = {};
+  if (name.trim() !== b.customer.name) body.guestName = name.trim();
+  if (phone.trim() !== (b.customer.phone ?? '')) body.guestPhone = phone.trim();
+  if (email.trim() !== (b.customer.email ?? '')) body.guestEmail = email.trim();
+  if (amountNum !== b.amount) body.amount = amountNum;
+  if (note.trim() !== (b.note ?? '')) body.note = note.trim();
+  if (day !== b.day || start !== b.start) {
+    body.day = day;
+    body.start = start;
+  }
+  const changed = Object.keys(body).length > 0;
+  const leave = useLeaveGuard(changed && !edit.isPending, { title: 'Discard changes?', message: 'You have changes that aren’t saved.' });
+
   const save = () => {
     setError(null);
     if (problem) return setError(problem);
-    // Send only what changed; moving sends day and start together.
-    const body: Parameters<typeof edit.mutate>[0]['body'] = {};
-    if (name.trim() !== b.customer.name) body.guestName = name.trim();
-    if (phone.trim() !== (b.customer.phone ?? '')) body.guestPhone = phone.trim();
-    if (email.trim() !== (b.customer.email ?? '')) body.guestEmail = email.trim();
-    if (amountNum !== b.amount) body.amount = amountNum;
-    if (note.trim() !== (b.note ?? '')) body.note = note.trim();
-    if (day !== b.day || start !== b.start) {
-      body.day = day;
-      body.start = start;
-    }
-    if (!Object.keys(body).length) return goBack();
-    edit.mutate({ id: b.id, body }, { onSuccess: goBack, onError: (e) => setError(e.message) });
+    if (!changed) return goBack();
+    edit.mutate({ id: b.id, body }, { onSuccess: () => leave(goBack), onError: (e) => setError(e.message) });
   };
 
   return (

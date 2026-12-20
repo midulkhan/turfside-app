@@ -10,6 +10,7 @@ import { addDays, longDay, todayDhaka, validBdPhone } from '@/lib/format';
 import { Button, Card, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { RangeCalendar } from '@/ui/calendar';
 import { DayCalendar } from '@/ui/ends';
+import { useLeaveGuard } from '@/ui/leave-guard';
 import { Switch } from '@/ui/switch';
 import { CoverPhoto } from '@/ui/tournament/cover-photo';
 import { DEFAULT_TERMS, isDay, isTime, STATUS, STATUS_ORDER, tournamentHref } from '@/ui/tournament/meta';
@@ -175,6 +176,12 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
   if (existing && !turfOptions.some((o) => o.key === existing.venue.id))
     turfOptions.push({ key: existing.venue.id, label: existing.venue.name });
 
+  const [opened] = useState(() => JSON.stringify(f));
+  const leave = useLeaveGuard(JSON.stringify(f) !== opened && !save.isPending, {
+    title: 'Discard changes?',
+    message: existing ? 'You have changes that aren’t saved.' : 'This tournament hasn’t been created yet.',
+  });
+
   const submit = (mode: 'chosen' | 'open') => {
     setTried(true);
     setApiError(null);
@@ -186,7 +193,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
     save.mutate(
       { id: existing?.id, body: mode === 'open' ? { ...body, status: 'published' } : body },
       {
-        onSuccess: (t) => (existing ? goBack() : router.replace(tournamentHref(t.id))),
+        onSuccess: (t) => leave(() => (existing ? goBack() : router.replace(tournamentHref(t.id)))),
         onError: (e) => setApiError(e.message),
         onSettled: () => setPending(null),
       },
