@@ -4,6 +4,7 @@ import { deleteObject } from '../lib/storage';
 import { one, q, tx } from '../db';
 
 import { TABLES, type Realm } from './auth';
+import { sessionsChanged } from './live-sessions';
 
 const U = (r: Realm) => TABLES[r].users;
 const S = (r: Realm) => TABLES[r].sessions;
@@ -95,6 +96,7 @@ function deviceFromUa(ua: string | null) {
 export async function revokeSession(userId: string, id: string, realm: Realm = 'player') {
   const r = await q(`update ${S(realm)} set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null returning id`, [id, userId]);
   if (!r.length) throw new ApiError('not_found', 'That device is already signed out.');
+  sessionsChanged();
   return { ok: true };
 }
 
@@ -102,6 +104,7 @@ export async function revokeSession(userId: string, id: string, realm: Realm = '
 export async function revokeOtherSessions(userId: string, currentId: string, realm: Realm = 'player') {
   const keep = (await listSessions(userId, currentId, realm)).find((s) => s.current)?.id ?? currentId;
   const r = await q(`update ${S(realm)} set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null returning id`, [userId, keep]);
+  sessionsChanged();
   return { signedOut: r.length };
 }
 
@@ -169,6 +172,7 @@ export async function deleteAccount(userId: string) {
       [userId],
     );
   });
+  sessionsChanged();
   // An owner account moved over from this one may still show the same photo.
   if (u.avatar_key && !(await one('select 1 from owners where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});
   return { deleted: true };

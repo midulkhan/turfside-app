@@ -22,6 +22,7 @@ import { deleteObject } from '../lib/storage';
 import { dhakaToday } from '../lib/time';
 
 import { invalidateVenue } from './venues';
+import { sessionsChanged } from './live-sessions';
 
 const tk = (poisha: number) => `৳${(poisha / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const n = (v: unknown) => Number(v ?? 0);
@@ -97,6 +98,7 @@ export async function deleteOwnerAccount(ownerId: string) {
     return vs;
   });
 
+  sessionsChanged();
   for (const id of venues) await invalidateVenue(id).catch(() => {});
   // A player account moved over from this one may still show the same photo.
   if (u.avatar_key && !(await one('select 1 from users where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});

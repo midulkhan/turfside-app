@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { sentPushes } from './pushes';
+
 const API = process.env.API_URL;
 const d = API ? describe : describe.skip;
 type Json = Record<string, any>;
@@ -116,7 +118,7 @@ d('find players', () => {
     expect((await call('POST', `/v1/matches/${matchId}/join`, { position: 'goalkeeper', level: 'regular', sharePhone: true }, p2.accessToken)).json.my).toBe('pending');
     expect((await call('POST', `/v1/matches/${matchId}/join`, { sharePhone: true }, org.accessToken)).status).toBe(403); // own match
     // Each request reached the organiser's phone as a push, with what the app needs to open it.
-    const pushes = (await call('GET', '/v1/test/pushes')).json.sent as Json[];
+    const pushes = await sentPushes();
     const mine = pushes.filter((p) => p.to === pushToken);
     expect(mine.length).toBeGreaterThanOrEqual(2);
     expect(mine[0]).toMatchObject({ title: 'New request to join', channelId: 'default', data: { type: 'match_request', matchId } });
@@ -211,7 +213,7 @@ d('find players', () => {
   });
 
   it('push keeps working after the login refreshes, respects the notifications switch and stops at logout', async () => {
-    const count = async () => ((await call('GET', '/v1/test/pushes')).json.sent as Json[]).filter((p) => p.to === pushToken).length;
+    const count = async () => (await sentPushes()).filter((p) => p.to === pushToken).length;
     // The app refreshes its login every few minutes (a new session each time). The phone's push
     // registration must follow, or pushes silently stop.
     const r = await call('POST', '/v1/auth/refresh', { refreshToken: (org as Json).refreshToken });

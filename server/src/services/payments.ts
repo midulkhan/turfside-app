@@ -95,16 +95,10 @@ export async function startPayment(
   if (!bkash.bkashEnabled()) throw new ApiError('not_configured', 'Payments are not available yet.');
   if (!/^[A-Za-z0-9_-]{8,100}$/.test(idemKey)) throw new ApiError('invalid', 'Missing or invalid Idempotency-Key header.');
 
-  const existing = await one<PaymentRow & { checkout_url: string | null }>(
-    `select ${P_COLS}, last_response->>'bkashURL' checkout_url from payments where idempotency_key = $1`,
-    [idemKey],
-  );
-  if (existing) {
-    if (existing.user_id !== userId) throw new ApiError('conflict', 'This request key was already used.');
-    return { paymentId: existing.id, checkoutUrl: existing.checkout_url };
-  }
+  const existing = await one<{ id: string }>('select id from payments where idempotency_key = $1', [idemKey]);
+  if (existing) return replay(existing.id, userId);
 
-  const payment = await tx(async (c) => {
+  const created = await tx(async (c): Promise<PaymentRow | { replay: string }> => {
     const o = (
       await c.query<{ id: string; status: string; total: number; hold_expires_at: Date }>(
         'select id, status, total, hold_expires_at from orders where id = $1 and user_id = $2 for update',
@@ -112,6 +106,9 @@ export async function startPayment(
       )
     ).rows[0];
     if (!o) throw new ApiError('not_found', 'Your hold was not found. Please pick the slot again.');
+    // The same request twice at once: the other one may have got here first while we waited for the lock.
+    const twin = (await c.query<{ id: string }>('select id from payments where idempotency_key = $1', [idemKey])).rows[0];
+    if (twin) return { replay: twin.id };
     if (o.status !== 'held' || new Date(o.hold_expires_at) < new Date()) throw new ApiError('hold_expired', 'Your hold expired. Please pick the slot again.');
     const slots = (await c.query<{ id: string; total: string }>("select id, total from bookings where order_id = $1 and status = 'held' order by day, start_min", [o.id])).rows;
     const first = slots[0];
@@ -149,6 +146,8 @@ export async function startPayment(
     );
     return p;
   });
+  if ('replay' in created) return replay(created.replay, userId);
+  const payment = created;
   // The hold now lasts the whole payment window: without this, a cached copy would show
   // the slots free when the original hold time passes.
   await refreshDays(await daysOf(payment.order_id, payment.booking_id));
@@ -160,6 +159,22 @@ export async function startPayment(
       await c.query("update bookings set status = 'held' where order_id = $1 and status = 'pending'", [payment.order_id]);
     });
   });
+}
+
+/**
+ * The answer for a request key that already made a payment. If bKash is still being asked for its
+ * page, wait for it: answering without the link would leave the player with nothing to pay on.
+ */
+async function replay(paymentId: string, userId: string) {
+  for (let tries = 0; ; tries++) {
+    const p = await one<{ user_id: string; status: string; checkout_url: string | null }>(
+      "select user_id, status, last_response->>'bkashURL' checkout_url from payments where id = $1",
+      [paymentId],
+    );
+    if (!p || p.user_id !== userId) throw new ApiError('conflict', 'This request key was already used.');
+    if (p.status !== 'initiated' || p.checkout_url || tries >= 40) return { paymentId, checkoutUrl: p.checkout_url };
+    await new Promise((r) => setTimeout(r, 250));
+  }
 }
 
 /** Create the bKash payment (or the simulated one) for a payment row; `onFail` undoes local state. */

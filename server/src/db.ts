@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { Pool, types, type PoolClient, type QueryResultRow } from 'pg';
+import { Client, Pool, types, type PoolClient, type QueryResultRow } from 'pg';
 
 import { config } from './config';
 import { ApiError } from './errors';
+import { verifiedTls, withoutSslParams } from './lib/db-tls';
 
 // Return BIGINT (money in poisha) as JS numbers. Safe: amounts stay far below 2^53.
 types.setTypeParser(20, (v) => Number(v));
@@ -25,18 +26,34 @@ export function getPool() {
   if (!config.DATABASE_URL) throw new ApiError('not_configured', 'Database is not configured yet.');
   if (!pool) {
     pool = new Pool({
-      connectionString: config.DATABASE_URL,
+      connectionString: withoutSslParams(config.DATABASE_URL),
       max: config.DB_POOL_MAX, // shared hosting: keep the pool small
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 8_000,
       statement_timeout: 8_000,
       query_timeout: 10_000,
-      ssl: config.DB_SSL ? { rejectUnauthorized: false } : undefined,
+      ssl: config.DB_SSL ? (config.DB_SSL_VERIFY ? verifiedTls() : { rejectUnauthorized: false }) : undefined,
       application_name: 'turfsides-api',
     });
     pool.on('error', (e) => console.error('pg pool error', e.message));
   }
   return pool;
+}
+
+/** Whether the database proves its identity (shown on /health). Checked once, on its own connection. */
+export let dbCertificate = 'not checked';
+export async function checkDbCertificate() {
+  if (!config.DATABASE_URL || !config.DB_SSL) return;
+  const c = new Client({ connectionString: withoutSslParams(config.DATABASE_URL), ssl: verifiedTls(), connectionTimeoutMillis: 10_000 });
+  c.on('error', () => {});
+  try {
+    await c.connect();
+    dbCertificate = config.DB_SSL_VERIFY ? 'verified' : 'ok (not enforced)';
+  } catch (e) {
+    dbCertificate = `failed: ${(e as { code?: string }).code ?? ''} ${(e as Error).message}`.slice(0, 160);
+  } finally {
+    await c.end().catch(() => {});
+  }
 }
 
 /** Parameterised queries only — never string-concatenate user input into SQL. */

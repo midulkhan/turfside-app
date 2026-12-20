@@ -11,7 +11,7 @@ import { friendlyMessage } from './lib/friendly-errors';
 
 import { cached, cacheBackend, cacheStats, pingCache } from './cache';
 import { config, isProd, missingConfig } from './config';
-import { dbStats, one, q, requestDb } from './db';
+import { dbCertificate, dbStats, one, q, requestDb } from './db';
 import { schema } from './migrations';
 import { ApiError } from './errors';
 import { bkashEnabled, isSimulated } from './lib/bkash';
@@ -24,6 +24,7 @@ import { pushOwnerNews } from './services/owner-push';
 import { actingOwner, staffInvitesForTests, staffMayUse } from './services/owner-staff';
 import QRCode from 'qrcode';
 
+import { ipCeiling } from './lib/ip-ceiling';
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
@@ -34,6 +35,7 @@ import * as waitlist from './services/waitlist';
 import { TICKET_HEADERS, ticketPage } from './services/ticket-page';
 import { pdfName, ticketByToken } from './services/tickets';
 import * as account from './services/account';
+import { assertSignedIn } from './services/live-sessions';
 import * as ownerAccount from './services/owner-account';
 import { REVIEW_EMAIL, ensureReviewDemo } from './services/review-demo';
 import * as auth from './services/auth';
@@ -98,11 +100,17 @@ const deviceLabel = (h: unknown) => {
 const meta = (req: FastifyRequest) => ({ ip: req.ip, ua: req.headers['user-agent'], device: deviceLabel(req.headers['x-device']) });
 const idem = (req: FastifyRequest) => (typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined);
 
+/** Signing out must always work, so it alone takes a token whose session has already ended. */
+const stillSignedIn = async (req: FastifyRequest, realm: Realm) => {
+  if (!req.routeOptions.url?.endsWith('/auth/logout')) await assertSignedIn(req.user!.sessionId, realm, req.method);
+};
+
 /** A signed-in player (player app token). */
 async function requireUser(req: FastifyRequest) {
   const h = req.headers.authorization;
   if (!h?.startsWith('Bearer ')) throw new ApiError('unauthorized', 'Please sign in.');
   req.user = await verifyAccess(h.slice(7), 'player');
+  await stillSignedIn(req, 'player');
 }
 /** A signed-in turf owner (owner dashboard token; player tokens are refused). */
 async function requireOwner(req: FastifyRequest) {
@@ -111,6 +119,7 @@ async function requireOwner(req: FastifyRequest) {
   req.user = await verifyAccess(h.slice(7), 'owner').catch(() => {
     throw new ApiError('unauthorized', 'Please sign in with your TurfSides Partner account.');
   });
+  await stillSignedIn(req, 'owner');
   // Staff work on their owner's turfs, through a short list of routes (no money or settings).
   const acting = await actingOwner(req.user.userId);
   req.user = { ...req.user, ownerId: acting.ownerId, staff: acting.staff };
@@ -123,10 +132,10 @@ async function requireAnyUser(req: FastifyRequest) {
   await requireUser(req).catch(() => requireOwner(req));
 }
 const signedIn = (realm: Realm) => (realm === 'owner' ? requireOwner : requireUser);
-/** For account-security actions: the session itself must still be signed in (not just a valid 15-min token). */
+/** For account security: the session is checked right now, for reads too (see live-sessions). */
 const liveIn = (realm: Realm) => async (req: FastifyRequest) => {
   await signedIn(realm)(req);
-  await account.assertLiveSession(req.user!.sessionId, realm);
+  if (req.method === 'GET') await account.assertLiveSession(req.user!.sessionId, realm); // changes were just checked
 };
 const requireLiveUser = liveIn('player');
 /**
@@ -156,6 +165,12 @@ export async function buildApp() {
     genReqId: () => Math.random().toString(36).slice(2, 10),
   });
 
+  // One ceiling per address over everything, before any route's own limit (see ip-ceiling).
+  const underCeiling = ipCeiling(config.IP_CEILING_PER_MIN ?? config.RATE_LIMIT_PER_MIN * 10);
+  app.addHook('onRequest', async (req) => {
+    if (!underCeiling(req.ip)) throw new ApiError('rate_limited', 'Too many requests. Slow down a little.');
+  });
+
   // Count this request's database work (the header is left out in production).
   app.addHook('onRequest', (req, _reply, done) => {
     const scope = { n: 0 };
@@ -181,8 +196,8 @@ export async function buildApp() {
   await app.register(rateLimit, { max: config.RATE_LIMIT_PER_MIN, timeWindow: '1 minute', keyGenerator: (r) => r.ip });
   // Per signed-in session rather than per IP: many players can share one carrier IP, and rate
   // limiting runs before auth, so the bearer token is the session key. Guests (browsing without
-  // an account) send their app install id instead; anything else falls back to the IP. The
-  // global per-IP limit above still caps any one address.
+  // an account) send their app install id instead; anything else falls back to the IP. The caller
+  // picks these keys, so the address ceiling above is what caps any one address.
   const INSTALL_ID = /^[0-9a-f-]{36}$/i;
   const perSession = (r: { headers: { authorization?: string; 'x-install-id'?: string | string[] }; ip: string }) => {
     if (r.headers.authorization) return r.headers.authorization;
@@ -209,7 +224,7 @@ export async function buildApp() {
     if (!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY) return published ? 'needs SUPABASE_URL + SUPABASE_ANON_KEY' : 'not_configured';
     return published ? 'ok' : 'slot_updates not in supabase_realtime publication';
   };
-  app.get('/health', async () => {
+  app.get('/health', async (req) => {
     const dbQueries = dbStats.queries; // before this check's own queries
     let db = 'not_configured';
     if (config.DATABASE_URL) db = await one('select 1 ok')
@@ -223,6 +238,8 @@ export async function buildApp() {
       status: db === 'ok' && (schema.state === 'ok' || schema.state === 'skipped') ? 'ok' : 'degraded',
       env: config.NODE_ENV,
       db,
+      dbCertificate,
+      seenAs: req.ips, // the caller's own address as it reaches us: how many proxies to trust
       schema: schema.state === 'error' ? `error: ${schema.error}` : schema.state,
       cache: `${cacheBackend}:${(await pingCache()) ? 'ok' : 'error'}`,
       cacheStats: { ...cacheStats(), dbQueries },

@@ -130,8 +130,8 @@ d('partner staff', () => {
     const list = (await call('GET', '/v1/owner/staff', undefined, o.accessToken)).json as Json[];
     expect(list).toEqual([expect.objectContaining({ id: add.json.id, name: 'Gate Rafi' })]);
     expect((await call('DELETE', `/v1/owner/staff/${add.json.id}`, undefined, o.accessToken)).status).toBe(200);
-    expect((await call('GET', '/v1/owner/venues', undefined, s.accessToken)).json).toEqual([]);
-    expect((await call('GET', `/v1/owner/bookings/${bid}`, undefined, s.accessToken)).status).toBe(404);
+    expect((await call('GET', '/v1/owner/venues', undefined, s.accessToken)).status).toBe(401);
+    expect((await call('GET', `/v1/owner/bookings/${bid}`, undefined, s.accessToken)).status).toBe(401);
     expect((await call('GET', '/v1/owner/staff', undefined, o.accessToken)).json).toEqual([]);
   });
 });

@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
+import { sentPushes } from './pushes';
+
 const API = process.env.API_URL;
 const d = API ? describe : describe.skip;
 type Json = Record<string, any>;
@@ -65,7 +67,7 @@ d('partner push', () => {
     let o = await newUser('owner');
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
     const token = `ExponentPushToken[partner${randomUUID().replace(/-/g, '').slice(0, 16)}]`;
-    const mine = async () => ((await call('GET', '/v1/test/pushes')).json.sent as Json[]).filter((m) => m.to === token);
+    const mine = async () => (await sentPushes()).filter((m) => m.to === token);
 
     expect((await call('PUT', '/v1/owner/push-token', { token: 'nope', platform: 'ios' }, o.accessToken)).status).toBe(400);
     expect((await call('PUT', '/v1/owner/push-token', { token, platform: 'ios' }, o.accessToken)).status).toBe(200);

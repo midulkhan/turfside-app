@@ -170,6 +170,10 @@ d('TurfSides API', () => {
     // r1 coming back after the login moved on twice means a copy is in use: every session ends.
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: r1.json.refreshToken })).status).toBe(401);
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: next.json.refreshToken })).status).toBe(401);
+    // …at once, on every phone, not when its token runs out. Alice signs in again for the rest.
+    expect((await call('GET', '/v1/me', undefined, a.accessToken)).status).toBe(401);
+    a = { ...a, ...(await signIn(a.email)).json };
+    expect((await call('GET', '/v1/me', undefined, a.accessToken)).status).toBe(200);
   });
 
   it('auth: wrong sign-up code is rejected; protected routes need a token', async () => {

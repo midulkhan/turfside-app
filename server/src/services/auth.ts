@@ -7,6 +7,7 @@ import { codeEmail, emailEnabled, sendEmail } from '../lib/email';
 import { sendSms } from '../lib/sms';
 import { publicUrl, storageEnabled } from '../lib/storage';
 import { signAccess } from '../lib/tokens';
+import { sessionsChanged } from './live-sessions';
 
 const OTP_TTL_MIN = 5;
 const OTP_MAX_ATTEMPTS = 5;
@@ -303,12 +304,14 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
     return { u, sessionId: next.id, refreshToken };
   });
   // The theft response above is committed before the error goes back.
+  if ('error' in out && out.error === 'reused') sessionsChanged();
   if ('error' in out) throw new ApiError('unauthorized', 'Please sign in again.');
   return { user: publicUser(out.u), accessToken: await signAccess(out.u.id, out.u.roles, out.sessionId, realm), refreshToken: out.refreshToken };
 }
 
 export async function logout(sessionId: string, realm: Realm = 'player') {
   await q(`update ${T(realm).sessions} set revoked_at = now() where id = $1`, [sessionId]);
+  sessionsChanged();
   await q(`delete from ${realm === 'player' ? 'push_tokens' : 'owner_push_tokens'} where session_id = $1`, [sessionId]); // no pushes to a signed-out phone
   return { ok: true };
 }
@@ -343,6 +346,7 @@ export async function resetVerify(phone: string, code: string, newPassword: stri
   );
   if (!u) throw new ApiError('invalid', 'Account not found.');
   await q(`update ${T(realm).sessions} set revoked_at = now() where user_id = $1 and revoked_at is null`, [u.id]); // sign out everywhere
+  sessionsChanged();
   return createSession(u, meta, realm);
 }
 

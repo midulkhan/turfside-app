@@ -32,6 +32,8 @@ const schema = z.object({
   DATABASE_URL: z.string().optional(),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(20).default(5),
   DB_SSL: bool.default(true),
+  /** Refuse a database that can't prove its identity. First release reports only; see /health dbCertificate. */
+  DB_SSL_VERIFY: bool.default(false),
 
   JWT_SECRET: z.string().min(32).optional(),
   PASS_SECRET: z.string().min(32).optional(),
@@ -92,6 +94,8 @@ const schema = z.object({
   // Sign-in / sign-up / code requests per IP per minute. Keep the default in production; tests raise it.
   /** General per-IP ceiling (requests per minute). CI raises it: the whole suite runs from one IP. */
   RATE_LIMIT_PER_MIN: z.coerce.number().int().min(10).max(100_000).default(120),
+  /** Every request from one address, whatever token or install id it sends. Unset = 10x RATE_LIMIT_PER_MIN. */
+  IP_CEILING_PER_MIN: z.coerce.number().int().min(10).max(1_000_000).optional(),
   AUTH_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(10),
   /** Verification codes one IP can request per hour (SMS-abuse guard). Raised only in CI. */
   OTP_IP_LIMIT: z.coerce.number().int().min(1).max(10_000).default(20),

@@ -93,3 +93,22 @@ d('bKash cancel / failure callback', () => {
     expect((await status(paymentId, token)).status).toBe('confirmed');
   });
 });
+
+d('the same payment request sent twice at once', () => {
+  it('is one payment, and both answers carry it', async () => {
+    const token = await newPlayer();
+    for (let i = 0; i < 3; i++) {
+      const day = new Date(Date.now() + 6 * 3600_000 + 18 * 86400_000).toISOString().slice(0, 10);
+      const free = ((await call('GET', `/v1/venues/v_bashundhara/slots?day=${day}`)).json.slots as Json[]).find((x) => x.status === 'available')!;
+      const h = await call('POST', '/v1/holds', { slotId: free.id }, token, { 'Idempotency-Key': randomUUID() });
+      const key = randomUUID();
+      const both = await Promise.all([1, 2].map(() => call('POST', '/v1/payments', { holdId: h.json.holdId }, token, { 'Idempotency-Key': key })));
+      expect(both.map((r) => r.status)).toEqual([200, 200]);
+      expect(both[0]!.json.paymentId).toBe(both[1]!.json.paymentId);
+      expect(both[0]!.json.checkoutUrl).toBeTruthy();
+      expect(both[1]!.json.checkoutUrl).toBe(both[0]!.json.checkoutUrl);
+      await simulate(both[0]!.json.paymentId, 'cancel');
+      await call('DELETE', `/v1/holds/${h.json.holdId}`, undefined, token);
+    }
+  });
+});

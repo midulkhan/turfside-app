@@ -5,6 +5,7 @@ import { hashPassword } from '../lib/crypto';
 import { sendEmail } from '../lib/email';
 import { brandEmail } from './booking-emails';
 import { randomBytes } from 'node:crypto';
+import { sessionsChanged } from './live-sessions';
 
 /**
  * Staff on the TurfSides Partner app. A staff member signs in with their own partner account
@@ -114,6 +115,7 @@ export async function removeStaff(ownerId: string, staffId: string) {
   if (!r) throw new ApiError('not_found', 'Staff member not found.');
   // Signed out everywhere at once, and no more pushes to their phones.
   await q('update owner_sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [staffId]);
+  sessionsChanged();
   await q('delete from owner_push_tokens where owner_id = $1', [staffId]);
   return { ok: true };
 }
