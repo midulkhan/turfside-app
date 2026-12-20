@@ -48,7 +48,7 @@ export function kickPush() {
       do {
         again = false;
         await flush();
-        for (const s of sources) lastRun = { ...lastRun, sent: lastRun.sent + (await s(send)) };
+        for (const s of sources) lastRun = { ...lastRun, sent: lastRun.sent + (await s((m) => send(m))) };
       } while (again);
       await checkReceipts().catch(() => {});
       lastRun = { ...lastRun, at: new Date().toISOString(), error: null }; // healthy (even if nothing to send)
@@ -161,7 +161,7 @@ async function checkReceipts() {
   if (dead.length) await q('delete from push_tokens where token = any($1)', [dead]);
 }
 
-async function send(messages: unknown[]): Promise<Ticket[]> {
+export async function send(messages: unknown[], split = false): Promise<Ticket[]> {
   if (config.PUSH_DRY_RUN) {
     sentForTests.push(...(messages as object[]));
     return messages.map(() => ({ status: 'ok' as const }));
@@ -176,7 +176,27 @@ async function send(messages: unknown[]): Promise<Ticket[]> {
     body: JSON.stringify(messages),
     signal: AbortSignal.timeout(15_000),
   });
-  const json = (await res.json().catch(() => ({}))) as { data?: Ticket[]; errors?: { message: string }[] };
+  const json = (await res.json().catch(() => ({}))) as {
+    data?: Ticket[];
+    errors?: { code?: string; message: string; details?: Record<string, string[]> }[];
+  };
+  // Tokens from two Expo projects (the app moved to another Expo account; older installs keep the
+  // old one) can't share a request. Expo lists which token is whose: send each project's apart.
+  const mixed = json.errors?.find((e) => e.code === 'PUSH_TOO_MANY_EXPERIENCE_IDS')?.details;
+  if (mixed && !split) {
+    const to = (m: unknown) => (m as { to: string }).to;
+    const tickets: Ticket[] = messages.map(() => ({ status: 'error', message: 'not sent' }));
+    for (const tokens of Object.values(mixed)) {
+      const at = messages.flatMap((m, i) => (tokens.includes(to(m)) ? [i] : []));
+      if (!at.length) continue;
+      // One project failing must not stop the other's.
+      const got = await send(at.map((i) => messages[i]), true).catch((e): Ticket[] =>
+        at.map(() => ({ status: 'error', message: String((e as Error).message ?? e) })),
+      );
+      at.forEach((i, k) => got[k] && (tickets[i] = got[k]));
+    }
+    return tickets;
+  }
   if (!res.ok || !json.data) throw new Error(`expo push ${res.status}: ${json.errors?.[0]?.message ?? 'no tickets'}`);
   return json.data;
 }
