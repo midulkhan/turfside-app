@@ -1,5 +1,5 @@
 import { router, type Href } from 'expo-router';
-import { Archive, ChevronRight, Clock, Plus, Tag, Timer } from 'lucide-react-native';
+import { Archive, ChevronRight, Clock, Plus, Tag, Timer, Trophy } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useArchivedVenues, useVenues } from '@/api/queries';
 import type { Venue } from '@/api/types';
 import { dhakaDateTime, taka } from '@/lib/format';
-import { fromPrice, hoursLabel, sessionsLabel } from '@/lib/pricing';
+import { SPORT_LABEL, fromPrice, hoursLabel, sessionsLabel, sportsOf } from '@/lib/pricing';
 import { PitchIcon } from '@/ui/auth';
 import { Button, Card, Empty, ErrorNote, Header, Loading, Sheet, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
@@ -76,6 +76,7 @@ function TurfCard({ v }: { v: Venue }) {
             </T>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <InfoChip icon={<Trophy size={13} color={c.dim} />} label={sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ')} />
             <InfoChip icon={<Clock size={13} color={c.dim} />} label={hoursLabel(v.schedule.opens, v.schedule.closes)} />
             <InfoChip icon={<Timer size={13} color={c.dim} />} label={sessionsLabel(v)} />
             <InfoChip icon={<Tag size={13} color={c.dim} />} label={`from ${taka(fromPrice(v))}/slot`} />

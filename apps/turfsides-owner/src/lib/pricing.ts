@@ -8,13 +8,17 @@
  * A turf still priced per hour shows them for its session length and is saved per hour again
  * (Draft.perHour), so a save never changes what sessions of another length cost.
  */
-import type { CustomSlotIn, Format, PriceBand, SessionSet, Venue, VenueInput, Weekday } from '@/api/types';
+import type { CustomSlotIn, Format, PriceBand, SessionSet, Sport, Venue, VenueInput, Weekday } from '@/api/types';
 
 import { clock } from './format';
 
 export const WEEKDAYS: Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_SHORT: Record<Weekday, string> = { sun: 'Sun', mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat' };
 export const FORMATS: Format[] = ['5-a-side', '6-a-side', '7-a-side'];
+export const SPORTS: Sport[] = ['football', 'cricket', 'badminton'];
+export const SPORT_LABEL: Record<Sport, string> = { football: 'Football', cricket: 'Cricket', badminton: 'Badminton' };
+/** The turf's sports; football when the server doesn't say. */
+export const sportsOf = (v: { sports?: Sport[] }): Sport[] => (v.sports?.length ? v.sports : ['football']);
 export const MAX_PHOTOS = 10;
 export const MAX_RULES = 12;
 export const MAX_ABOUT = 1000;
@@ -174,6 +178,7 @@ export type Draft = {
   mapUrl: string;
   lat: number | null;
   lng: number | null;
+  sports: Sport[];
   formats: Format[];
   about: string;
   photos: PhotoItem[];
@@ -251,6 +256,7 @@ export const emptyDraft = (): Draft => ({
   mapUrl: '',
   lat: null,
   lng: null,
+  sports: ['football'],
   formats: ['5-a-side'],
   about: '',
   photos: [],
@@ -315,6 +321,7 @@ export function draftFromVenue(v: Venue): Draft {
     mapUrl: v.mapUrl ?? '',
     lat: v.lat,
     lng: v.lng,
+    sports: [...sportsOf(v)],
     formats: [...v.formats],
     about: v.about ?? '',
     photos: v.photos.map((url) => ({ id: url, url })),
@@ -419,6 +426,7 @@ export type FieldKey =
   | 'address'
   | 'city'
   | 'mapUrl'
+  | 'sports'
   | 'formats'
   | 'about'
   | 'photos'
@@ -440,6 +448,7 @@ export const SECTION_OF: Record<FieldKey, Section> = {
   address: 'basics',
   city: 'basics',
   mapUrl: 'basics',
+  sports: 'basics',
   formats: 'basics',
   about: 'basics',
   photos: 'photos',
@@ -470,6 +479,7 @@ export function fieldFromApi(f: string | undefined): FieldKey | null {
     mapUrl: 'mapUrl',
     lat: 'mapUrl',
     lng: 'mapUrl',
+    sports: 'sports',
     formats: 'formats',
     about: 'about',
     photos: 'photos',
@@ -599,6 +609,7 @@ export function checkDraft(d: Draft, isNew: boolean): Problems {
   if (d.city.trim().length < 2) p.city = 'Enter the city.';
   if (d.mapUrl.trim() && !isMapsLink(d.mapUrl)) p.mapUrl = 'Use a Google Maps link (Share → Copy link in Google Maps).';
   else if (isNew && !d.mapUrl.trim()) p.mapUrl = 'Paste the turf’s Google Maps link so players can find it.';
+  if (!d.sports.length) p.sports = 'Pick at least one sport.';
   if (!d.formats.length) p.formats = 'Pick at least one pitch size.';
   if (d.about.trim().length > MAX_ABOUT) p.about = `At most ${MAX_ABOUT} characters.`;
   if (d.photos.some((x) => x.busy)) p.photos = 'Wait for the photos to finish uploading.';
@@ -670,6 +681,7 @@ export function toInput(d: Draft): VenueInput {
     lat: d.lat ?? DHAKA.lat,
     lng: d.lng ?? DHAKA.lng,
     mapUrl: d.mapUrl.trim(),
+    sports: d.sports,
     formats: d.formats,
     floodlit: amenities.includes(FLOODLIGHTS),
     amenities,

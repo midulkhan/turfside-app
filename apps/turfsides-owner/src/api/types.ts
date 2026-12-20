@@ -36,6 +36,8 @@ export type Session = { user: User; accessToken: string; refreshToken: string };
 export type LoginResult = Session | { otpRequired: true; challenge: string; channel?: string; to?: string; devCode?: string };
 
 export type Format = '5-a-side' | '6-a-side' | '7-a-side';
+/** What a turf can be booked for (one or more). */
+export type Sport = 'football' | 'cricket' | 'badminton';
 
 export type CustomSlotIn = { start: string; end: string; price?: number | null };
 /** A time-of-day price: its own session on those days (prices per slot). */
@@ -53,6 +55,8 @@ export type VenueInput = {
   lng: number;
   mapUrl?: string;
   formats: Format[];
+  /** Left out = unchanged (football on a new turf). Older servers don't send it. */
+  sports?: Sport[];
   floodlit: boolean;
   amenities: string[];
   rules: string[];

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import * as api from '@/api/client';
-import { FORMATS, MAX_ABOUT, isMapsLink } from '@/lib/pricing';
+import { FORMATS, MAX_ABOUT, SPORTS, SPORT_LABEL, isMapsLink } from '@/lib/pricing';
 import { Field, T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
@@ -86,6 +86,14 @@ export function Basics({ d, up, err, at, section, mapRequired }: EditorProps & {
             </T>
           </View>
         ) : null}
+      </Group>
+      <Group label="Sports" hint="Pick every sport players can book here. They can search by sport." error={err('sports')} onLayout={at('sports')}>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {SPORTS.map((s) => {
+            const on = d.sports.includes(s);
+            return <Chip key={s} label={SPORT_LABEL[s]} on={on} onPress={() => up((x) => ({ sports: on ? x.sports.filter((y) => y !== s) : [...x.sports, s] }))} />;
+          })}
+        </View>
       </Group>
       <Group label="Pitch sizes" error={err('formats')} onLayout={at('formats')}>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
