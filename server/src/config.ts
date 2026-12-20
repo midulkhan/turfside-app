@@ -99,6 +99,12 @@ const schema = z.object({
   OTP_PHONE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(6),
   OTP_RESEND_SECONDS: z.coerce.number().int().min(0).max(600).default(30),
 
+  /**
+   * Store reviewers' sign-in code (6 digits, random). Set here, it replaces the one in review_logins, so
+   * the real code never lives in the repository. Anything that isn't 6 digits is ignored (with a warning).
+   */
+  REVIEW_CODE: z.string().trim().optional(),
+
   SERVICE_FEE_POISHA: z.coerce.number().int().min(0).default(0),
   /**
    * The TurfSides business dashboard's key for /v1/admin/* (payouts, commission), sent as the

@@ -43,6 +43,29 @@ d('mobile app client ↔ live API', () => {
     expect(decodeURIComponent(seen[0]['x-device'])).toBe('Pixel 8 · Android 15 — Café');
   });
 
+  it('times out, and can be cancelled, when an answer stalls after its first bytes', async () => {
+    const { request } = await import('../../../src/features/api/http');
+    const real = globalThis.fetch;
+    // Headers at once, then a body that never finishes (unless the request is aborted).
+    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"ok":'));
+            init?.signal?.addEventListener('abort', () => c.error(new DOMException('Aborted', 'AbortError')));
+          },
+        }),
+      )) as typeof fetch;
+    try {
+      await expect(request('GET', '/v1/config', { timeoutMs: 50 })).rejects.toMatchObject({ code: 'network' });
+      const ctrl = new AbortController();
+      setTimeout(() => ctrl.abort(), 50);
+      await expect(request('GET', '/v1/config', { signal: ctrl.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('reads public config', async () => {
     const c = await api.getConfig();
     expect(c.paymentsEnabled).toBe(true);

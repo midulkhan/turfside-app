@@ -307,7 +307,11 @@ export async function finalize(paymentId: string): Promise<Finalized> {
   // paid. Error answers, missing fields or no answer leave it unknown (never failed).
   let unpaid = false;
   if (bkash.isSimulated()) {
-    const sim = await one<{ approved: boolean }>("select (last_response->>'simApproved')::boolean approved from payments where id = $1", [p.id]);
+    const sim = await one<{ approved: boolean; silent: boolean }>(
+      "select (last_response->>'simApproved')::boolean approved, (last_response->>'simSilent')::boolean silent from payments where id = $1",
+      [p.id],
+    );
+    if (sim?.silent) return { status: 'pending', check: 'unknown' }; // tests: bKash isn't answering
     if (!sim?.approved) return { status: 'pending', check: 'unpaid' };
     result = { paymentID: p.provider_payment_id, trxID: `SIMTRX${p.id.slice(0, 8)}`, transactionStatus: 'Completed', amount: bkash.toTaka(p.amount), statusCode: '0000', statusMessage: 'Successful', merchantInvoiceNumber: p.invoice };
   } else {
@@ -407,8 +411,22 @@ export async function finalize(paymentId: string): Promise<Finalized> {
   return { ...(out.status === 'refund_required' ? shown('refund_required') : { status: out.status }), bookingId: out.bookingId };
 }
 
-/** Callback for cancel / failure from bKash: free the slot again for a retry. */
-export async function abandon(paymentId: string, status: 'cancelled' | 'failed') {
+/**
+ * bKash sent the browser back with "cancel" or "failure". Anyone can open that link, so it proves
+ * nothing: bKash is asked first. Only a payment it says wasn't taken is closed. If it was paid, the
+ * booking is confirmed; if bKash can't say, the payment stays pending and reconcile() keeps asking.
+ * Returns the status to send back to the app.
+ */
+export async function closeUnpaid(paymentId: string, status: 'cancel' | 'failure') {
+  const r: Finalized = await finalize(paymentId).catch(() => ({ status: 'pending', check: 'unknown' as const }));
+  if (r.status === 'confirmed') return 'confirmed';
+  if (r.status === 'pending' && r.check !== 'unpaid') return 'pending';
+  if (r.status === 'pending') await abandon(paymentId, status === 'cancel' ? 'cancelled' : 'failed');
+  return status;
+}
+
+/** Close a payment known to be unpaid (see closeUnpaid) and free the slot again for a retry. */
+async function abandon(paymentId: string, status: 'cancelled' | 'failed') {
   const touched = await tx(async (c) => {
     const p = (await c.query<{ booking_id: string; order_id: string | null; status: string; kind: string }>('select booking_id, order_id, status, kind from payments where id = $1 for update', [paymentId])).rows[0];
     if (!p || p.status !== 'pending') return null;

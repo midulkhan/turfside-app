@@ -95,6 +95,7 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
   o.signal?.addEventListener('abort', onAbort);
 
   let res: Response;
+  let text: string;
   try {
     res = await fetch(url.toString(), {
       method,
@@ -102,6 +103,7 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
       body: o.body === undefined ? undefined : JSON.stringify(o.body),
       signal: ctrl.signal,
     });
+    text = await res.text(); // in here too: an answer can stall halfway
   } catch (e) {
     if (o.signal?.aborted) throw e; // the caller cancelled; let React Query drop it quietly
     throw new ApiError(
@@ -113,7 +115,6 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
     o.signal?.removeEventListener('abort', onAbort);
   }
 
-  const text = await res.text();
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;

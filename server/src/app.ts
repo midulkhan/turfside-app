@@ -1021,10 +1021,8 @@ export async function buildApp() {
     const { paymentID, status } = parse(z.object({ paymentID: z.string().max(100), status: z.enum(['success', 'failure', 'cancel']) }), req.query);
     const p = await one<{ id: string }>('select id from payments where provider_payment_id = $1', [paymentID]);
     if (!p) throw new ApiError('not_found', 'Payment not found.');
-    if (status !== 'success') {
-      await payments.abandon(p.id, status === 'cancel' ? 'cancelled' : 'failed');
-      return backToApp(reply, p.id, status);
-    }
+    // Nor is "cancel" or "failure": bKash is asked before the payment is closed.
+    if (status !== 'success') return backToApp(reply, p.id, await payments.closeUnpaid(p.id, status));
     // The query-string "success" is NOT trusted: finalize() executes & verifies with bKash.
     const r = await payments.finalize(p.id).catch(() => ({ status: 'pending' }));
     return backToApp(reply, p.id, r.status);
@@ -1048,12 +1046,17 @@ export async function buildApp() {
     app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_r, body, done) => done(null, Object.fromEntries(new URLSearchParams(String(body)))));
     app.post('/v1/payments/simulate/:id', async (req, reply) => {
       const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
-      const { action } = parse(z.object({ action: z.enum(['pay', 'cancel']) }), req.body);
-      if (action === 'cancel') {
-        await payments.abandon(id, 'cancelled');
-        return backToApp(reply, id, 'cancel');
+      // approve: paid at bKash, but our server hasn't heard yet. silent: bKash stops answering (until paid).
+      const { action } = parse(z.object({ action: z.enum(['pay', 'cancel', 'approve', 'silent']) }), req.body);
+      if (action === 'cancel') return backToApp(reply, id, await payments.closeUnpaid(id, 'cancel'));
+      if (action === 'approve' || action === 'silent') {
+        await q("update payments set last_response = coalesce(last_response, '{}'::jsonb) || $2::jsonb where id = $1 and status = 'pending'", [
+          id,
+          JSON.stringify(action === 'approve' ? { simApproved: true, simSilent: false } : { simSilent: true }),
+        ]);
+        return { ok: true };
       }
-      await q("update payments set last_response = coalesce(last_response, '{}'::jsonb) || '{\"simApproved\": true}'::jsonb where id = $1 and status = 'pending'", [id]);
+      await q("update payments set last_response = coalesce(last_response, '{}'::jsonb) || '{\"simApproved\": true, \"simSilent\": false}'::jsonb where id = $1 and status = 'pending'", [id]);
       const r = await payments.finalize(id);
       return backToApp(reply, id, r.status);
     });

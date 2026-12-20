@@ -376,7 +376,21 @@ async function pointFromMapUrl(url: string | null | undefined, waitMs = 7000) {
   return found && 'lat' in found ? { lat: found.lat, lng: found.lng } : null;
 }
 
+/**
+ * The store-review account signs in with a shared code, so nothing it does may reach players:
+ * its turfs stay drafts.
+ */
+async function assertMayPublish(ownerId: string, v: VenueInput) {
+  if (v.status !== 'published') return;
+  const review = await one(
+    "select 1 from owners o join review_logins r on r.realm = 'owner' and r.email_canonical = o.email_canonical where o.id = $1",
+    [ownerId],
+  );
+  if (review) throw new ApiError('forbidden', 'This is a demo account, so its turfs can’t go live. Save it as a draft instead.');
+}
+
 export async function createVenue(ownerId: string, v: VenueInput) {
+  await assertMayPublish(ownerId, v);
   const sports = sportsToSave(v) ?? ['football'];
   const point = await pointFromMapUrl(v.mapUrl);
   if (point) v = { ...v, ...point };
@@ -401,6 +415,7 @@ export async function createVenue(ownerId: string, v: VenueInput) {
 }
 
 export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
+  await assertMayPublish(ownerId, v);
   // A new or changed link, or one we couldn't read before: take the coordinates from it.
   // Left out (older dashboards): unchanged.
   let source: 'link' | null | undefined; // undefined = leave as is

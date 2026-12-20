@@ -55,6 +55,20 @@ d('owner passwordless', () => {
     }
     expect(turfs[0]?.status).toBe('draft');
 
+    // Its sign-in code is shared, so nothing it makes may reach players: no new live turf, no draft made live.
+    const turf = {
+      name: 'Review Live Turf', area: 'Gulshan', city: 'Dhaka', address: 'Road 1, Gulshan', lat: 23.79, lng: 90.41,
+      formats: ['5-a-side'], floodlit: true, amenities: [], rules: [], about: 'Should never go live.',
+      schedule: { opens: '06:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 }, pricing: { hourly: 2000 },
+      photos: ['/static/seed/venue-arena.webp'], status: 'published',
+    };
+    expect((await call('POST', '/v1/owner/venues', turf, v.json.accessToken)).status).toBe(403);
+    expect((await call('PUT', `/v1/owner/venues/${turfs[0]!.id}`, turf, v.json.accessToken)).status).toBe(403);
+    const after = (await call('GET', '/v1/owner/venues', undefined, v.json.accessToken)).json as Json[];
+    expect(after.every((t) => t.status === 'draft')).toBe(true);
+    // Saving the draft still works for the reviewer.
+    expect((await call('PUT', `/v1/owner/venues/${turfs[0]!.id}`, { ...turf, name: turfs[0]!.name, status: 'draft' }, v.json.accessToken)).status).toBe(200);
+
     // Only that account: anyone else still needs their emailed code.
     const { email: other } = await signUp();
     const o = await call('POST', `${O}/email/start`, { email: other });

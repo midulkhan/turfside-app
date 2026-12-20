@@ -47,10 +47,15 @@ type SignupPayload = { name: string; email: string; phone: string };
 /** A review sign-in ticket: checked against review_logins, no email is sent. */
 type ReviewPayload = { review: true };
 
+/** REVIEW_CODE from the host's settings, when it is a proper code; otherwise the one in review_logins. */
+const reviewCode = /^\d{6}$/.test(config.REVIEW_CODE ?? '') ? config.REVIEW_CODE! : null;
+if (config.REVIEW_CODE && !reviewCode) console.warn('REVIEW_CODE is not 6 digits: ignored.');
 /** Store reviewers (Google Play, Apple) sign in to one listed account with a fixed code. */
 const reviewCodeHash = (code: string) => sha256(`turfsides-review|${code}`);
-const reviewLogin = (canonical: string, realm: Realm) =>
-  one<{ code_hash: string }>('select code_hash from review_logins where realm = $1 and email_canonical = $2', [realm, canonical]);
+async function reviewLogin(canonical: string, realm: Realm) {
+  const listed = await one<{ code_hash: string }>('select code_hash from review_logins where realm = $1 and email_canonical = $2', [realm, canonical]);
+  return listed && reviewCode ? { code_hash: reviewCodeHash(reviewCode) } : listed;
+}
 
 const COLS = (r: Realm) => TABLES[r].cols;
 const USERS = (r: Realm) => TABLES[r].users;

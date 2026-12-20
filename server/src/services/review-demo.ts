@@ -6,12 +6,14 @@
  *  - gives it one DRAFT turf (players never see it) with photos, hours and prices,
  *  - keeps a few walk-in bookings in the coming days, so Today and Bookings are never empty,
  *  - gives it one staff member (a demo account nobody signs in to), so Team isn't empty.
+ *  - takes any turf of its that is live off players' lists (it may only have drafts, see assertMayPublish).
  * Everything goes through the normal owner services, so it is exactly what an owner would make.
  */
-import { one } from '../db';
+import { one, q } from '../db';
 import { addDays, dhakaToday } from '../lib/time';
 import { createVenue, venueInput } from './owner';
 import { createWalkin, walkinInput } from './owner-dash';
+import { invalidateVenue } from './venues';
 
 export const REVIEW_EMAIL = 'playreview@turfsides.com';
 const PHONE = '1999000001'; // owner account
@@ -97,6 +99,10 @@ export async function ensureReviewDemo(log: (m: string) => void = () => {}) {
     if (!owner) return log('review demo: could not create the owner (phone or email taken)');
     log('review demo: owner account created');
   }
+
+  const hidden = await q<{ id: string }>("update venues set status = 'draft' where owner_id = $1 and status = 'published' returning id", [owner.id]);
+  for (const h of hidden) await invalidateVenue(h.id);
+  if (hidden.length) log(`review demo: ${hidden.length} live turf(s) set back to draft`);
 
   let venue = await one<{ id: string }>("select id from venues where owner_id = $1 and status <> 'suspended' order by created_at limit 1", [owner.id]);
   if (!venue) {
