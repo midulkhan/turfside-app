@@ -12,7 +12,8 @@
       "supportsTablet": false,
       "bundleIdentifier": "app.turfsides.partner",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIViewControllerBasedStatusBarAppearance": false
       },
       "appleTeamId": "45W83HJXRG"
     },
@@ -86,7 +87,6 @@
         }
       ],
       "expo-asset",
-      "expo-status-bar",
       "expo-video"
     ],
     "experiments": {

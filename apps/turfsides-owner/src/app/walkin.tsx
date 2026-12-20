@@ -1,42 +1,52 @@
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams } from 'expo-router';
-import { Copy, Share2 } from 'lucide-react-native';
+import { Copy, Share2, X } from 'lucide-react-native';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { useCreateWalkin, useDaySheet } from '@/api/queries';
-import type { Booking, SeriesResult } from '@/api/types';
+import { useConfig, useCreateWalkin, useDaySheet, useDaySheets } from '@/api/queries';
+import type { Booking, DaySession, SeriesResult } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { newIdempotencyKey } from '@/lib/ids';
-import { relDay, shortDay, taka, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
+import { addDays, relDay, taka, timeRange, timesLabel, todayDhaka, validBdPhone, validEmail } from '@/lib/format';
 import { Button, Card, Empty, ErrorNote, Field, Header, Loading, Segments, T, goBack, KeyboardScreen } from '@/ui/kit';
 import { TimesList, TurfPicker } from '@/ui/parts';
 import { SessionTimeline } from '@/ui/session-row';
+import { WeekStrip } from '@/ui/week-strip';
 import { useTheme } from '@/ui/theme';
 
+/** Sessions a walk-in can still take. */
+const openOf = (sessions: DaySession[] | undefined) => (sessions ?? []).filter((s) => s.status === 'available' && !s.past && s.kind !== 'booking');
+const MAX_DAYS = 30;
+
+/**
+ * Book a customer in at the counter or on the phone. Sessions can be picked on several dates:
+ * everything picked is one booking, with one ticket (QR code) and one email listing every date.
+ */
 export default function Walkin() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ day?: string; start?: string; name?: string; phone?: string; email?: string }>();
-  const day = params.day ?? todayDhaka();
+  const today = todayDhaka();
+  const [day, setDay] = useState(params.day ?? today);
+  const horizon = useConfig().data?.horizonDays ?? 60;
   const { venue, venues } = useVenue();
   const sheet = useDaySheet(venue?.id, day);
   const create = useCreateWalkin();
   // One key per filled-in form, so a double tap or a retry after a timeout never books twice.
   const key = useRef(newIdempotencyKey());
 
-  const open = useMemo(
-    () => (sheet.data?.sessions ?? []).filter((s) => s.status === 'available' && !s.past && s.kind !== 'booking'),
-    [sheet.data],
-  );
-  const [picked, setPicked] = useState<number[]>(() => (params.start ? [Number(params.start)] : []));
+  const open = useMemo(() => openOf(sheet.data?.sessions), [sheet.data]);
+  // Session starts picked, by date. Days with nothing picked aren't kept.
+  const [picks, setPicks] = useState<Record<string, number[]>>(() => (params.start ? { [day]: [Number(params.start)] } : {}));
+  const pickDays = Object.keys(picks).sort();
   // Another turf: its sessions differ, so start the pick again.
   const [pickedFor, setPickedFor] = useState(venue?.id);
   if (pickedFor !== venue?.id) {
     setPickedFor(venue?.id);
-    if (pickedFor !== undefined) setPicked([]);
+    if (pickedFor !== undefined) setPicks({});
   }
   const [name, setName] = useState(params.name ?? '');
   const [phone, setPhone] = useState(params.phone ?? '');
@@ -54,15 +64,25 @@ export default function Walkin() {
   // A regular booking: did they pay for the later weeks now, or will they pay each week at the turf?
   const [later, setLater] = useState<'due' | 'paid'>('due');
 
-  const chosen = open.filter((s) => picked.includes(s.start));
-  const listed = chosen.reduce((n, s) => n + s.price, 0);
+  // Every picked date's sessions as they are now: one that was just taken drops out of the pick.
+  const sheets = useDaySheets(venue?.id, pickDays);
+  const loadingPicks = sheets.some((q) => !q.data);
+  const dates = pickDays
+    .map((d, i) => {
+      const sessions = openOf(sheets[i]?.data?.sessions).filter((s) => picks[d]!.includes(s.start));
+      return { day: d, sessions, listed: sessions.reduce((n, s) => n + s.price, 0) };
+    })
+    .filter((d) => d.sessions.length);
+  const many = dates.length > 1;
+  const count = dates.reduce((n, d) => n + d.sessions.length, 0);
+  const listed = dates.reduce((n, d) => n + d.listed, 0);
   const custom = amount !== null;
   const amountNum = custom ? (amount.trim() === '' ? NaN : Number(amount.replace(/[, ]/g, ''))) : listed;
 
   const perWeek = Number.isFinite(amountNum) ? amountNum : 0;
   const paidNum = paidNow.trim() === '' ? null : Number(paidNow.replace(/[, ]/g, ''));
   const problems = {
-    sessions: chosen.length === 0 ? 'Pick at least one open session.' : null,
+    sessions: count === 0 ? 'Pick at least one open session.' : null,
     name: name.trim().length < 2 ? 'Enter the customer’s name.' : null,
     phone: !validBdPhone(phone) ? 'Enter a Bangladesh mobile number, like 01712345678.' : null,
     email: !validEmail(email) ? 'Enter their email so we can send the ticket.' : null,
@@ -91,22 +111,35 @@ export default function Walkin() {
   };
 
   const toggle = (start: number) => {
-    setPicked((p) => (p.includes(start) ? p.filter((x) => x !== start) : p.length >= 8 ? p : [...p, start]));
+    setPicks((p) => {
+      const had = p[day] ?? [];
+      const next = had.includes(start) ? had.filter((x) => x !== start) : had.length >= 8 ? had : [...had, start];
+      const { [day]: _, ...rest } = p;
+      if (!next.length) return rest;
+      return !had.length && Object.keys(rest).length >= MAX_DAYS ? p : { ...rest, [day]: next };
+    });
+    key.current = newIdempotencyKey();
+    if (weeks > 1 && pickDays.some((d) => d !== day)) setWeeks(1); // weekly repeats are for one date
+  };
+  const dropDay = (d: string) => {
+    setPicks(({ [d]: _, ...rest }) => rest);
     key.current = newIdempotencyKey();
   };
 
   const submit = () => {
+    if (loadingPicks) return;
     setTried(true);
     setError(null);
     if (!ok) return showFirstProblem();
     if (!venue) return;
+    const [first, ...rest] = dates.map((d) => ({ day: d.day, starts: d.sessions.map((s) => s.start).sort((a, b) => a - b) }));
     create.mutate(
       {
         key: key.current,
         body: {
           venueId: venue.id,
-          day,
-          starts: chosen.map((s) => s.start).sort((a, b) => a - b),
+          ...first!,
+          moreDays: rest.length ? rest : undefined,
           guestName: name.trim(),
           guestPhone: phone.trim(),
           guestEmail: email.trim(),
@@ -130,7 +163,7 @@ export default function Walkin() {
     <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header
         title="Walk-in booking"
-        subtitle={`${venue?.name ?? ''} · ${relDay(day) === shortDay(day) ? shortDay(day) : `${relDay(day)}, ${shortDay(day)}`}`}
+        subtitle={venue?.name ?? ''}
       />
       <ScrollView
         ref={scroll}
@@ -146,6 +179,9 @@ export default function Walkin() {
             <TurfPicker allowAll={false} pill />
           </View>
         ) : null}
+        <View style={{ marginHorizontal: -16, marginTop: -8, marginBottom: -8 }}>
+          <WeekStrip day={day} today={today} min={today} max={addDays(today, horizon)} marked={pickDays} onChange={setDay} />
+        </View>
         <View
           style={{ gap: 8 }}
           onLayout={(e) => {
@@ -153,7 +189,7 @@ export default function Walkin() {
           }}>
           {sheet.data ? (
             <T size={13} weight="semibold" color={c.dim}>
-              {open.length ? 'Pick one or more open sessions' : 'Nothing open this day: every session is booked, closed or over'}
+              {open.length ? 'Pick open sessions. You can pick on more than one date.' : 'Nothing open this day: every session is booked, closed or over'}
             </T>
           ) : null}
           {sheet.error && !sheet.data ? (
@@ -174,7 +210,7 @@ export default function Walkin() {
                 sessions={upcoming}
                 day={day}
                 grouped={false}
-                select={{ picked, onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }}
+                select={{ picked: picks[day] ?? [], onToggle: (x) => toggle(x.start), error: !!(problems.sessions && tried) }}
               />
             </>
           )}
@@ -182,6 +218,33 @@ export default function Walkin() {
             <T size={12} color={c.danger}>
               {problems.sessions}
             </T>
+          ) : null}
+          {many || dates.some((d) => d.day !== day) ? (
+            <Card style={{ gap: 4, marginTop: 4 }}>
+              <T weight="semibold">
+                {dates.length} {dates.length === 1 ? 'date' : 'dates'} picked
+              </T>
+              {dates.map((d) => (
+                <View key={d.day} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Pressable accessibilityRole="button" accessibilityHint="Shows this date" onPress={() => setDay(d.day)} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
+                    <T size={14} weight="medium">
+                      {relDay(d.day)}
+                    </T>
+                    <T size={12.5} color={c.dim}>
+                      {d.sessions.map((s) => timeRange(s.start, s.end)).join(', ')} · {taka(d.listed)}
+                    </T>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${relDay(d.day)}`} hitSlop={6} onPress={() => dropDay(d.day)} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+                    <X size={18} color={c.dim} />
+                  </Pressable>
+                </View>
+              ))}
+              {many ? (
+                <T size={12} color={c.dim}>
+                  One booking: one ticket, QR code and email for every date.
+                </T>
+              ) : null}
+            </Card>
           ) : null}
         </View>
 
@@ -269,7 +332,7 @@ export default function Walkin() {
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <T size={12} color={c.dim}>
-              {chosen.length
+              {count
                 ? `Listed price ${taka(listed)}.${custom ? '' : ' Change the amount for a discount.'}`
                 : 'Pick a session to see its price.'}
             </T>
@@ -285,22 +348,24 @@ export default function Walkin() {
             Tell the customer you’re saving their name and phone for this booking. If this phone or email has a TurfSides account, the booking shows in their app too.
           </T>
         </View>
-        <View style={{ gap: 8 }}>
-          <T size={13} weight="medium" color={c.dim}>
-            Repeat every week
-          </T>
-          <Segments
-            items={REPEATS.map((n) => ({ key: String(n), label: n === 1 ? 'Just once' : `${n} weeks` }))}
-            value={String(weeks)}
-            onChange={(k) => setWeeks(Number(k))}
-          />
-          {weeks > 1 ? (
-            <T size={12} color={c.dim}>
-              Same time every {weekdayOf(day)} for {weeks} weeks, {taka(perWeek)} each week. Each week is its own ticket; weeks that are
-              already taken or closed are skipped.
+        {many ? null : (
+          <View style={{ gap: 8 }}>
+            <T size={13} weight="medium" color={c.dim}>
+              Repeat every week
             </T>
-          ) : null}
-        </View>
+            <Segments
+              items={REPEATS.map((n) => ({ key: String(n), label: n === 1 ? 'Just once' : `${n} weeks` }))}
+              value={String(weeks)}
+              onChange={(k) => setWeeks(Number(k))}
+            />
+            {weeks > 1 ? (
+              <T size={12} color={c.dim}>
+                Same time every {weekdayOf(dates[0]?.day ?? day)} for {weeks} weeks, {taka(perWeek)} each week. Each week is its own ticket; weeks that are
+                already taken or closed are skipped.
+              </T>
+            ) : null}
+          </View>
+        )}
         {weeks > 1 ? (
           <View style={{ gap: 8 }}>
             <T size={13} weight="medium" color={c.dim}>
@@ -364,14 +429,15 @@ export default function Walkin() {
         }}>
         <View style={{ flex: 1 }}>
           <T size={12} color={c.dim}>
-            {chosen.length === 1 ? '1 session' : `${chosen.length} sessions`}
+            {count === 1 ? '1 session' : `${count} sessions`}
+            {many ? ` · ${dates.length} dates` : ''}
             {weeks > 1 ? (later === 'paid' ? ` · all ${weeks} weeks` : ' · this week') : ''}
           </T>
           <T size={20} weight="bold">
             {taka(weeks > 1 && later === 'paid' ? perWeek * weeks : perWeek)}
           </T>
         </View>
-        <Button label="Book & email ticket" loading={create.isPending} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
+        <Button label="Book & email ticket" loading={create.isPending} disabled={loadingPicks} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
       </View>
     </KeyboardScreen>
   );

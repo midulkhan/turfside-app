@@ -4,7 +4,7 @@ import { ChevronRight, Landmark } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
-import { qk, useEarnings, useEntries, usePayoutAccount } from '@/api/queries';
+import { qk, useEarnings, useEntries, useIsOwner, usePayoutAccount } from '@/api/queries';
 import type { EarningsRange } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha } from '@/lib/format';
@@ -31,6 +31,7 @@ export default function EarningsScreen() {
   const { filterId } = useVenue();
   const [range, setRange] = useState<EarningsRange>('7d');
   const q = useEarnings(range, filterId);
+  const owner = useIsOwner(); // where payouts go is the owner's alone (not staff with full access)
   const pending = useEntries('pending');
   const pull = usePullToRefresh(() => Promise.all([q.refetch(), pending.refetch(), qc.invalidateQueries({ queryKey: qk.payoutAccount })]));
   // While a new range loads, show nothing rather than the last range's numbers.
@@ -124,7 +125,7 @@ export default function EarningsScreen() {
           </Pressable>
         </Card>
 
-        <PayoutAccountRow />
+        {owner ? <PayoutAccountRow /> : null}
 
         {q.error && !q.data ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null}
 

@@ -26,14 +26,30 @@ function chipWidth(rowW: number) {
  * boxes you swipe through. The chosen day is lime and opens first in the row (earlier days are a
  * swipe to the right); the row fits whole boxes only and snaps to them.
  */
-export function WeekStrip({ day, today, onChange }: { day: string; today: string; onChange: (d: string) => void }) {
+export function WeekStrip({
+  day,
+  today,
+  onChange,
+  min,
+  max,
+  marked,
+}: {
+  day: string;
+  today: string;
+  onChange: (d: string) => void;
+  /** First and last day that can be picked (left out = a few months either way). */
+  min?: string;
+  max?: string;
+  /** Days with a dot under the date (the walk-in form: days with sessions picked). */
+  marked?: string[];
+}) {
   const { c } = useTheme();
   const [calendar, setCalendar] = useState(false);
   // Today ± a few months, plus the chosen day if it's further out (picked on the calendar).
   const days = useMemo(() => {
-    const list = Array.from({ length: BACK + AHEAD + 1 }, (_, i) => addDays(today, i - BACK));
+    const list = Array.from({ length: BACK + AHEAD + 1 }, (_, i) => addDays(today, i - BACK)).filter((d) => (!min || d >= min) && (!max || d <= max));
     return list.includes(day) ? list : [...list, day].sort();
-  }, [today, day]);
+  }, [today, day, min, max]);
   const ref = useRef<ScrollViewInstance>(null);
   const viewW = useRef(0);
   const [rowW, setRowW] = useState(0);
@@ -102,7 +118,7 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
               key={d}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={`${longDay(d)}${isToday ? ', today' : ''}`}
+              accessibilityLabel={`${longDay(d)}${isToday ? ', today' : ''}${marked?.includes(d) ? ', sessions picked' : ''}`}
               onPress={() => pick(d)}
               style={({ pressed }) => ({
                 width: chip,
@@ -123,6 +139,9 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
               <T size={17} weight="bold" color={on ? c.onLime : c.text}>
                 {String(dayNum(d)).padStart(2, '0')}
               </T>
+              {marked?.includes(d) ? (
+                <View style={{ position: 'absolute', bottom: 6, width: 5, height: 5, borderRadius: 3, backgroundColor: on ? c.onLime : c.limeText }} />
+              ) : null}
             </Pressable>
           );
         })}
@@ -132,6 +151,8 @@ export function WeekStrip({ day, today, onChange }: { day: string; today: string
         <RangeCalendar
           from={day}
           to=""
+          min={min}
+          max={max}
           onChange={(r) => {
             setCalendar(false);
             pick(r.to || r.from);

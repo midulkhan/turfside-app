@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import * as api from './client';
 import type {
@@ -7,6 +7,7 @@ import type {
   CustomerFilter,
   CustomerTag,
   EarningsRange,
+  PartnerRole,
   PayoutAccountInput,
   OfferInput,
   PromoInput,
@@ -77,6 +78,18 @@ export function useDaySheet(venueId: string | undefined, day: string) {
   return q.isFetchedAfterMount ? q : { ...q, data: undefined };
 }
 
+/** Several days' sheets at once (the walk-in form: every day with sessions picked), kept live like one. */
+export const useDaySheets = (venueId: string | undefined, days: string[]) =>
+  useQueries({
+    queries: days.map((day) => ({
+      queryKey: qk.day(venueId ?? '', day),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.daySheet(venueId!, day, signal),
+      enabled: !!venueId,
+      staleTime: 0,
+      gcTime: 0,
+    })),
+  });
+
 export const useBookings = (f: BookingFilter, enabled = true) =>
   useQuery({
     queryKey: qk.bookings(f),
@@ -109,8 +122,8 @@ export const useTicket = (id: string | undefined, enabled: boolean) =>
     staleTime: 60_000,
   });
 
-/** Owner only (staff get 403): waits for the role, and never runs for staff. */
-const useOwnerOnly = () => useRole().data?.role === 'owner';
+/** Owner or full access (other staff get 403): waits for the role, and never runs for them. */
+const useOwnerOnly = () => useCanManage();
 export const useStats = (venueId: string | undefined, from: string, to: string) => {
   const owner = useOwnerOnly();
   return useQuery({
@@ -296,12 +309,27 @@ export const useDeleteTeam = () =>
 
 // Staff: am I the owner or staff (and for whom); the owner's staff list.
 export const useRole = () => useQuery({ queryKey: qk.role, queryFn: ({ signal }) => api.role(signal), staleTime: 5 * 60_000 });
-/** True for staff (hide money, prices and settings). False while unknown: the server refuses anyway. */
-export const useIsStaff = () => useRole().data?.role === 'staff';
+const isFull = (r?: PartnerRole) => r?.role === 'staff' && r.access === 'full';
+/** True for staff without full access (hide money, prices and settings). False while unknown: the server refuses anyway. */
+export const useIsStaff = () => {
+  const r = useRole().data;
+  return r?.role === 'staff' && !isFull(r);
+};
+/** The owner, or staff with full access. False while unknown. */
+export const useCanManage = () => {
+  const r = useRole().data;
+  return r?.role === 'owner' || isFull(r);
+};
+/** The owner themselves: the payout account and the staff list are theirs alone. False while unknown. */
+export const useIsOwner = () => useRole().data?.role === 'owner';
 export const useStaff = () => useQuery({ queryKey: qk.staff, queryFn: ({ signal }) => api.staffList(signal) });
 export const useAddStaff = () => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: api.addStaff, onSuccess: () => qc.invalidateQueries({ queryKey: qk.staff }) });
+};
+export const useSetStaffAccess = () => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: api.setStaffAccess, onSettled: () => qc.invalidateQueries({ queryKey: qk.staff }) });
 };
 export const useRemoveStaff = () => {
   const qc = useQueryClient();

@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useInbox, useIsStaff, useRole } from '@/api/queries';
+import { useCanManage, useInbox, useIsStaff } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 import { MoreIcon } from '@/ui/more-icon';
@@ -31,7 +31,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const insets = useSafeAreaInsets();
   const unreadBookings = (useInbox().data?.items ?? []).filter((n) => n.unread && n.kind === 'booking').length;
   const staff = useIsStaff(); // staff don't see money: no Earnings tab
-  const owner = useRole().data?.role === 'owner';
+  const owner = useCanManage(); // the + button, where other staff have Scan
   const press = (key: string, focused: boolean) => {
     const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
     if (!focused && !e.defaultPrevented) navigateToTab(key);

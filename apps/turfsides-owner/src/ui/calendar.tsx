@@ -25,12 +25,15 @@ export function RangeCalendar({
   to,
   onChange,
   min,
+  max,
 }: {
   from: string;
   to: string;
   onChange: (r: { from: string; to: string }) => void;
   /** Days before this are greyed out and can't be picked. */
   min?: string;
+  /** Days after this, the same. */
+  max?: string;
 }) {
   const { c, dark } = useTheme();
   const today = todayDhaka();
@@ -74,7 +77,7 @@ export function RangeCalendar({
         {cells.map((d, i) => {
           if (!d) return <View key={`e${i}`} style={{ width: `${100 / 7}%`, height: 38 }} />;
           const end = d === from || d === to;
-          const out = !!min && d < min;
+          const out = (!!min && d < min) || (!!max && d > max);
           const inside = !!from && !!to && d > from && d < to;
           // The light band joins the days between the ends; it starts or stops halfway into an end cell.
           const bandLeft = (inside || (d === to && from && to && from !== to)) as boolean;

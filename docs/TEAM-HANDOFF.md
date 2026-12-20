@@ -23,7 +23,7 @@
 - Walk-ins (create, edit, emailed QR PDF, reminders), close time, closures.
 - Turfs: sessions per weekday, prices per slot, Google Maps link, photos, booking pause, archive, part-payment amount per turf.
 - Customers (regulars, notes), discounts (automatic offers + promo codes), extras, reviews, tournaments, stats & reports, daily summary (bookings and money in).
-- Staff accounts (gate and walk-ins), push notifications, branded emails (reminder, staff invite, payout).
+- Staff accounts: gate and walk-ins, or "Full access" (everything except the payout account and the staff list; `owner_staff.access`), push notifications, branded emails (reminder, staff invite, payout).
 - Removed on purpose: expenses — app, web and API (endpoints and the `owner_expenses` table were dropped in migration 055, Dec 2026).
 
 ### API — `server/` (Node 22, Fastify 5, zod, Postgres)

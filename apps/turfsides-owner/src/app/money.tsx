@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useRole, useSummary } from '@/api/queries';
+import { useIsStaff, useSummary } from '@/api/queries';
 import type { MoneySummary } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, monthTitle, rangeLabel, relDay, shortDay, taka, todayDhaka, weekStart } from '@/lib/format';
@@ -37,7 +37,7 @@ function rangeFor(p: Period, offset: number, today: string) {
 export default function Money() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const staff = useRole().data?.role === 'staff';
+  const staff = useIsStaff();
   const { filterId, venues } = useVenue();
   const today = todayDhaka();
   const [period, setPeriod] = useState<Period>('day');

@@ -58,7 +58,7 @@ addPushSource(pushOwnerNews);
 
 declare module 'fastify' {
   interface FastifyRequest {
-    /** `ownerId`: whose turfs a partner account works on (staff act for their owner). */
+    /** `ownerId`: whose turfs a partner account works on (staff act for their owner). `staff`: limited staff, who don't see money. */
     user?: { userId: string; roles: string[]; sessionId: string; realm: Realm; ownerId?: string; staff?: boolean };
   }
 }
@@ -120,10 +120,10 @@ async function requireOwner(req: FastifyRequest) {
     throw new ApiError('unauthorized', 'Please sign in with your TurfSides Partner account.');
   });
   await stillSignedIn(req, 'owner');
-  // Staff work on their owner's turfs, through a short list of routes (no money or settings).
+  // Staff work on their owner's turfs: a short list of routes, or nearly all with full access.
   const acting = await actingOwner(req.user.userId);
-  req.user = { ...req.user, ownerId: acting.ownerId, staff: acting.staff };
-  if (acting.staff && !staffMayUse(req.method, req.routeOptions.url ?? '')) {
+  req.user = { ...req.user, ownerId: acting.ownerId, staff: acting.access === 'staff' };
+  if (acting.access && !staffMayUse(acting.access, req.method, req.routeOptions.url ?? '')) {
     throw new ApiError('forbidden', 'Only the turf owner can do this. Ask them, or sign in with the owner account.');
   }
 }

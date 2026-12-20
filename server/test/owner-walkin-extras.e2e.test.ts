@@ -91,6 +91,48 @@ d('walk-in balance and reminders', () => {
     expect((await call('POST', `/v1/owner/bookings/${id}/collect`, {}, o2.accessToken)).status).toBe(404);
   });
 
+  it('several dates are one booking: one ticket with every date, all or nothing', async () => {
+    const o = await newOwner();
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const on = (n: number) => new Date(Date.now() + DHAKA + n * 86400_000).toISOString().slice(0, 10);
+    const [d1, d2, d3] = [on(3), on(5), on(9)];
+    const to = email();
+    const body = { venueId: v.id, day: d1, starts: [600, 660], moreDays: [{ day: d3, starts: [1080] }, { day: d2, starts: [480] }], guestName: 'Multi Rafi', guestPhone: '01711000333', guestEmail: to };
+    const book = (b: Json, key = randomUUID() as string) => call('POST', '/v1/owner/bookings', b, o.accessToken, { 'Idempotency-Key': key });
+
+    const key = randomUUID();
+    const w = await book({ ...body, amount: 4000, paid: 1000 }, key);
+    expect(w.status, JSON.stringify(w.json)).toBe(200);
+    expect(w.json.bookings).toHaveLength(1);
+    const b = w.json.bookings[0];
+    expect(b.times.map((t: Json) => [t.day, t.start, t.end])).toEqual([[d1, 600, 720], [d2, 480, 540], [d3, 1080, 1140]]);
+    expect(b.balance).toEqual({ total: 4000, paid: 1000, due: 3000 });
+    expect((await book({ ...body, amount: 4000, paid: 1000 }, key)).json.bookings[0].id).toBe(b.id); // a retry makes nothing new
+
+    // Taken on every date's day sheet, and one email for all of it.
+    for (const [day, start] of [[d1, 600], [d2, 480], [d3, 1080]] as const) {
+      const sheet = (await call('GET', `/v1/owner/venues/${v.id}/day?day=${day}`, undefined, o.accessToken)).json;
+      expect((sheet.sessions as Json[]).find((x) => x.start === start)?.booking, day).toBeTruthy();
+    }
+    await expect.poll(async () => ((await call('GET', '/v1/test/emails')).json.sent as Json[]).filter((m) => JSON.stringify(m).includes(to)).length).toBe(1);
+
+    // One date taken: none of it is booked, and the error names the date.
+    const clash = await book({ ...body, day: on(4), moreDays: [{ day: d2, starts: [480] }] });
+    expect(clash.status).toBe(409);
+    expect(clash.json.error.message).toMatch(new RegExp(`${Number(d2!.slice(8))}.*: Someone just booked`));
+    const free = (await call('GET', `/v1/owner/venues/${v.id}/day?day=${on(4)}`, undefined, o.accessToken)).json;
+    expect((free.sessions as Json[]).every((x) => !x.booking)).toBe(true);
+
+    // A date twice, a weekly repeat, or a date outside the booking window: refused.
+    expect((await book({ ...body, moreDays: [{ day: d1, starts: [900] }] })).status).toBe(400);
+    expect((await book({ ...body, repeatWeeks: 4 })).status).toBe(400);
+    expect((await book({ ...body, moreDays: [{ day: on(400), starts: [600] }] })).status).toBe(400);
+
+    // Cancelling it frees every date.
+    expect((await call('POST', `/v1/owner/bookings/${b.id}/cancel`, { reason: 'x' }, o.accessToken)).status).toBe(200);
+    expect((await book({ ...body, day: on(4), moreDays: [{ day: d2, starts: [480] }] })).status).toBe(200);
+  });
+
   it('a retried walk-in (same Idempotency-Key) gets the booking it already made', async () => {
     const o = await newOwner();
     const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;

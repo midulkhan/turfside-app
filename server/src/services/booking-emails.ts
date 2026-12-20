@@ -170,7 +170,7 @@ export function duration(min: number) {
 /** "Thursday, 19 November 2026" */
 export const longDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const shortDay = (day: string) =>
+export const shortDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 /** "19 Nov 2026, 12:26 AM" in Dhaka time. */
 const dhakaStamp = (d: Date) => {
@@ -270,6 +270,8 @@ export function brandEmail(o: {
   sub: string;
   rows?: [string, string][];
   button?: { href: string; label: string };
+  /** A quieter second link under the button. */
+  link?: { href: string; label: string };
   note?: string;
   footer: string;
 }) {
@@ -277,11 +279,14 @@ export function brandEmail(o: {
     ? `<tr><td class="px" style="padding:22px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows(o.rows.map(([l, v]) => [esc(l), esc(v).replace(/\n/g, '<br>')]))}</table></td></tr>`
     : '';
   const cta = o.button ? `<tr><td class="px" align="center" style="padding:24px 28px 0">${button(o.button.href, esc(o.button.label))}</td></tr>` : '';
+  const link = o.link
+    ? `<tr><td class="px" align="center" style="padding:16px 28px 0;font-size:14px"><a href="${esc(o.link.href)}" style="color:${C.limeText};font-weight:600;text-decoration:none">${esc(o.link.label)} →</a></td></tr>`
+    : '';
   const note = o.note ? `<tr><td class="px" style="padding:22px 28px 0;font-size:14px;line-height:21px;color:${C.dim};text-align:center">${esc(o.note)}</td></tr>` : '';
   return shell({
     preheader: o.preheader,
     footer: esc(o.footer),
-    body: `${headline(esc(o.title), esc(o.sub))}${details}${cta}${note}<tr><td style="padding:0 0 30px"></td></tr>`,
+    body: `${headline(esc(o.title), esc(o.sub))}${details}${cta}${link}${note}<tr><td style="padding:0 0 30px"></td></tr>`,
   });
 }
 

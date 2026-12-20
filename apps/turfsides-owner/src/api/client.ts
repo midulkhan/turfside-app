@@ -42,6 +42,7 @@ import type {
   OfferInput,
   MoneySummary,
   PromoInput,
+  StaffAccess,
   StaffMember,
 } from './types';
 
@@ -71,7 +72,9 @@ export const registerPushToken = (token: string, platform: 'ios' | 'android') =>
 // Staff (the owner adds people who work the gate; staff act for their owner)
 export const role = (signal?: S) => request<PartnerRole>('GET', '/v1/owner/role', { signal });
 export const staffList = (signal?: S) => request<StaffMember[]>('GET', '/v1/owner/staff', { signal });
-export const addStaff = (body: { name: string; email: string }) => request<StaffMember>('POST', '/v1/owner/staff', { body });
+export const addStaff = (body: { name: string; email: string; access: StaffAccess }) => request<StaffMember>('POST', '/v1/owner/staff', { body });
+export const setStaffAccess = (v: { id: string; access: StaffAccess }) =>
+  request<StaffMember>('PATCH', `/v1/owner/staff/${enc(v.id)}`, { body: { access: v.access } });
 export const removeStaff = (id: string) => request<{ ok: boolean }>('DELETE', `/v1/owner/staff/${enc(id)}`);
 
 // ── Me ────────────────────────────────────────────────────────────────────
@@ -162,6 +165,8 @@ export const createWalkin = (
     venueId: string;
     day: string;
     starts: number[];
+    /** Sessions on other dates, on the same booking and ticket. */
+    moreDays?: { day: string; starts: number[] }[];
     guestName: string;
     guestPhone: string;
     guestEmail: string;

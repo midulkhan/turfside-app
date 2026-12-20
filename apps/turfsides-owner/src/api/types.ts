@@ -385,8 +385,10 @@ export type PassVerify = {
 };
 
 /** Owner, or staff working for an owner (scan, check in, walk-ins; no money or settings). */
-export type PartnerRole = { role: 'owner'; owner: null } | { role: 'staff'; owner: { id: string; name: string } };
-export type StaffMember = { id: string; name: string; email: string | null; addedAt: string; lastSignIn: string | null };
+export type PartnerRole = { role: 'owner'; owner: null } | { role: 'staff'; access?: StaffAccess; owner: { id: string; name: string } };
+/** 'staff': gate and walk-ins. 'full': everything except the payout account and the staff list. */
+export type StaffAccess = 'staff' | 'full';
+export type StaffMember = { id: string; name: string; email: string | null; access: StaffAccess; addedAt: string; lastSignIn: string | null };
 
 /** A regular weekly booking (a walk-in repeated every week): which week this is, of how many. */
 export type BookingSeries = { id: string; week: number; weeks: number };

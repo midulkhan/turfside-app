@@ -60,12 +60,14 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     return { ok: true };
   });
 
-  // Staff: who I am (owner or staff, and for whom); the owner adds and removes staff.
+  // Staff: who I am (owner or staff, and for whom); the owner adds and removes staff and sets their access.
+  const staffAccess = z.enum(['staff', 'full']);
   app.get('/v1/owner/role', owner, async (req) => staff.role(self(req)));
   app.get('/v1/owner/staff', owner, async (req) => staff.listStaff(self(req)));
   app.post('/v1/owner/staff', { preHandler: requireOwner, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) =>
-    staff.addStaff(self(req), parse(z.object({ name: z.string().trim().min(2, 'Enter their name.').max(80), email: z.string().trim().email('Enter a valid email.').max(254) }), req.body)),
+    staff.addStaff(self(req), parse(z.object({ name: z.string().trim().min(2, 'Enter their name.').max(80), email: z.string().trim().email('Enter a valid email.').max(254), access: staffAccess.default('staff') }), req.body)),
   );
+  app.patch('/v1/owner/staff/:id', write, async (req) => staff.setStaffAccess(self(req), id(req), parse(z.object({ access: staffAccess }), req.body).access));
   app.delete('/v1/owner/staff/:id', write, async (req) => staff.removeStaff(self(req), id(req)));
 
   // Overview
@@ -97,7 +99,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   app.get('/v1/owner/payouts/:id', owner, async (req) => payouts.ownerPayout(me(req), id(req)));
 
   // Bookings
-  // Staff see bookings without what the owner earns from them.
+  // Staff (without full access) see bookings without what the owner earns from them.
   const forStaff = <B extends { earning?: unknown }>(req: FastifyRequest, b: B) => (req.user!.staff ? { ...b, earning: undefined } : b);
   app.get('/v1/owner/bookings', owner, async (req) => {
     const r = await dash.listBookings(me(req), parse(dash.bookingQuery, req.query));
@@ -147,7 +149,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   );
   // A regular weekly booking: cancel every week from today on.
   app.post('/v1/owner/series/:id/cancel', write, async (req) =>
-    dash.cancelSeries(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason),
+    dash.cancelSeries(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason, req.user!.userId),
   );
 
   // A day's sessions with who has them (never cached: live, like player slots)

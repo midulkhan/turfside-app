@@ -6,7 +6,7 @@ import { BackHandler, Pressable, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useRole } from '@/api/queries';
+import { useCanManage } from '@/api/queries';
 import { T } from '@/ui/kit';
 import { useTheme } from '@/ui/theme';
 
@@ -39,8 +39,8 @@ export function QuickActions() {
   const { c, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const segments = useSegments() as string[];
-  // Owners only; while the role loads the bar shows Scan (safe for both).
-  const owner = useRole().data?.role === 'owner';
+  // Owners and staff with full access; while the role loads the bar shows Scan (safe for both).
+  const owner = useCanManage();
   // Open on this screen only: any navigation (a tab, a page, a notification) leaves it closed.
   const [openAt, setOpenAt] = useState<string | null>(null);
   const turn = useSharedValue(0);

@@ -78,12 +78,17 @@ d('partner staff', () => {
     expect((await call('POST', '/v1/owner/staff', { name: 'Self', email: o.user.email }, o.accessToken)).status).toBe(400);
     const add = await call('POST', '/v1/owner/staff', { name: 'Gate Rafi', email }, o.accessToken);
     expect(add.status, JSON.stringify(add.json)).toBe(200);
-    expect(add.json).toMatchObject({ name: 'Gate Rafi', email });
+    expect(add.json).toMatchObject({ name: 'Gate Rafi', email, access: 'staff' }); // the default
     expect((await call('POST', '/v1/owner/staff', { name: 'Gate Rafi', email }, o.accessToken)).status).toBe(409);
     // Someone with their own turfs can't be staff.
     const other = await newUser('owner');
     await call('POST', '/v1/owner/venues', { ...base, name: 'Other Arena' }, other.accessToken);
     expect((await call('POST', '/v1/owner/staff', { name: 'Other', email: other.user.email }, o.accessToken)).status).toBe(409);
+
+    // The invite says where to sign in and where to get the app.
+    const invite = ((await call('GET', '/v1/test/emails')).json.partner as Json[]).find((m) => m.to === email);
+    expect(invite?.text).toContain('https://partner.turfsides.com/login');
+    expect(invite?.text).toContain('https://apps.apple.com/app/id6847484656');
 
     const s = await emailSignIn(email);
     expect((await call('GET', '/v1/owner/role', undefined, s.accessToken)).json).toMatchObject({ role: 'staff', owner: { id: o.user.id } });
@@ -133,5 +138,59 @@ d('partner staff', () => {
     expect((await call('GET', '/v1/owner/venues', undefined, s.accessToken)).status).toBe(401);
     expect((await call('GET', `/v1/owner/bookings/${bid}`, undefined, s.accessToken)).status).toBe(401);
     expect((await call('GET', '/v1/owner/staff', undefined, o.accessToken)).json).toEqual([]);
+  });
+
+  it('full access: everything but the payout account and the team, until the owner turns it off', async () => {
+    const o = await newUser('owner');
+    const v = (await call('POST', '/v1/owner/venues', base, o.accessToken)).json;
+    const email = freshEmail('full');
+    const add = await call('POST', '/v1/owner/staff', { name: 'Full Nila', email, access: 'full' }, o.accessToken);
+    expect(add.json, JSON.stringify(add.json)).toMatchObject({ name: 'Full Nila', access: 'full' });
+    const s = await emailSignIn(email);
+    // From another address: adding staff is limited to 10 a minute per address, and the tests share one.
+    const as = async (method: string, path: string, body?: unknown) => call(method, path, body, s.accessToken, { 'X-Forwarded-For': '10.20.30.40' });
+    expect((await as('GET', '/v1/owner/role')).json).toMatchObject({ role: 'staff', access: 'full', owner: { id: o.user.id } });
+
+    // Money, prices, bookings, closures, on the owner's turf.
+    const day = dayIn(5);
+    expect((await as('GET', `/v1/owner/stats?from=${day}&to=${day}`)).status).toBe(200);
+    expect((await as('GET', '/v1/owner/earnings?range=7d')).status).toBe(200);
+    expect((await as('GET', '/v1/owner/payouts')).status).toBe(200);
+    expect((await as('GET', '/v1/owner/customers')).status).toBe(200);
+    expect((await as('PUT', `/v1/owner/venues/${v.id}`, { ...base, pricing: { hourly: 1500 } })).status).toBe(200);
+    const w = await as('POST', '/v1/owner/bookings', { venueId: v.id, day, starts: [480], guestName: 'Walk Rahim', guestPhone: '01711000992' });
+    expect(w.status, JSON.stringify(w.json)).toBe(200);
+    expect(w.json.bookings[0].earning).toBeDefined();
+    expect((await as('POST', `/v1/owner/bookings/${w.json.bookings[0].id}/cancel`, { reason: 'x' })).status).toBe(200);
+    // A turf they add belongs to the owner.
+    const v2 = await as('POST', '/v1/owner/venues', { ...base, name: 'Second Arena' });
+    expect(v2.status, JSON.stringify(v2.json)).toBe(200);
+    expect(((await call('GET', '/v1/owner/venues', undefined, o.accessToken)).json as Json[]).map((x) => x.id)).toContain(v2.json.id);
+
+    // Never: where the money goes, or who is on the team (their own access included).
+    const acct = { method: 'bkash', accountName: 'Nila', accountNumber: '01711000992' };
+    for (const [m, p, b] of [
+      ['GET', '/v1/owner/payout-account'],
+      ['PUT', '/v1/owner/payout-account', acct],
+      ['DELETE', '/v1/owner/payout-account'],
+      ['GET', '/v1/owner/payout-account/history'],
+      ['GET', '/v1/owner/staff'],
+      ['POST', '/v1/owner/staff', { name: 'Friend', email: freshEmail('f'), access: 'full' }],
+      ['PATCH', `/v1/owner/staff/${add.json.id}`, { access: 'full' }],
+      ['DELETE', `/v1/owner/staff/${add.json.id}`],
+    ] as [string, string, unknown?][])
+      expect((await as(m, p, b)).status, `${m} ${p}`).toBe(403);
+
+    expect((await call('PATCH', `/v1/owner/staff/${add.json.id}`, { access: 'boss' }, o.accessToken)).status).toBe(400);
+    // Another owner can't touch them; their own owner turns it off, and it applies at once.
+    const other = await newUser('owner');
+    expect((await call('PATCH', `/v1/owner/staff/${add.json.id}`, { access: 'staff' }, other.accessToken)).status).toBe(404);
+    expect((await call('PATCH', `/v1/owner/staff/${add.json.id}`, { access: 'staff' }, o.accessToken)).json).toMatchObject({ access: 'staff' });
+    expect((await as('GET', '/v1/owner/earnings?range=7d')).status).toBe(403);
+    expect((await as('PUT', `/v1/owner/venues/${v.id}`, base)).status).toBe(403);
+    expect((await as('GET', '/v1/owner/bookings')).status).toBe(200);
+    expect((await as('GET', '/v1/owner/role')).json).toMatchObject({ access: 'staff' });
+    expect((await call('PATCH', `/v1/owner/staff/${add.json.id}`, { access: 'full' }, o.accessToken)).status).toBe(200);
+    expect((await as('GET', '/v1/owner/earnings?range=7d')).status).toBe(200);
   });
 });

@@ -8,7 +8,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { addDays, dhakaToday, instant, isDayKey, priceFor, sessionsFor, type PriceBand, type SessionSetRow } from '../lib/time';
 
-import { sendCancelEmail, sendWalkinTicket } from './booking-emails';
+import { sendCancelEmail, sendWalkinTicket, shortDay } from './booking-emails';
 import { ticketBookingIds } from './bookings';
 import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, tooEarly, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
@@ -531,6 +531,14 @@ export const walkinInput = z.object({
   day: dayKey,
   /** Session starts (minutes) from the day sheet; back-to-back or not, up to 8. */
   starts: z.array(z.number().int().min(0).max(2880)).min(1).max(8),
+  /**
+   * Sessions on other dates too. Everything picked is one booking: one ticket, one QR code, one email,
+   * made all together or not at all (like a player's booking over several dates). Not with repeatWeeks.
+   */
+  moreDays: z
+    .array(z.object({ day: dayKey, starts: z.array(z.number().int().min(0).max(2880)).min(1).max(8) }))
+    .max(29, 'Book up to 30 dates at a time.')
+    .optional(),
   guestName: z.string().trim().min(2).max(80),
   guestPhone,
   /**
@@ -658,9 +666,12 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   }
   const v = await getOwnedVenueRow(ownerId, b.venueId);
   const today = dhakaToday();
-  if (b.day < addDays(today, -7) || b.day > addDays(today, config.BOOKING_HORIZON_DAYS))
+  const days = [b.day, ...(b.moreDays ?? []).map((d) => d.day)];
+  if (days.some((d) => d < addDays(today, -7) || d > addDays(today, config.BOOKING_HORIZON_DAYS)))
     throw new ApiError('invalid', 'Pick a date within the booking window.');
+  if (new Set(days).size < days.length) throw new ApiError('invalid', 'Each date can be in the booking once.');
   const weeks = b.repeatWeeks ?? 1;
+  if (weeks > 1 && days.length > 1) throw new ApiError('invalid', 'A weekly booking repeats one date. Pick one date, or book without repeating.');
   const seriesId = weeks > 1 ? randomUUID() : null;
   // The first week must work (errors go back to the owner as they are).
   let ids: string[];
@@ -681,7 +692,7 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
   };
 }
 
-/** One walk-in (one order, one ticket) on `day`, at the session starts the owner picked. */
+/** One walk-in (one order, one ticket) on `day` (and any `moreDays`), at the session starts the owner picked. */
 async function walkinOn(
   ownerId: string,
   v: Awaited<ReturnType<typeof getOwnedVenueRow>>,
@@ -695,15 +706,19 @@ async function walkinOn(
   /** Idempotency-Key to save with this week (the first week only). */
   key?: string,
 ) {
-  const sessions = sessionsFor(slotRules(v), day);
   const prices = rules(v);
-  const picks = [...new Set(b.starts)]
-    .map((start) => {
-      const s = sessions.find((x) => x.start === start);
-      if (!s) throw new ApiError('invalid', 'One of those sessions does not exist any more. Reload and pick again.');
-      return { ...s, price: priceFor(prices, day, s), from: instant(day, s.start), to: instant(day, s.end) };
+  const picks = [{ day, starts: b.starts }, ...(b.moreDays ?? [])]
+    .flatMap((d) => {
+      const sessions = sessionsFor(slotRules(v), d.day);
+      return [...new Set(d.starts)].map((start) => {
+        const s = sessions.find((x) => x.start === start);
+        if (!s) throw new ApiError('invalid', 'One of those sessions does not exist any more. Reload and pick again.');
+        return { ...s, day: d.day, price: priceFor(prices, d.day, s), from: instant(d.day, s.start), to: instant(d.day, s.end) };
+      });
     })
-    .sort((x, y) => x.start - y.start);
+    .sort((x, y) => x.from.getTime() - y.from.getTime());
+  // With several dates, an error says which one.
+  const on = (p: { day: string }) => (b.moreDays?.length ? `${shortDay(p.day)}: ` : '');
   const listed = picks.reduce((n, p) => n + p.price, 0);
   const charged = b.amount == null ? listed : Math.round(b.amount * 100);
   // Spread a discount over the slots (last slot takes the rounding).
@@ -755,8 +770,8 @@ async function walkinOn(
         p.from,
         p.to,
       ]);
-      if (blocked.rowCount) throw new ApiError('slot_taken', 'That time is closed. Remove the closure first.');
-      const code = await newCode(c, day);
+      if (blocked.rowCount) throw new ApiError('slot_taken', `${on(p)}That time is closed. Remove the closure first.`);
+      const code = await newCode(c, p.day);
       try {
         const r = await c.query<{ id: string }>(
           `insert into bookings (code, user_id, venue_id, pitch_id, day, start_min, end_min, during, status, source, price_lines, total,
@@ -766,7 +781,7 @@ async function walkinOn(
             code,
             v.id,
             v.pitch_id,
-            day,
+            p.day,
             p.start,
             p.end,
             p.from,
@@ -785,13 +800,14 @@ async function walkinOn(
         out.push(r.rows[0]!.id);
       } catch (e) {
         if ((e as { code?: string }).code === '23P01')
-          throw new ApiError('slot_taken', 'Someone just booked that time. Pick another session.');
+          throw new ApiError('slot_taken', `${on(p)}Someone just booked that time. Pick another session.`);
         throw e;
       }
     }
     await audit(c, actorId, 'booking.walkin', 'venue', v.id, {
       day: day,
-      starts: picks.map((p) => p.start),
+      starts: picks.filter((p) => p.day === day).map((p) => p.start),
+      ...(b.moreDays?.length ? { moreDays: b.moreDays } : {}),
       amount: charged / 100,
       player: !!player,
     });
@@ -1019,7 +1035,7 @@ export async function cancelBooking(ownerId: string, id: string, reason: string,
  * Cancel the weeks of a regular booking that haven't happened yet (from today on). Weeks already
  * played or checked in stay. Returns how many weeks were cancelled.
  */
-export async function cancelSeries(ownerId: string, seriesId: string, reason: string) {
+export async function cancelSeries(ownerId: string, seriesId: string, reason: string, actorId: string = ownerId) {
   const weeks = await q<{ id: string }>(
     `select distinct on (y.id) x.id from orders y join bookings x on x.order_id = y.id join venues v on v.id = x.venue_id
       where y.series_id = $1 and v.owner_id = $2 and x.status = 'confirmed' and x.day >= $3::date
@@ -1036,7 +1052,7 @@ export async function cancelSeries(ownerId: string, seriesId: string, reason: st
   let refund = 0;
   for (const w of weeks) {
     // A week that started already (earlier today) can't be cancelled; leave it.
-    await cancelBooking(ownerId, w.id, reason, ownerId, { email: false }).then(
+    await cancelBooking(ownerId, w.id, reason, actorId, { email: false }).then(
       (r) => {
         cancelled++;
         const x = r as { cancelledIds?: string[]; refund?: number };

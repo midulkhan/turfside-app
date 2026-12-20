@@ -25,7 +25,7 @@ import { useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
-import { useBlocks, useBookingPause, useReviews, useRole, useTournaments } from '@/api/queries';
+import { useBlocks, useBookingPause, useIsStaff, useReviews, useRole, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import type { Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
@@ -54,7 +54,7 @@ export default function More() {
   const reviews = useReviews(venue?.id);
   const reviewCount = reviews.data?.distribution.reduce((n, d) => n + d.count, 0) ?? 0;
   const role = useRole().data;
-  const staff = role?.role === 'staff';
+  const staff = useIsStaff();
 
   const live = venues.filter((v) => v.status === 'published').length;
   const running = (tours.data ?? []).find((t) => t.status === 'published' || t.status === 'closed');
@@ -73,7 +73,7 @@ export default function More() {
               </T>
               <T size={13} color={c.dim}>
                 {role?.role === 'staff' ? (
-                  `Staff at ${role.owner.name}`
+                  `${staff ? 'Staff' : 'Full access'} at ${role.owner.name}`
                 ) : (
                   <>
                     TurfSides Partner · {venues.length} turf{venues.length === 1 ? '' : 's'}
@@ -129,8 +129,8 @@ export default function More() {
             <Item icon={<ReceiptText size={18} color={c.text} />} label="Daily summary" sub="Bookings and money in" href="/money" />
             <Item icon={<Contact size={18} color={c.text} />} label="Customers" sub="Regulars, notes" href="/customers" />
             <Item icon={<TicketPercent size={18} color={c.text} />} label="Discounts" sub="Offers and promo codes" href="/promos" />
-            <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" />
-            <Item icon={<Users size={18} color={c.text} />} label="Staff" sub="Gate and walk-ins" href="/staff" last />
+            <Item icon={<ShoppingBag size={18} color={c.text} />} label="Extras" sub="Bibs, ball, water" href="/addons" last={role?.role !== 'owner'} />
+            {role?.role === 'owner' ? <Item icon={<Users size={18} color={c.text} />} label="Staff" sub="Who can use the app" href="/staff" last /> : null}
           </Card>
         )}
 

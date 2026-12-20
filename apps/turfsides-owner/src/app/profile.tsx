@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { qk, useDevices, useIsStaff, useTournaments } from '@/api/queries';
+import { qk, useDevices, useIsStaff, useRole, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import { uploadPhoto } from '@/api/uploads';
 import { useVenue } from '@/api/venue';
@@ -27,6 +27,7 @@ export default function Profile() {
   const tours = useTournaments();
   // Staff work for an owner: the turfs and tournaments are the owner's to manage.
   const staff = useIsStaff();
+  const member = useRole().data?.role === 'staff'; // with or without full access: the turfs aren't theirs
   const devices = useDevices();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const ok = (text: string) => setNote({ ok: true, text });
@@ -116,15 +117,10 @@ export default function Profile() {
     },
     onError: (e) => setDelError(e.message),
   });
-  const askDelete = () =>
-    confirmDelete({
-      title: 'Delete your account?',
-      message: staff
-        ? 'Your account and its details are erased, and you leave the team you work for. This can’t be undone.'
-        : 'Your account and its details are erased, your turfs are taken off TurfSides, and your staff lose access. Past bookings and payouts stay in our records. This can’t be undone.',
-      action: 'Continue',
-      onConfirm: () => afterAlert(() => setDelSheet(true)),
-    });
+  // No popup first: the sheet says what happens, and nothing is deleted without the emailed code.
+  const deleteWarning = member
+    ? 'Your account and its details are erased, and you leave the team you work for. This can’t be undone.'
+    : 'Your account and its details are erased, your turfs are taken off TurfSides, and your staff lose access. Past bookings and payouts stay in our records. This can’t be undone.';
 
   const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }), onError: fail });
   const signOutOthers = useMutation({
@@ -245,7 +241,7 @@ export default function Profile() {
             <View style={{ marginBottom: 6 }}>
               <T weight="semibold">Your turfs</T>
               <T size={12} color={c.dim}>
-                Listings on your account.
+                {member ? 'The turfs you work on.' : 'Listings on your account.'}
               </T>
             </View>
             {venues.map((v) => (
@@ -272,18 +268,19 @@ export default function Profile() {
           <View>
             <T weight="semibold">Delete account</T>
             <T size={12} color={c.dim}>
-              {staff
+              {member
                 ? 'Erase your account and leave the team you work for.'
                 : 'Erase your account and take your turfs off TurfSides. Players’ past bookings and your payout history stay in our records.'}
             </T>
           </View>
-          <Button small kind="outline" label="Delete account" onPress={askDelete} />
+          <Button small kind="outline" label="Delete account" onPress={() => setDelSheet(true)} />
         </Card>
       </ScrollView>
 
       <Sheet visible={delSheet} onClose={closeDel} title="Delete account">
         {!delSent ? (
           <>
+            <T color={c.dim}>{deleteWarning}</T>
             <T color={c.dim}>To confirm it’s you, we’ll email a 6-digit code to {user?.email ?? 'your account email'}.</T>
             <Button label="Send code" loading={delStart.isPending} onPress={() => delStart.mutate()} />
           </>

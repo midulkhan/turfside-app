@@ -9,10 +9,12 @@ import { sessionsChanged } from './live-sessions';
 
 /**
  * Staff on the TurfSides Partner app. A staff member signs in with their own partner account
- * and works for one owner: every owner query runs as that owner (`actingOwner`), and only the
- * routes in STAFF_ROUTES are open to them. Money, prices, turf settings, cancellations,
- * closures and staff management stay with the owner.
+ * and works for one owner: every owner query runs as that owner (`actingOwner`). Two kinds:
+ *  - 'staff': only the routes in STAFF_ROUTES (gate, walk-ins, bookings; no money or settings).
+ *  - 'full': everything the owner can do, except OWNER_ONLY (where the money goes, and the team),
+ *    so nobody on staff can redirect payouts or give themselves or others more access.
  */
+export type StaffAccess = 'staff' | 'full';
 
 /** Method + route pattern staff may use (their own account routes are always open). */
 const STAFF_ROUTES = new Set([
@@ -40,31 +42,36 @@ const STAFF_ROUTES = new Set([
 ]);
 const OWN_ACCOUNT = /^\/v1\/owner\/(auth|me)(\/|$)/;
 
-export const staffMayUse = (method: string, route: string) => OWN_ACCOUNT.test(route) || STAFF_ROUTES.has(`${method} ${route}`);
+/** Never open to staff, whatever their access. */
+const OWNER_ONLY = /^\/v1\/owner\/(staff|payout-account)(\/|$)/;
 
-/** Who this partner account acts for: itself, or the owner it is staff for. */
-export async function actingOwner(userId: string) {
-  const s = await one<{ owner_id: string }>('select owner_id from owner_staff where staff_id = $1', [userId]);
-  return s ? { ownerId: s.owner_id, staff: true } : { ownerId: userId, staff: false };
+export const staffMayUse = (access: StaffAccess, method: string, route: string) =>
+  OWN_ACCOUNT.test(route) || (!OWNER_ONLY.test(route) && (access === 'full' || STAFF_ROUTES.has(`${method} ${route}`)));
+
+/** Who this partner account acts for: itself (`access` null), or the owner it is staff for. */
+export async function actingOwner(userId: string): Promise<{ ownerId: string; access: StaffAccess | null }> {
+  const s = await one<{ owner_id: string; access: StaffAccess }>('select owner_id, access from owner_staff where staff_id = $1', [userId]);
+  return s ? { ownerId: s.owner_id, access: s.access } : { ownerId: userId, access: null };
 }
 
 export async function role(userId: string) {
-  const r = await one<{ owner_id: string; name: string }>(
-    'select s.owner_id, o.name from owner_staff s join owners o on o.id = s.owner_id where s.staff_id = $1',
+  const r = await one<{ owner_id: string; name: string; access: StaffAccess }>(
+    'select s.owner_id, s.access, o.name from owner_staff s join owners o on o.id = s.owner_id where s.staff_id = $1',
     [userId],
   );
-  return r ? { role: 'staff' as const, owner: { id: r.owner_id, name: r.name } } : { role: 'owner' as const, owner: null };
+  // `role` stays 'staff' with full access too: app versions that don't know `access` show the short list.
+  return r ? { role: 'staff' as const, access: r.access, owner: { id: r.owner_id, name: r.name } } : { role: 'owner' as const, owner: null };
 }
 
 export async function listStaff(ownerId: string) {
-  const rows = await q<{ id: string; name: string; email: string | null; added_at: Date; last_seen: Date | null }>(
-    `select o.id, o.name, o.email, s.added_at,
+  const rows = await q<{ id: string; name: string; email: string | null; access: StaffAccess; added_at: Date; last_seen: Date | null }>(
+    `select o.id, o.name, o.email, s.access, s.added_at,
             (select max(x.created_at) from owner_sessions x where x.user_id = o.id) last_seen
        from owner_staff s join owners o on o.id = s.staff_id
       where s.owner_id = $1 and o.deleted_at is null order by s.added_at`,
     [ownerId],
   );
-  return rows.map((r) => ({ id: r.id, name: r.name, email: r.email, addedAt: r.added_at, lastSignIn: r.last_seen }));
+  return rows.map((r) => ({ id: r.id, name: r.name, email: r.email, access: r.access, addedAt: r.added_at, lastSignIn: r.last_seen }));
 }
 
 /**
@@ -72,7 +79,7 @@ export async function listStaff(ownerId: string) {
  * in with a code sent to that email; no password). An account that owns turfs, or already works
  * for someone, can't be added.
  */
-export async function addStaff(ownerId: string, input: { name: string; email: string }) {
+export async function addStaff(ownerId: string, input: { name: string; email: string; access: StaffAccess }) {
   const email = input.email.trim();
   const name = input.name.trim();
   const added = await tx(async (c) => {
@@ -103,11 +110,18 @@ export async function addStaff(ownerId: string, input: { name: string; email: st
         [name, email, hash],
       )).rows[0]!;
     }
-    await c.query('insert into owner_staff (staff_id, owner_id) values ($1, $2)', [acct.id, ownerId]);
+    await c.query('insert into owner_staff (staff_id, owner_id, access) values ($1, $2, $3)', [acct.id, ownerId, input.access]);
     return { id: acct.id, name: acct.name, boss: boss.name };
   });
-  await inviteEmail(email, added.name, added.boss).catch(() => {}); // adding works even if the email doesn't go
+  await inviteEmail(email, added.name, added.boss, input.access).catch(() => {}); // adding works even if the email doesn't go
   return (await listStaff(ownerId)).find((s) => s.id === added.id)!;
+}
+
+/** Full access on or off. Applies from their very next request (access is read each time). */
+export async function setStaffAccess(ownerId: string, staffId: string, access: StaffAccess) {
+  const r = await one('update owner_staff set access = $3 where staff_id = $1 and owner_id = $2 returning staff_id', [staffId, ownerId, access]);
+  if (!r) throw new ApiError('not_found', 'Staff member not found.');
+  return (await listStaff(ownerId)).find((s) => s.id === staffId)!;
 }
 
 export async function removeStaff(ownerId: string, staffId: string) {
@@ -120,22 +134,32 @@ export async function removeStaff(ownerId: string, staffId: string) {
   return { ok: true };
 }
 
-/** Test servers: invites that would have gone out. */
-export const staffInvitesForTests: { to: string; subject: string }[] = [];
+/** Where staff sign in on any phone or computer, and the iPhone app. (Add Google Play once the app is public there.) */
+const SIGN_IN = 'https://partner.turfsides.com/login';
+const APP_STORE = 'https://apps.apple.com/app/id6847484656';
 
-async function inviteEmail(to: string, name: string, boss: string) {
+/** Test servers: invites that would have gone out. */
+export const staffInvitesForTests: { to: string; subject: string; text: string }[] = [];
+
+async function inviteEmail(to: string, name: string, boss: string, access: StaffAccess) {
+  const can =
+    access === 'full'
+      ? 'manage bookings, prices, turf settings and earnings'
+      : 'scan tickets, check players in and add walk-ins';
   const subject = `You’re on the team at ${boss}`;
-  if (config.EMAIL_DRY_RUN) return void staffInvitesForTests.push({ to, subject });
-  const text = `Hi ${name},\n\n${boss} added you as staff on TurfSides Partner. Install the TurfSides Partner app and sign in with this email (${to}); we’ll send you a code.\n\nYou can scan tickets, check players in and add walk-ins.`;
+  const text = `Hi ${name},\n\n${boss} added you as staff on TurfSides Partner. You can ${can}.\n\nSign in with this email (${to}); we’ll send you a 6-digit code, no password needed:\n${SIGN_IN}\n\nOr get the iPhone app:\n${APP_STORE}`;
+  if (config.EMAIL_DRY_RUN) return void staffInvitesForTests.push({ to, subject, text });
   const html = brandEmail({
     preheader: `${boss} added you as staff on TurfSides Partner.`,
     title: `Welcome to the team, ${name.trim().split(/\s+/)[0]}`,
     sub: `${boss} added you as staff on TurfSides Partner.`,
     rows: [
       ['Sign in with', to],
-      ['You can', 'Scan tickets, check players in and add walk-ins'],
+      ['You can', can[0]!.toUpperCase() + can.slice(1)],
     ],
-    note: 'Install the TurfSides Partner app and sign in with this email. We’ll send you a code.',
+    button: { href: SIGN_IN, label: 'Sign in' },
+    link: { href: APP_STORE, label: 'Get the iPhone app' },
+    note: 'Use this email to sign in. We’ll send you a 6-digit code, so there’s no password to remember.',
     footer: `You got this because ${boss} added you on TurfSides Partner.`,
   });
   await sendEmail({ to, toName: name, subject, html, text });
