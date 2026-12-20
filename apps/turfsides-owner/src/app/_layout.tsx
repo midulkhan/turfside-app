@@ -15,12 +15,15 @@ import { LiveProvider } from '@/api/realtime';
 import { SessionProvider, useSession } from '@/api/session';
 import { VenueProvider } from '@/api/venue';
 import { installDeviceLabel } from '@/lib/device';
-import { AnimatedSplash } from '@/ui/splash';
+import { VideoSplash } from '@/ui/splash';
 import { ThemeProvider, useTheme } from '@/ui/theme';
 
 installDeviceLabel();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 8000);
+
+/** Once per start: not again if the root is rebuilt (after an error screen, say). */
+let splashPlayed = false;
 
 function Navigator({ onReady }: { onReady: () => void }) {
   const { ready, user } = useSession();
@@ -81,6 +84,8 @@ function Navigator({ onReady }: { onReady: () => void }) {
         <Stack.Screen name="tournament/[id]" />
         <Stack.Screen name="tournament/edit" options={{ presentation: 'modal' }} />
       </Stack.Protected>
+      {/* Signed in or not. Last, so it never becomes the first screen. */}
+      <Stack.Screen name="legal/[doc]" />
     </Stack>
   );
   return user ? (
@@ -113,6 +118,11 @@ function Themed({ children }: { children: ReactNode }) {
 export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
+  const [splashDone, setSplashDone] = useState(splashPlayed);
+  const finishSplash = useCallback(() => {
+    splashPlayed = true;
+    setSplashDone(true);
+  }, []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -121,7 +131,7 @@ export default function RootLayout() {
             <SessionProvider>
               <Themed>
                 <Navigator onReady={onReady} />
-                <AnimatedSplash ready={ready} />
+                {!splashDone ? <VideoSplash appReady={ready} onDone={finishSplash} /> : null}
               </Themed>
             </SessionProvider>
           </ThemeProvider>

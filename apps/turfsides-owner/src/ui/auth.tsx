@@ -1,4 +1,4 @@
-import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import { Check, Globe, ChevronDown } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -548,11 +548,11 @@ export function ErrorText({ error }: { error: string | null }) {
   );
 }
 
-/** Legal pages live on turfsides.com; partners are covered by Part C of the Terms of Use. */
+/** Legal pages open inside the app; partners are covered by Part C of the Terms of Use. */
 export function LegalLinks({ signUp = false }: { signUp?: boolean }) {
   const k = useAuthColors();
-  const terms = () => void Linking.openURL('https://turfsides.com/terms#part-c');
-  const privacy = () => void Linking.openURL('https://turfsides.com/privacy');
+  const terms = () => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } });
+  const privacy = () => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } });
   if (signUp) {
     return (
       <T size={12} color={k.mutedFg} style={{ marginTop: 24, textAlign: 'center', lineHeight: 18 }}>

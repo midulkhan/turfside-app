@@ -11,6 +11,9 @@
       "icon": "./assets/images/icon.png",
       "supportsTablet": false,
       "bundleIdentifier": "app.turfsides",
+      "associatedDomains": [
+        "applinks:turfsides.com"
+      ],
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "TurfSides uses your location to show turfs near you.",
         "UIViewControllerBasedStatusBarAppearance": true,

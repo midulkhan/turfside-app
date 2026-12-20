@@ -19,7 +19,7 @@
     "android": {
       "package": "app.turfsides.partner",
       "adaptiveIcon": {
-        "backgroundColor": "#F4F5F0",
+        "backgroundColor": "#28235F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -37,7 +37,12 @@
     },
     "plugins": [
       "expo-router",
-      ["expo-secure-store", { "faceIDPermission": false }],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-font",
       [
         "expo-image-picker",
@@ -58,8 +63,8 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120,
-          "backgroundColor": "#12171A"
+          "imageWidth": 1,
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-image",
@@ -67,6 +72,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "color": "#161B1D",
           "defaultChannel": "default"
         }
@@ -78,7 +84,10 @@
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-status-bar",
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true

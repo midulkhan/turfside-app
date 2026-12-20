@@ -9,12 +9,12 @@ import { createStyles } from '@/theme/styles';
 
 const SOURCE = require('@/assets/video/splash.mp4');
 const LAST_FRAME = require('@/assets/video/splash-end.webp'); // the video's final frame, as a still
-const MAX_SPLASH_MS = 6500; // never trap the user if the video fails
+const MAX_SPLASH_MS = 3500; // never trap the user if the video fails
 
 /**
  * Animated splash: the native splash is plain white, then this white overlay
  * plays the logo reveal and fades out once the video ends AND the app is ready.
- * The video (1024×576, 140 KB, white background) is bundled, so it never waits on the network.
+ * The video (1.5 s, 1024×576, 120 KB, white background) is bundled, so it never waits on the network.
  *
  * Hand-over: a video surface can't fade on Android, and when it's torn down
  * mid-fade it paints black. So a still of the last frame sits *under* the video from the
@@ -43,7 +43,7 @@ export function VideoSplash({ appReady, onDone }: { appReady: boolean; onDone: (
     if (hidNative.current) return;
     hideNative();
     try {
-      if (player.currentTime > 0.4) player.replay();
+      if (player.currentTime > 0.15) player.replay();
     } catch {}
   };
 

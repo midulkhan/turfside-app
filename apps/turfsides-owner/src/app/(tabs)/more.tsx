@@ -1,10 +1,12 @@
 import * as Clipboard from 'expo-clipboard';
+import Constants from 'expo-constants';
 import { router, type Href } from 'expo-router';
 import {
   ChartColumn,
   Contact,
   CalendarX,
   ChevronRight,
+  CircleHelp,
   Copy,
   FileText,
   LogOut,
@@ -20,14 +22,17 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
-import { Alert, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 
 import { useBlocks, useBookingPause, useReviews, useRole, useTournaments } from '@/api/queries';
 import { useSession } from '@/api/session';
 import type { Venue } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { addDays, initials, todayDhaka } from '@/lib/format';
+import { openSupport } from '@/lib/support';
 import { Avatar, Button, Card, Field, Sheet, T } from '@/ui/kit';
+import { TS_MARK_SVG } from '@/ui/logo-svg';
 import { AppHeader } from '@/ui/parts';
 import { Switch } from '@/ui/switch';
 import { useTheme } from '@/ui/theme';
@@ -40,7 +45,7 @@ const PRESETS = [
 ];
 
 export default function More() {
-  const { c } = useTheme();
+  const { c, dark } = useTheme();
   const { user, signOut } = useSession();
   const { venues, venue } = useVenue();
   const today = todayDhaka();
@@ -137,16 +142,22 @@ export default function More() {
             href="/profile"
           />
           <Item icon={<Settings size={18} color={c.text} />} label="Settings" sub="Dark mode" href="/settings" />
+          <Item icon={<CircleHelp size={18} color={c.text} />} label="Help & support" sub="WhatsApp" onPress={openSupport} />
           <Item
             icon={<FileText size={18} color={c.text} />}
             label="Terms of Use"
             sub="Partner terms"
-            onPress={() => void Linking.openURL('https://turfsides.com/terms#part-c')}
+            href={{ pathname: '/legal/[doc]', params: { doc: 'terms' } }}
           />
           <Item
             icon={<FileText size={18} color={c.text} />}
-            label="Privacy policy"
-            onPress={() => void Linking.openURL('https://turfsides.com/privacy')}
+            label="Privacy Policy"
+            href={{ pathname: '/legal/[doc]', params: { doc: 'privacy' } }}
+          />
+          <Item
+            icon={<FileText size={18} color={c.text} />}
+            label="Refund & Cancellation"
+            href={{ pathname: '/legal/[doc]', params: { doc: 'refund' } }}
             last
           />
         </Card>
@@ -162,6 +173,13 @@ export default function More() {
             ])
           }
         />
+
+        <View style={{ alignItems: 'center', gap: 8, paddingTop: 8 }}>
+          <SvgXml xml={dark ? TS_MARK_SVG.replace('#161B1D', '#F2F4F1') : TS_MARK_SVG} width={33} height={22} />
+          <T size={12} color={c.dim} align="center">
+            TurfSides Partner · Version {Constants.expoConfig?.version ?? ''}
+          </T>
+        </View>
       </View>
     </ScrollView>
   );
