@@ -33,7 +33,8 @@
  *
  * Money (owner, finance):
  *   GET  /v1/admin/finance/summary?from&to            platform totals (sales, commission, refunds, payouts, owed now)
- *   GET  /v1/admin/payouts/preview?cutoff&ownerId     what each owner is due before the cutoff (default: last Dhaka midnight)
+ *   GET  /v1/admin/payouts/preview?cutoff&ownerId     what each owner is due before the cutoff (default: last Dhaka midnight), with their turfs
+ *   GET  /v1/admin/report?ownerId|venueId             bookings, orders, sales, cancellations, refunds, commission, payouts per period
  *   POST /v1/admin/payouts                            mark one owner paid { ownerId, cutoff?, expectedAmount?, reference?, method?, note? }
  *   POST /v1/admin/payouts/settle-all                 the nightly run: every owner with a positive balance { cutoff?, method?, note? }
  *   GET  /v1/admin/payouts?ownerId&status&from&to     payouts made
@@ -65,6 +66,7 @@ import * as adminAuth from '../services/admin-auth';
 import * as gateways from '../services/admin-gateways';
 import * as money from '../services/admin-money';
 import * as platformOffers from '../services/platform-offers';
+import * as report from '../services/admin-report';
 import * as people from '../services/admin-people';
 import * as squads from '../services/admin-squads';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
@@ -176,7 +178,12 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   // ── Money (owner, finance) ──
   const M = ['owner', 'finance'] as const;
   app.get('/v1/admin/finance/summary', R(...M), async (req) => payouts.adminSummary(parse(payouts.summaryQuery, req.query)));
-  app.get('/v1/admin/payouts/preview', R(...M), async (req) => payouts.previewPayouts(parse(payouts.previewQuery, req.query)));
+  app.get('/v1/admin/payouts/preview', R(...M), async (req) => {
+    const p = await payouts.previewPayouts(parse(payouts.previewQuery, req.query));
+    const turfs = await report.turfsByOwner(p.owners.map((o) => o.ownerId));
+    return { ...p, owners: p.owners.map((o) => ({ ...o, turfs: turfs.get(o.ownerId) ?? [] })) };
+  });
+  app.get('/v1/admin/report', R(...M), async (req) => report.report(parse(report.reportQuery, req.query)));
   app.post('/v1/admin/payouts', W(...M), async (req) => payouts.settle(parse(payouts.settleInput, req.body), actor(req)));
   app.post('/v1/admin/payouts/settle-all', W(...M), async (req) => payouts.settleAll(parse(payouts.settleAllInput, req.body ?? {}), actor(req)));
   app.get('/v1/admin/payouts', R(...M), async (req) => payouts.adminPayouts(parse(payouts.adminPayoutsQuery, req.query)));
