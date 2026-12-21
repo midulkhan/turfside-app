@@ -850,7 +850,11 @@ export async function buildApp() {
     // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
     app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
     // Deleted accounts as if `days` from now (reminders, erasing).
-    app.post('/v1/test/media-jobs', async () => ({ optimized: await media.optimizeNew(50), moved: await media.deleteMoved() }));
+    app.post('/v1/test/media-jobs', async (req) => {
+      const fresh = !!(req.body as { fresh?: boolean } | null)?.fresh; // treat new uploads as old enough
+      media.setSettleForTests(fresh ? 0 : 60 * 60_000);
+      return { optimized: await media.optimizeNew(50, fresh ? 0 : 60_000), moved: await media.deleteMoved() };
+    });
     app.post('/v1/test/account-jobs', async (req) => runAccountJobs(new Date(Date.now() + Number((req.body as { days?: number } | null)?.days ?? 0) * 86400_000)));
   }
 

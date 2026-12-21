@@ -87,7 +87,7 @@ async function book(p: { token: string }, venueId: string, day: string, index: n
 
 
 
-const R2 = process.env.R2_PUBLIC_URL;
+const R2 = process.env.R2_PUBLIC_URL && process.env.R2_ENDPOINT;
 const dm = API && R2 ? describe : describe.skip;
 
 function bigJpeg(w = 2600, h = 1800, tint = 120) {
@@ -100,15 +100,17 @@ function bigJpeg(w = 2600, h = 1800, tint = 120) {
   }
   return new Uint8Array(jpeg.encode({ data, width: w, height: h }, 95).data);
 }
-async function upload(token: string, bytes: Uint8Array, ageMs = 0) {
+async function upload(token: string, bytes: Uint8Array) {
   const u = await call('POST', '/v1/uploads', { purpose: 'venue', contentType: 'image/jpeg', size: bytes.byteLength }, token);
   expect(u.status, JSON.stringify(u.json)).toBe(200);
-  const put = await fetch(u.json.uploadUrl, { method: 'PUT', headers: { ...u.json.headers, 'x-age-ms': String(ageMs) }, body: Buffer.from(bytes) });
+  const put = await fetch(u.json.uploadUrl, { method: 'PUT', headers: u.json.headers, body: Buffer.from(bytes) });
   expect(put.ok).toBe(true);
   return { key: u.json.key as string, url: u.json.publicUrl as string };
 }
+// Read straight from storage (the public address isn't served in tests).
 const head = async (url: string) => {
-  const r = await fetch(url);
+  const key = url.slice((process.env.R2_PUBLIC_URL ?? '').replace(/\/+$/, '').length + 1);
+  const r = await fetch(`${process.env.R2_ENDPOINT!.replace(/\/+$/, '')}/${process.env.R2_BUCKET}/${key}`);
   return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 };
 const isWebp = (b: Uint8Array | null) => !!b && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP';
@@ -118,16 +120,16 @@ dm('photo gallery', () => {
     const o = await owner();
     const boss = await adminToken('boss@test.turfsides.dev');
     const big = bigJpeg();
-    const a = await upload(o.token, big, 120_000); // the job leaves uploads under a minute old
-    const b = await upload(o.token, big, 120_000);
-    const orphan = await upload(o.token, bigJpeg(800, 600), 2 * 3600_000); // uploaded 2 h ago, never saved
+    const a = await upload(o.token, big);
+    const b = await upload(o.token, big);
+    const orphan = await upload(o.token, bigJpeg(800, 600)); // never saved to anything
     const t = await arena(o);
     const mine = (await call('GET', `/v1/owner/venues/${t.id}`, undefined, o.token)).json;
     const saved = await call('PUT', `/v1/owner/venues/${t.id}`, { ...mine, photos: [a.url, b.url] }, o.token);
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
 
     // New uploads are optimized in place: same address, a smaller WebP.
-    await call('POST', '/v1/test/media-jobs');
+    await call('POST', '/v1/test/media-jobs', { fresh: true });
     const after = await head(a.url);
     expect(isWebp(after)).toBe(true);
     expect(after!.byteLength).toBeLessThan(big.byteLength / 2);
@@ -165,6 +167,7 @@ dm('photo gallery', () => {
     expect(stale.json.photos).toEqual([rep.url, b.url]);
     expect(await head(a.url)).not.toBeNull(); // the old file stays a day
 
+    await call('POST', '/v1/test/media-jobs'); // back to the normal wait for other tests
     // A photo taken off the turf is deleted from storage.
     const off = await call('PUT', `/v1/owner/venues/${t.id}`, { ...now, photos: [rep.url] }, o.token);
     expect(off.status).toBe(200);

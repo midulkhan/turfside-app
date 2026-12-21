@@ -17,3 +17,17 @@ await build({
   loader: { '.sql': 'text' }, // migrations ship inside the bundle
   logLevel: 'info',
 });
+
+// Photo optimizing runs in a worker thread from its own file (lib/image-pool.ts), next to index.js.
+await build({
+  entryPoints: ['src/lib/image-worker.ts'],
+  outfile: 'dist/image-worker.js',
+  bundle: true,
+  platform: 'node',
+  target: 'node20',
+  format: 'cjs',
+  sourcemap: false,
+  minify: true,
+  legalComments: 'none',
+  logLevel: 'info',
+});

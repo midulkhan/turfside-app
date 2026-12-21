@@ -15,7 +15,8 @@ import { z } from 'zod';
 import { config } from '../config';
 import { q, tx } from '../db';
 import { ApiError } from '../errors';
-import { MAX_PIXELS, optimize, sniff } from '../lib/image';
+import { MAX_PIXELS, sniff } from '../lib/image';
+import { optimizeOffThread as optimize } from '../lib/image-pool';
 import { deleteObject, getObject, headObject, keyOf, listObjects, publicUrl, putObject, storageEnabled, type StoredObject } from '../lib/storage';
 
 import { audit, type AdminAuth } from './admin-auth';
@@ -78,7 +79,9 @@ export const galleryQuery = z.object({
 /** "Big": over this, a photo is worth optimizing. */
 const BIG = 400 * 1024;
 /** Photos younger than this may still be on their way to being saved: not "unused" yet. */
-const SETTLE_MS = 60 * 60_000;
+let SETTLE_MS = 60 * 60_000;
+/** Tests only: storage can't fake a photo's age, so tests shorten the wait. */
+export const setSettleForTests = (ms: number) => void (SETTLE_MS = ms);
 
 export async function gallery(f: z.infer<typeof galleryQuery>) {
   if (!storageEnabled()) throw new ApiError('not_configured', 'Photo storage isn’t set up on this server.');
@@ -207,12 +210,12 @@ export async function optimizeOne(by: AdminAuth, key: string) {
 }
 
 /** Background: optimize photos uploaded recently that weren't done yet (a few per run). */
-export async function optimizeNew(limit = 5) {
+export async function optimizeNew(limit = 5, minAgeMs = 60_000) {
   if (!storageEnabled()) return 0;
   const done = new Set((await q<{ key: string }>('select key from media_files')).map((r) => r.key));
   const since = Date.now() - 3 * 86400_000;
   const todo = (await listObjects())
-    .filter((o) => !done.has(o.key) && folderOf(o.key) !== 'other' && folderOf(o.key) !== 'uploads' && o.lastModified.getTime() > since && Date.now() - o.lastModified.getTime() > 60_000)
+    .filter((o) => !done.has(o.key) && folderOf(o.key) !== 'other' && folderOf(o.key) !== 'uploads' && o.lastModified.getTime() > since && Date.now() - o.lastModified.getTime() >= minAgeMs)
     .slice(0, limit);
   let n = 0;
   for (const o of todo) {
