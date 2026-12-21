@@ -27,6 +27,9 @@
  *   GET  /v1/admin/bookings?q&status&source&venueId&userId&from&to&page&size · /bookings/:id
  *   GET  /v1/admin/reports?state&page&size            reported reviews (open, done)
  *   POST /v1/admin/reports/:reviewId                  owner, support: { action: remove | keep }
+ *   GET  /v1/admin/squads?q&state&page&size · /squads/:id   "find players" games and who asked to join
+ *   POST /v1/admin/squads/:id/close { reason }        owner, support: no new players (those in stay)
+ *   GET  /v1/admin/promos · /v1/admin/offers ?q&state&ownerId&page&size   partners' promo codes and turf offers (view only)
  *
  * Money (owner, finance):
  *   GET  /v1/admin/finance/summary?from&to            platform totals (sales, commission, refunds, payouts, owed now)
@@ -52,6 +55,7 @@ import { config } from '../config';
 import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
 import * as people from '../services/admin-people';
+import * as squads from '../services/admin-squads';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
 import * as turfs from '../services/admin-turfs';
@@ -181,4 +185,9 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.get('/v1/admin/bookings/:id', R(), async (req) => people.getBooking(id(req)));
   app.get('/v1/admin/reports', R(), async (req) => people.listReports(parse(people.reportsQuery, req.query)));
   app.post('/v1/admin/reports/:id', W(...S), async (req) => people.decideReport(req.admin!, id(req), parse(people.decideInput, req.body).action));
+  app.get('/v1/admin/squads', R(), async (req) => squads.listSquads(parse(squads.squadsQuery, req.query)));
+  app.get('/v1/admin/squads/:id', R(), async (req) => squads.getSquad(id(req)));
+  app.post('/v1/admin/squads/:id/close', W(...S), async (req) => squads.closeSquad(req.admin!, id(req), parse(squads.closeInput, req.body).reason));
+  app.get('/v1/admin/promos', R(), async (req) => squads.listPromos(parse(squads.promosQuery, req.query)));
+  app.get('/v1/admin/offers', R(), async (req) => squads.listOffers(parse(squads.promosQuery, req.query)));
 }
