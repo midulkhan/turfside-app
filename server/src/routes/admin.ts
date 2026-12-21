@@ -100,7 +100,7 @@ async function tellPaid(p: { ownerId: string; amount: number; bookings: number; 
       ...(p.reference ? ([['Reference', p.reference]] as [string, string][]) : []),
       ...(p.note ? ([['Note', p.note]] as [string, string][]) : []),
     ],
-    note: p.receiptUrl ? 'The receipt is attached below. See every booking in this payout in your dashboard, under Payouts.' : 'See every booking in this payout in your dashboard, under Payouts.',
+    note: p.receiptUrl ? 'Open the receipt with the button below. See every booking in this payout in your dashboard, under Payouts.' : 'See every booking in this payout in your dashboard, under Payouts.',
     ...(p.receiptUrl ? { button: { href: p.receiptUrl, label: 'View receipt' } } : {}),
   });
 }

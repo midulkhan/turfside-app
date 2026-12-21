@@ -18,7 +18,8 @@ const PARTNER_WEB = 'https://partner.turfsides.com';
 
 export const noticesForTests: { to: string; who: 'owner' | 'player'; subject: string; text: string }[] = [];
 
-export const taka = (poisha: number) => `৳${(poisha / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+export const taka = (poisha: number) =>
+  `৳${(poisha / 100).toLocaleString('en-US', { minimumFractionDigits: poisha % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 type Notice = {
   /** Inbox and push title, and the email's headline. */
