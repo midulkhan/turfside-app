@@ -140,6 +140,9 @@ async function consumeOtp(phone: string, purpose: Purpose, code: string, realm: 
 }
 
 export async function createSession(u: UserRow, meta: { ip: string; ua?: string; device?: string }, realm: Realm = 'player') {
+  // Blocked by TurfSides (admin): no new sign-ins on any device.
+  const blocked = await one(`select 1 from ${T(realm).users} where id = $1 and blocked_at is not null`, [u.id]);
+  if (blocked) throw new ApiError('forbidden', 'This account is blocked. Contact support@turfsides.com.');
   const refresh = randomToken(32);
   const s = await one<{ id: string }>(
     `insert into ${T(realm).sessions} (user_id, refresh_hash, expires_at, user_agent, ip, device) values ($1,$2, now() + make_interval(days => $3), $4, $5, $6) returning id`,
@@ -285,7 +288,7 @@ export async function refresh(token: string, meta: { ip: string; ua?: string; de
       // Simply signed out (this device, or from another device): just ask to sign in again.
       return { error: 'gone' as const };
     }
-    const u = (await c.query<UserRow>(`select ${T(realm).cols} from ${T(realm).users} where id = $1 and deleted_at is null`, [s.user_id])).rows[0];
+    const u = (await c.query<UserRow>(`select ${T(realm).cols} from ${T(realm).users} where id = $1 and deleted_at is null and blocked_at is null`, [s.user_id])).rows[0];
     if (!u) return { error: 'gone' as const };
     const refreshToken = randomToken(32);
     const next = (

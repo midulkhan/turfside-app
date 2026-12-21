@@ -21,6 +21,12 @@
  *   GET  /v1/admin/venues/:id                         one turf, its owner, bookings and admin history
  *   POST /v1/admin/venues/:id/approve|hold|release    owner, support: approve; take off the app { reason }; put back
  *   GET  /v1/admin/owners?q&page&size · /owners/:id   partners (turf owners), their turfs and staff
+ *   GET  /v1/admin/players?q&state&page&size · /players/:id   players, their bookings and reviews
+ *   POST /v1/admin/players/:id/block { reason } · /unblock     owner, support: block sign-in (signs out every device)
+ *   POST /v1/admin/owners/:id/block { reason } · /unblock      owner, support: same for a partner
+ *   GET  /v1/admin/bookings?q&status&source&venueId&userId&from&to&page&size · /bookings/:id
+ *   GET  /v1/admin/reports?state&page&size            reported reviews (open, done)
+ *   POST /v1/admin/reports/:reviewId                  owner, support: { action: remove | keep }
  *
  * Money (owner, finance):
  *   GET  /v1/admin/finance/summary?from&to            platform totals (sales, commission, refunds, payouts, owed now)
@@ -34,6 +40,8 @@
  *   GET  /v1/admin/earnings?ownerId&status&payoutId   booking-by-booking earnings
  *   GET  /v1/admin/commission                         commission rates (history)
  *   POST /v1/admin/commission                         set a rate { rateBp, ownerId?, effectiveFrom?, note? }
+ *   GET  /v1/admin/refunds?state&page&size            payments to give back (waiting) and given back (done)
+ *   POST /v1/admin/refunds/:paymentId                 { method: bkash | manual, expectedAmount, reference?, note?, confirmStuck? }
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 
@@ -43,6 +51,7 @@ import { z } from 'zod';
 import { config } from '../config';
 import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
+import * as people from '../services/admin-people';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
 import * as turfs from '../services/admin-turfs';
@@ -157,4 +166,19 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.get('/v1/admin/commission', R(...M), async () => payouts.listRates());
   // Commission changes what every owner earns: owners only.
   app.post('/v1/admin/commission', W('owner'), async (req) => payouts.setRate(parse(payouts.rateInput, req.body), actor(req)));
+  app.get('/v1/admin/refunds', R(...M), async (req) => people.listRefunds(parse(people.refundsQuery, req.query)));
+  app.post('/v1/admin/refunds/:id', W(...M), async (req) => people.refund(req.admin!, id(req), parse(people.refundInput, req.body)));
+
+  // ── People, bookings, reported reviews ──
+  const S: AdminRole[] = ['owner', 'support'];
+  app.get('/v1/admin/players', R(), async (req) => people.listPlayers(parse(people.playersQuery, req.query)));
+  app.get('/v1/admin/players/:id', R(), async (req) => people.getPlayer(id(req)));
+  app.post('/v1/admin/players/:id/block', W(...S), async (req) => people.block(req.admin!, 'player', id(req), parse(people.reasonInput, req.body).reason));
+  app.post('/v1/admin/players/:id/unblock', W(...S), async (req) => people.unblock(req.admin!, 'player', id(req)));
+  app.post('/v1/admin/owners/:id/block', W(...S), async (req) => people.block(req.admin!, 'owner', id(req), parse(people.reasonInput, req.body).reason));
+  app.post('/v1/admin/owners/:id/unblock', W(...S), async (req) => people.unblock(req.admin!, 'owner', id(req)));
+  app.get('/v1/admin/bookings', R(), async (req) => people.listBookings(parse(people.bookingsQuery, req.query)));
+  app.get('/v1/admin/bookings/:id', R(), async (req) => people.getBooking(id(req)));
+  app.get('/v1/admin/reports', R(), async (req) => people.listReports(parse(people.reportsQuery, req.query)));
+  app.post('/v1/admin/reports/:id', W(...S), async (req) => people.decideReport(req.admin!, id(req), parse(people.decideInput, req.body).action));
 }

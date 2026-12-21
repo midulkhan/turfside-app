@@ -54,7 +54,7 @@ export async function stats() {
        (select count(*) from bookings where created_at > now() - interval '7 days' and status in ('confirmed','checked_in','completed') and source = 'walkin') walkins_week,
        (select coalesce(sum(amount), 0) from payments where status = 'completed' and updated_at > now() - interval '7 days') paid_week,
        (select count(*) from payments where status = 'refund_required') refunds_waiting,
-       (select coalesce(sum(amount), 0) from payments where status = 'refund_required') refunds_waiting_amount,
+       (select coalesce(sum(coalesce(refund_amount, amount)), 0) from payments where status = 'refund_required') refunds_waiting_amount,
        (select count(distinct review_id) from review_reports where resolved_at is null) reports_open`,
   );
   const days = await q<{ day: string; bookings: string; paid: string }>(
@@ -259,6 +259,8 @@ type OwnerListRow = {
   turfs_live: string;
   staff: string;
   bookings_30d: string;
+  blocked_at: Date | null;
+  blocked_reason: string | null;
   total: string;
 };
 const ownerItem = (r: OwnerListRow) => ({
@@ -271,9 +273,10 @@ const ownerItem = (r: OwnerListRow) => ({
   turfsLive: num(r.turfs_live),
   staff: num(r.staff),
   bookings30d: num(r.bookings_30d),
+  blocked: r.blocked_at ? { at: r.blocked_at, reason: r.blocked_reason ?? '' } : null,
 });
 const OWNER_LIST = `
-  select o.id, o.name, o.email, o.phone, o.created_at,
+  select o.id, o.name, o.email, o.phone, o.created_at, o.blocked_at, o.blocked_reason,
          (select count(*) from venues v where v.owner_id = o.id and v.status <> 'suspended') turfs,
          (select count(*) from venues v where v.owner_id = o.id and v.status = 'published') turfs_live,
          (select count(*) from owner_staff s where s.owner_id = o.id) staff,
