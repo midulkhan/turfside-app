@@ -47,6 +47,8 @@
  *   POST /v1/admin/commission/rules                   owner: { scope: default|partner|turf, id?, kind: percent|amount|inherit, percent?, amount?, note? }
  *   GET  /v1/admin/fees?q&ownerId&page&size · POST    registration fees recorded by hand { ownerId?, payer, amount, paidOn, method, reference?, note? }
  *   POST /v1/admin/fees/:id/void { reason }
+ *   GET  /v1/admin/gateways                           payment gateway settings (secrets never returned, only set/last 4)
+ *   PUT  /v1/admin/gateways/:id                       owner: { enabled?, mode?, values?, clear? }
  *   GET  /v1/admin/refunds?state&page&size            payments to give back (waiting) and given back (done)
  *   POST /v1/admin/refunds/:paymentId                 { method: bkash | manual, expectedAmount, reference?, note?, confirmStuck? }
  */
@@ -58,6 +60,7 @@ import { z } from 'zod';
 import { config } from '../config';
 import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
+import * as gateways from '../services/admin-gateways';
 import * as money from '../services/admin-money';
 import * as people from '../services/admin-people';
 import * as squads from '../services/admin-squads';
@@ -186,6 +189,8 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.get('/v1/admin/fees', R(...M), async (req) => money.listFees(parse(money.feesQuery, req.query)));
   app.post('/v1/admin/fees', W(...M), async (req) => money.addFee(req.admin!, parse(money.feeInput, req.body)));
   app.post('/v1/admin/fees/:id/void', W(...M), async (req) => money.voidFee(req.admin!, id(req), parse(people.reasonInput, req.body).reason));
+  app.get('/v1/admin/gateways', R(...M), async () => gateways.listGateways());
+  app.put('/v1/admin/gateways/:id', W('owner'), async (req) => gateways.saveGateway(req.admin!, parse(z.object({ id: z.string().max(20) }), req.params).id, parse(gateways.gatewayInput, req.body)));
   app.get('/v1/admin/refunds', R(...M), async (req) => people.listRefunds(parse(people.refundsQuery, req.query)));
   app.post('/v1/admin/refunds/:id', W(...M), async (req) => people.refund(req.admin!, id(req), parse(people.refundInput, req.body)));
 
