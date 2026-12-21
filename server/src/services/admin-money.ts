@@ -47,23 +47,14 @@ export async function getRules() {
   const history = await q<RuleRow & { owner: string | null; venue: string | null; created_by: string | null }>(
     `select c.id, c.kind, c.rate_bp, c.amount, c.effective_from, c.note, c.created_by, o.name owner, v.name venue
        from commission_rates c left join owners o on o.id = c.owner_id left join venues v on v.id = c.venue_id
-      where c.effective_from <= now() -- a preset's scheduled end shows as the rule's "until" instead
       order by c.effective_from desc, c.id desc limit 50`,
   );
-  // A rule that is due to end (a preset's first N days): the next scheduled change.
-  const future = await q<{ owner_id: string | null; venue_id: string | null; at: Date }>(
-    `select distinct on (owner_id, venue_id) owner_id, venue_id, effective_from at from commission_rates
-      where effective_from > now() and (owner_id is not null or venue_id is not null)
-      order by owner_id, venue_id, effective_from`,
-  );
-  const ends = new Map(future.map((f) => [f.venue_id ? `v:${f.venue_id}` : `o:${f.owner_id}`, f.at]));
   return {
     unit: 'poisha' as const,
     default: def ? rule(def) : ({ kind: 'percent', percent: 0 } as Rule),
     defaultSince: def?.effective_from ?? null,
-    partners: partners.map((p) => ({ id: p.owner_id, name: p.name, rule: rule(p), since: p.effective_from, until: ends.get(`o:${p.owner_id}`) ?? null, note: p.note })),
-    turfs: turfs.map((t) => ({ id: t.venue_id, name: t.name, area: t.area, owner: { id: t.owner_id, name: t.owner }, rule: rule(t), since: t.effective_from, until: ends.get(`v:${t.venue_id}`) ?? null, note: t.note })),
-    presets: await getPresets(),
+    partners: partners.map((p) => ({ id: p.owner_id, name: p.name, rule: rule(p), since: p.effective_from, note: p.note })),
+    turfs: turfs.map((t) => ({ id: t.venue_id, name: t.name, area: t.area, owner: { id: t.owner_id, name: t.owner }, rule: rule(t), since: t.effective_from, note: t.note })),
     history: history.map((h) => ({
       at: h.effective_from,
       scope: h.venue ? ('turf' as const) : h.owner ? ('partner' as const) : ('default' as const),
@@ -296,45 +287,4 @@ export async function overview() {
       playersBlocked: n('players_blocked'),
     },
   };
-}
-
-
-/* ── Presets: the rule each new partner / new turf gets automatically (migration 075). ── */
-
-type PresetRow = { kind: 'percent' | 'amount'; bp: number; amount: number | null; days: number | null };
-export type Preset = Rule & { days: number | null };
-const presetOut = (p: PresetRow | null | undefined): Preset | null =>
-  !p ? null : { ...(p.kind === 'amount' ? { kind: 'amount' as const, amount: Number(p.amount ?? 0) } : { kind: 'percent' as const, percent: p.bp / 100 }), days: p.days ?? null };
-
-export async function getPresets(): Promise<{ partner: Preset | null; turf: Preset | null }> {
-  const r = await one<{ v: { partner?: PresetRow | null; turf?: PresetRow | null } }>("select value v from platform_settings where key = 'commission_new'");
-  return { partner: presetOut(r?.v.partner), turf: presetOut(r?.v.turf) };
-}
-
-const presetIn = z
-  .object({
-    kind: z.enum(['percent', 'amount']),
-    percent: z.number().min(0).max(50).optional(),
-    amount: z.number().int().min(0).max(10_000_000).optional(),
-    /** Only for the first N days, then the next level applies. Empty: for good. */
-    days: z.number().int().min(1).max(3650).nullable().optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.kind === 'percent' && v.percent === undefined) ctx.addIssue({ code: 'custom', path: ['percent'], message: 'Type a percent.' });
-    if (v.kind === 'amount' && v.amount === undefined) ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Type an amount.' });
-  });
-export const presetsInput = z.object({ partner: presetIn.nullable(), turf: presetIn.nullable() });
-
-const presetRow = (p: z.infer<typeof presetIn> | null): PresetRow | null =>
-  !p ? null : { kind: p.kind, bp: p.kind === 'percent' ? Math.round(p.percent! * 100) : 0, amount: p.kind === 'amount' ? p.amount! : null, days: p.days ?? null };
-
-export async function setPresets(by: AdminAuth, v: z.infer<typeof presetsInput>) {
-  const value = { partner: presetRow(v.partner), turf: presetRow(v.turf) };
-  await q(
-    `insert into platform_settings (key, value, updated_by) values ('commission_new', $1::jsonb, $2)
-       on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`,
-    [JSON.stringify(value), actorId(by)],
-  );
-  await audit(actorId(by), 'commission.presets', 'platform', 'commission_new', value);
-  return getRules();
 }

@@ -77,6 +77,7 @@ import m072 from '../db/migrations/072_account_grace.sql';
 import m073 from '../db/migrations/073_media.sql';
 import m074 from '../db/migrations/074_partner_terms.sql';
 import m075 from '../db/migrations/075_commission_presets.sql';
+import m076 from '../db/migrations/076_turf_terms.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -154,6 +155,7 @@ const MIGRATIONS: [string, string][] = [
   ['073_media', m073],
   ['074_partner_terms', m074],
   ['075_commission_presets', m075],
+  ['076_turf_terms', m076],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

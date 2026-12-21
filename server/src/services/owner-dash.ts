@@ -743,7 +743,7 @@ async function walkinOn(
       );
       if (have.rowCount) return have.rows.map((r) => r.id);
     }
-    await checkWalkinLimit(c, ownerId); // the partner's walk-in limit (set by TurfSides)
+    await checkWalkinLimit(c, ownerId, v.id); // the turf's or partner's walk-in limit (set by TurfSides)
     const player = await playerFor(c, b.guestPhone, b.guestEmail ?? null);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (

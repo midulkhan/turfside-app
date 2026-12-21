@@ -150,4 +150,64 @@ d('partner terms', () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     expect(r.json).toEqual(before);
   });
+
+  it('presets give new partners and new turfs their terms; a turf’s own terms beat its partner’s', async () => {
+    const boss = await adminToken('boss@test.turfsides.dev');
+    const support = await addAdmin('support');
+    expect((await call('PUT', '/v1/admin/partner-terms/presets', { partner: null, turf: null }, support)).status).toBe(403);
+    try {
+      const pr = await call('PUT', '/v1/admin/partner-terms/presets', { partner: { freeDays: 40, freeOrders: 50 }, turf: { walkinLimit: 2, walkinPeriod: 'week', walkinFee: 15 } }, boss);
+      expect(pr.status, JSON.stringify(pr.json)).toBe(200);
+      expect(pr.json.presets.partner).toMatchObject({ freeDays: 40, freeOrders: 50, walkinLimit: null });
+      expect(pr.json.presets.turf).toMatchObject({ walkinLimit: 2, walkinPeriod: 'week', walkinFee: 15 });
+
+      // A new partner gets the partner preset as their own terms; their turf skips the turf preset.
+      const a = await owner();
+      const va = await arena(a);
+      const ta = (await call('GET', `/v1/admin/owners/${a.id}/terms`, undefined, boss)).json;
+      expect(ta.own).toMatchObject({ freeDays: 40, freeOrders: 50 });
+      const tva = (await call('GET', `/v1/admin/venues/${va.id}/terms`, undefined, boss)).json;
+      expect(tva.own).toEqual({ freeDays: null, freeOrders: null, walkinLimit: null, walkinPeriod: null, walkinFee: null });
+
+      // No partner preset: a new partner's turf gets the turf preset.
+      await call('PUT', '/v1/admin/partner-terms/presets', { partner: null, turf: { walkinLimit: 2, walkinPeriod: 'week', walkinFee: 15 } }, boss);
+      const b = await owner();
+      const vb = await arena(b);
+      const vb2 = await (async () => {
+        await call('PUT', '/v1/admin/partner-terms/presets', { partner: null, turf: null }, boss);
+        return arena(b);
+      })();
+      const tvb = (await call('GET', `/v1/admin/venues/${vb.id}/terms`, undefined, boss)).json;
+      await call('PUT', `/v1/admin/venues/${vb.id}/terms`, { freeDays: 0, freeOrders: 0 }, boss); // not free, so the charge shows
+      expect(tvb.own).toMatchObject({ walkinLimit: 2, walkinPeriod: 'week', walkinFee: 15 });
+      expect(tvb.status.ownWalkin).toBe(true);
+
+      // The turf's own limit counts that turf only; the other turf has no limit.
+      expect((await walkin(b, vb.id, later(2))).status).toBe(200);
+      expect((await walkin(b, vb.id, later(3))).status).toBe(200);
+      const over = await walkin(b, vb.id, later(4));
+      expect(over.status).toBe(409);
+      expect(over.json.error.message).toMatch(/2 walk-in bookings this week at this turf/);
+      expect((await walkin(b, vb2.id, later(4))).status).toBe(200);
+      // ৳15 each at the limited turf; nothing at the other.
+      const entries = ((await call('GET', '/v1/owner/earnings/entries', undefined, b.token)).json.items as Json[]).filter((e) => e.walkin);
+      expect(entries).toHaveLength(2);
+      expect(entries.every((e) => e.commission === 1500)).toBe(true);
+
+      // Custom per turf: change it, the partner hears about it; the overview lists it.
+      const ch = await call('PUT', `/v1/admin/venues/${vb.id}/terms`, { walkinLimit: null, walkinFee: null, walkinPeriod: null }, boss);
+      expect(ch.status, JSON.stringify(ch.json)).toBe(200);
+      expect(ch.json.status.ownWalkin).toBe(false);
+      expect((await walkin(b, vb.id, later(5))).status).toBe(200);
+      await call('PUT', `/v1/admin/venues/${vb2.id}/terms`, { freeDays: 10 }, boss);
+      const ov = (await call('GET', '/v1/admin/partner-terms/overview', undefined, boss)).json;
+      expect((ov.turfs as Json[]).some((t) => t.id === vb2.id && t.own.freeDays === 10)).toBe(true);
+      expect((ov.partners as Json[]).some((p) => p.id === a.id)).toBe(true);
+      const inbox = JSON.stringify((await call('GET', '/v1/owner/notifications', undefined, b.token)).json);
+      expect(inbox).toMatch(/Your terms at People Arena/);
+    } finally {
+      await call('PUT', '/v1/admin/partner-terms/presets', { partner: null, turf: null }, boss);
+    }
+  });
 });
+

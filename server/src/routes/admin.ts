@@ -48,7 +48,6 @@
  *   POST /v1/admin/commission                         set a rate { rateBp, ownerId?, effectiveFrom?, note? }
  *   GET  /v1/admin/commission/rules                   default, partner and turf rules now in force (percent or fixed amount per booking) + history
  *   POST /v1/admin/commission/rules                   owner: { scope: default|partner|turf, id?, kind: percent|amount|inherit, percent?, amount?, note? }
- *   PUT  /v1/admin/commission/presets                 owner: { partner, turf }: each null or { kind, percent?, amount?, days? }, given to new partners / new turfs
  *   GET  /v1/admin/fees?q&ownerId&page&size · POST    registration fees recorded by hand { ownerId?, payer, amount, paidOn, method, reference?, note? }
  *   POST /v1/admin/fees/:id/void { reason }
  *   GET  /v1/admin/platform-offers?state · POST · PUT /:id · POST /:id/on|off   TurfSides offers (cards, links, TurfSides pays)
@@ -216,6 +215,10 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.put('/v1/admin/partner-terms', W('owner', 'finance'), async (req) => terms.setDefaults(req.admin!, parse(terms.defaultsInput, req.body)));
   app.get('/v1/admin/owners/:id/terms', R(), async (req) => terms.getPartner(id(req)));
   app.put('/v1/admin/owners/:id/terms', W('owner', 'finance'), async (req) => terms.setPartner(req.admin!, id(req), parse(terms.partnerInput, req.body)));
+  app.get('/v1/admin/partner-terms/overview', R(), async () => terms.overview());
+  app.put('/v1/admin/partner-terms/presets', W('owner', 'finance'), async (req) => terms.setPresets(req.admin!, parse(terms.presetsInput, req.body)));
+  app.get('/v1/admin/venues/:id/terms', R(), async (req) => terms.getTurf(vid(req)));
+  app.put('/v1/admin/venues/:id/terms', W('owner', 'finance'), async (req) => terms.setTurf(req.admin!, vid(req), parse(terms.partnerInput, req.body)));
 
   // ── Money (owner, finance) ──
   const M = ['owner', 'finance'] as const;
@@ -264,7 +267,6 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.post('/v1/admin/commission', W('owner'), async (req) => payouts.setRate(parse(payouts.rateInput, req.body), actor(req)));
   app.get('/v1/admin/commission/rules', R(...M), async () => money.getRules());
   app.post('/v1/admin/commission/rules', W('owner'), async (req) => money.setRule(req.admin!, parse(money.ruleInput, req.body)));
-  app.put('/v1/admin/commission/presets', W('owner'), async (req) => money.setPresets(req.admin!, parse(money.presetsInput, req.body)));
   app.get('/v1/admin/fees', R(...M), async (req) => money.listFees(parse(money.feesQuery, req.query)));
   app.post('/v1/admin/fees', W(...M), async (req) => money.addFee(req.admin!, parse(money.feeInput, req.body)));
   app.post('/v1/admin/fees/:id/void', W(...M), async (req) => money.voidFee(req.admin!, id(req), parse(people.reasonInput, req.body).reason));
