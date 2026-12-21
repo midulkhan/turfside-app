@@ -90,8 +90,10 @@ export async function gallery(f: z.infer<typeof galleryQuery>) {
     ),
   ]);
   const opt = new Map(done.map((d) => [d.key, d]));
+  // Old files of replaced photos: nothing shows them, and they go on their own a day later.
+  const moved = new Set((await q<{ old_key: string }>('select old_key from media_moves where deleted_at is null')).map((r) => r.old_key));
   const all = objects
-    .filter((o) => f.folder === 'all' || folderOf(o.key) === f.folder)
+    .filter((o) => !moved.has(o.key) && (f.folder === 'all' || folderOf(o.key) === f.folder))
     .map((o) => {
       const used = uses.get(o.key) ?? [];
       const d = opt.get(o.key);
