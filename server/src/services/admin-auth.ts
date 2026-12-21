@@ -135,7 +135,9 @@ export async function signinStart(rawEmail: unknown, ip: string) {
     await sendEmail({ to: admin.email, toName: admin.name, ...codeEmail({ name: admin.name, code, minutes: CODE_TTL_MIN, purpose: 'login' }) });
     return out;
   } catch (e) {
-    if (!isProd) return { ...out, devCode: code }; // test servers only: nothing went out, show the code
+    // Test servers only (EMAIL_DRY_RUN): nothing went out, show the code. Never anywhere else, even outside
+    // production: an admin code on screen would let anyone who types an admin's email in.
+    if (!isProd && config.EMAIL_DRY_RUN) return { ...out, devCode: code };
     await q('update admin_codes set consumed_at = now() where ticket_hash = $1', [ticketHash]);
     throw e instanceof ApiError && e.code !== 'not_configured' ? e : new ApiError('not_configured', 'We couldn’t email your code right now. Try again in a moment.');
   }
