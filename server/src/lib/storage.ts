@@ -60,13 +60,13 @@ export async function deleteObject(key: string) {
 export async function pingStorage(): Promise<string> {
   if (!storageEnabled()) return 'not_configured';
   try {
-    const res = await r2().fetch(`${config.R2_ENDPOINT!.replace(/\/+$/, '')}/${encodeURIComponent(config.R2_BUCKET!)}?list-type=2&max-keys=1`, {
+    // HeadBucket: proves the bucket exists and these keys can reach it, without listing anything.
+    const res = await r2().fetch(`${config.R2_ENDPOINT!.replace(/\/+$/, '')}/${encodeURIComponent(config.R2_BUCKET!)}`, {
+      method: 'HEAD',
       signal: AbortSignal.timeout(5000),
     });
     if (res.ok) return 'ok';
-    const text = await res.text();
-    const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1];
-    return `error: ${res.status}${code ? ` ${code}` : ''}`;
+    return `error: ${res.status}${res.status === 403 ? ' AccessDenied' : res.status === 404 ? ' NoSuchBucket' : ''}`;
   } catch (e) {
     return `error: ${(e as Error).message.slice(0, 80)}`;
   }
