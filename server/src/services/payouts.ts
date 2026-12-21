@@ -21,6 +21,7 @@ import { z } from 'zod';
 
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
+import { keyOf } from '../lib/storage';
 import { addDays, dhakaToday, instant } from '../lib/time';
 import { getPayoutAccount, payoutAccountsFor } from './owner-payout-account';
 
@@ -73,6 +74,7 @@ type PayoutRow = {
   method: string;
   reference: string | null;
   note: string | null;
+  receipt_url: string | null;
   paid_at: Date;
   created_by: string;
   voided_at: Date | null;
@@ -91,10 +93,12 @@ const payoutOut = (p: PayoutRow) => ({
   method: p.method,
   reference: p.reference,
   note: p.note,
+  /** A photo of the transfer, when the admin added one. */
+  receiptUrl: p.receipt_url,
   voidedAt: p.voided_at,
   voidReason: p.void_reason,
 });
-const PAYOUT_COLS = 'id, owner_id, cutoff, gross, commission, amount, entries, status, method, reference, note, paid_at, created_by, voided_at, void_reason';
+const PAYOUT_COLS = 'id, owner_id, cutoff, gross, commission, amount, entries, status, method, reference, note, receipt_url, paid_at, created_by, voided_at, void_reason';
 
 type EntryRow = {
   id: string;
@@ -333,11 +337,15 @@ export const settleInput = z.object({
   /** The bKash / bank transaction id of the transfer. */
   reference: z.string().trim().max(120).optional(),
   note: z.string().trim().max(500).optional(),
+  /** From POST /v1/admin/payouts/receipt (a photo of the transfer). */
+  receiptUrl: z.string().trim().url().max(500).optional(),
 });
 
 /** Marks one owner's unpaid earnings before the cutoff as paid, as one payout. All or nothing. */
 export async function settle(s: z.infer<typeof settleInput>, actor: string, client?: PoolClient) {
   const cutoff = cutoffOf(s.cutoff);
+  // A receipt must be one uploaded for this partner (POST /v1/admin/payouts/receipt).
+  if (s.receiptUrl && !keyOf(s.receiptUrl)?.startsWith(`receipts/${s.ownerId}/`)) throw new ApiError('invalid', 'Upload the receipt again.', 'receiptUrl');
   const run = async (c: PoolClient) => {
     // One settlement per owner at a time; concurrent runs wait, then find nothing left to pay.
     await c.query('select pg_advisory_xact_lock(hashtext($1))', [`payout:${s.ownerId}`]);
@@ -357,9 +365,9 @@ export async function settle(s: z.infer<typeof settleInput>, actor: string, clie
     if (!lines.length || amount <= 0) return { paid: false as const, ownerId: s.ownerId, amount, bookings: lines.length, payout: null };
     const p = (
       await c.query<PayoutRow>(
-        `insert into payouts (owner_id, cutoff, gross, commission, amount, entries, method, reference, note, created_by)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning ${PAYOUT_COLS}`,
-        [s.ownerId, cutoff, gross, commission, amount, lines.length, s.method, s.reference ?? null, s.note ?? null, actor],
+        `insert into payouts (owner_id, cutoff, gross, commission, amount, entries, method, reference, note, created_by, receipt_url)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning ${PAYOUT_COLS}`,
+        [s.ownerId, cutoff, gross, commission, amount, lines.length, s.method, s.reference ?? null, s.note ?? null, actor, s.receiptUrl ?? null],
       )
     ).rows[0]!;
     const marked = await c.query('update owner_earnings set payout_id = $1 where id = any($2::bigint[]) and payout_id is null', [p.id, lines.map((l) => l.id)]);

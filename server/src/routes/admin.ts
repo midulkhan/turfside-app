@@ -88,18 +88,20 @@ type Parse = <T extends z.ZodType>(schema: T, data: unknown) => z.infer<T>;
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
 /** Tell the partner their money was sent. */
-async function tellPaid(p: { ownerId: string; amount: number; bookings: number; method: string; reference: string | null } | null) {
+async function tellPaid(p: { ownerId: string; amount: number; bookings: number; method: string; reference: string | null; note?: string | null; receiptUrl?: string | null } | null) {
   if (!p) return;
   await tellOwner(p.ownerId, {
     title: `Payout sent: ${taka(p.amount)}`,
-    body: `TurfSides sent you ${taka(p.amount)} for ${p.bookings} booking${p.bookings === 1 ? '' : 's'}.`,
+    body: `TurfSides sent you ${taka(p.amount)} for ${p.bookings} booking${p.bookings === 1 ? '' : 's'}.${p.note ? ` Note: ${p.note}` : ''}`.slice(0, 500),
     rows: [
       ['Amount', taka(p.amount)],
       ['Bookings', String(p.bookings)],
       ['Sent by', p.method],
       ...(p.reference ? ([['Reference', p.reference]] as [string, string][]) : []),
+      ...(p.note ? ([['Note', p.note]] as [string, string][]) : []),
     ],
-    note: 'See every booking in this payout in your dashboard, under Payouts.',
+    note: p.receiptUrl ? 'The receipt is attached below. See every booking in this payout in your dashboard, under Payouts.' : 'See every booking in this payout in your dashboard, under Payouts.',
+    ...(p.receiptUrl ? { button: { href: p.receiptUrl, label: 'View receipt' } } : {}),
   });
 }
 
@@ -223,6 +225,12 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
     return { ...p, owners: p.owners.map((o) => ({ ...o, turfs: turfs.get(o.ownerId) ?? [] })) };
   });
   app.get('/v1/admin/report', R(...M), async (req) => report.report(parse(report.reportQuery, req.query)));
+  // A photo of the transfer, sent before marking paid (raw image body; ?ownerId=). Returns its URL.
+  app.post('/v1/admin/payouts/receipt', { ...W(...M), bodyLimit: media.REPLACE_MAX_BYTES }, async (req) => {
+    const { ownerId } = parse(z.object({ ownerId: z.string().uuid() }), req.query);
+    if (!Buffer.isBuffer(req.body)) throw new ApiError('invalid', 'Send the receipt as image/jpeg, image/png or image/webp.');
+    return media.uploadReceipt(req.admin!, ownerId, new Uint8Array(req.body));
+  });
   app.post('/v1/admin/payouts', W(...M), async (req) => {
     const r = await payouts.settle(parse(payouts.settleInput, req.body), actor(req));
     await tellPaid(r.payout);

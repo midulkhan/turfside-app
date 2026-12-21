@@ -34,6 +34,10 @@ create trigger owners_live_since after insert or update of approved_at on venues
 
 alter table owner_earnings add column if not exists walkin boolean not null default false;
 
+-- A payout's receipt: a photo of the transfer (bKash or bank screenshot) the admin adds, shown to
+-- the partner in their notice, email and payout. Stored under receipts/<ownerId>/.
+alter table payouts add column if not exists receipt_url text check (receipt_url is null or length(receipt_url) <= 500);
+
 insert into platform_settings (key, value) values
   ('partner_terms', '{"freeDays": null, "freeOrders": null, "walkinLimit": null, "walkinPeriod": "month", "walkinFee": 0}'::jsonb)
 on conflict (key) do nothing;

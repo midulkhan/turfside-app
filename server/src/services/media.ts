@@ -25,13 +25,13 @@ import { invalidateVenue } from './venues';
 const actorId = (by: AdminAuth) => (by.sessionId ? by.adminId : null);
 
 /** Where a photo is used. `href` is the admin page for it. */
-export type Use = { kind: 'turf' | 'tournament' | 'player' | 'partner' | 'offer' | 'promo'; id: string; label: string; href: string };
+export type Use = { kind: 'turf' | 'tournament' | 'player' | 'partner' | 'offer' | 'promo' | 'receipt'; id: string; label: string; href: string };
 
-export type Folder = 'turfs' | 'players' | 'partners' | 'offers' | 'uploads' | 'other';
+export type Folder = 'turfs' | 'players' | 'partners' | 'offers' | 'receipts' | 'uploads' | 'other';
 export const folderOf = (key: string): Folder =>
-  key.startsWith('venues/') ? 'turfs' : key.startsWith('avatars/') ? 'players' : key.startsWith('owner-avatars/') ? 'partners' : key.startsWith('offers/') ? 'offers' : key.startsWith('tmp/') ? 'uploads' : 'other';
+  key.startsWith('venues/') ? 'turfs' : key.startsWith('avatars/') ? 'players' : key.startsWith('owner-avatars/') ? 'partners' : key.startsWith('offers/') ? 'offers' : key.startsWith('receipts/') ? 'receipts' : key.startsWith('tmp/') ? 'uploads' : 'other';
 /** Long side in pixels after optimizing: profile photos are small on screen. */
-const maxSide = (key: string) => (key.startsWith('avatars/') || key.startsWith('owner-avatars/') ? 512 : 1920);
+const maxSide = (key: string) => (key.startsWith('avatars/') || key.startsWith('owner-avatars/') ? 512 : key.startsWith('receipts/') ? 1600 : 1920);
 const QUALITY = 80;
 
 /** Every photo key in use, with where. */
@@ -43,13 +43,16 @@ export async function usages(): Promise<Map<string, Use[]>> {
     if (list) list.push(u);
     else map.set(k, [u]);
   };
-  const [photos, covers, players, partners, promos] = await Promise.all([
+  const [photos, covers, players, partners, promos, receipts] = await Promise.all([
     q<{ url: string; venue_id: string; name: string }>('select p.url, p.venue_id, v.name from venue_photos p join venues v on v.id = p.venue_id'),
     q<{ cover_url: string; id: string; title: string; venue_id: string }>('select cover_url, id::text, title, venue_id from tournaments where cover_url is not null'),
     q<{ avatar_key: string; id: string; name: string }>('select avatar_key, id::text, name from users where avatar_key is not null'),
     q<{ avatar_key: string; id: string; name: string }>('select avatar_key, id::text, name from owners where avatar_key is not null'),
     q<{ image_url: string; id: string; code: string; title: string | null; owner_id: string | null }>(
       'select image_url, id::text, code, title, owner_id::text from promo_codes where image_url is not null',
+    ),
+    q<{ receipt_url: string; owner_id: string; name: string; amount: string }>(
+      'select p.receipt_url, p.owner_id::text, o.name, p.amount from payouts p join owners o on o.id = p.owner_id where p.receipt_url is not null',
     ),
   ]);
   for (const r of photos) add(keyOf(r.url), { kind: 'turf', id: r.venue_id, label: r.name, href: `/turfs/${r.venue_id}` });
@@ -58,6 +61,7 @@ export async function usages(): Promise<Map<string, Use[]>> {
   for (const r of partners) add(r.avatar_key, { kind: 'partner', id: r.id, label: r.name, href: `/partners/${r.id}` });
   for (const r of promos)
     add(keyOf(r.image_url), r.owner_id ? { kind: 'promo', id: r.id, label: r.code, href: '/promos' } : { kind: 'offer', id: r.id, label: r.title ?? r.code, href: '/offers' });
+  for (const r of receipts) add(keyOf(r.receipt_url), { kind: 'receipt', id: r.owner_id, label: `${r.name} payout`, href: `/partners/${r.owner_id}` });
   return map;
 }
 
@@ -71,7 +75,7 @@ async function allObjects() {
 
 export const galleryQuery = z.object({
   filter: z.enum(['all', 'used', 'unused', 'big']).default('all'),
-  folder: z.enum(['all', 'turfs', 'players', 'partners', 'offers', 'uploads', 'other']).default('all'),
+  folder: z.enum(['all', 'turfs', 'players', 'partners', 'offers', 'receipts', 'uploads', 'other']).default('all'),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   size: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -304,3 +308,23 @@ export async function replace(by: AdminAuth, key: string, body: Uint8Array) {
 
 /** For /health and tests: is the optimizer working on this server? */
 export const mediaConfigured = () => storageEnabled() && !!config.R2_PUBLIC_URL;
+
+/** A payout receipt (a photo of the transfer), optimized and stored; its URL goes on the payout. */
+export async function uploadReceipt(by: AdminAuth, ownerId: string, body: Uint8Array) {
+  if (!storageEnabled()) throw new ApiError('not_configured', 'Photo storage isn’t set up on this server.');
+  if (!/^[0-9a-f-]{36}$/i.test(ownerId)) throw new ApiError('invalid', 'Pick a partner.');
+  if (!sniff(body)) throw new ApiError('invalid', 'Upload a JPEG, PNG or WebP photo of the receipt.');
+  let out;
+  try {
+    out = await optimize(body, { max: 1600, quality: QUALITY });
+  } catch {
+    throw new ApiError('invalid', 'That photo can’t be read.');
+  }
+  const key = `receipts/${ownerId}/${randomUUID()}.webp`;
+  await putObject(key, out.bytes, 'image/webp');
+  await q(`insert into media_files (key, bytes_before, bytes_after, width, height, optimized_by, note, uploaded_at) values ($1,$2,$3,$4,$5,$6,'receipt', now()) on conflict (key) do nothing`, [
+    key, body.byteLength, out.bytes.byteLength, out.width, out.height, actorId(by),
+  ]);
+  forget();
+  return { url: publicUrl(key) };
+}

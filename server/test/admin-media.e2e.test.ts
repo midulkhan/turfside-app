@@ -173,6 +173,20 @@ dm('photo gallery', () => {
     expect(off.status).toBe(200);
     expect(await head(b.url)).toBeNull();
 
+    // A payout receipt: stored for that partner, optimized.
+    const rec = await fetch(`${API}/v1/admin/payouts/receipt?ownerId=${o.id}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${boss}`, 'Content-Type': 'image/jpeg' },
+      body: Buffer.from(bigJpeg(1000, 1800, 200)),
+    });
+    const r = (await rec.json()) as Json;
+    expect(rec.status, JSON.stringify(r)).toBe(200);
+    expect(r.url).toContain(`/receipts/${o.id}/`);
+    expect(isWebp(await head(r.url))).toBe(true);
+    // A receipt that isn't this partner's is refused.
+    const bad = await call('POST', '/v1/admin/payouts', { ownerId: o.id, receiptUrl: 'https://example.com/x.webp' }, boss);
+    expect(bad.status).toBe(400);
+
     // Deleting the turf deletes its photos.
     const sup = await call('POST', `/v1/admin/venues/${t.id}/delete`, { confirm: t.name }, boss);
     expect(sup.json.ok).toBe(true);
