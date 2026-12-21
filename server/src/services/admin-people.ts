@@ -36,6 +36,7 @@ type PlayerRow = {
   created_at: Date;
   blocked_at: Date | null;
   blocked_reason: string | null;
+  delete_after: Date | null;
   bookings: string;
   spent: string;
   last_booking: Date | null;
@@ -48,12 +49,14 @@ const playerItem = (r: PlayerRow) => ({
   email: r.email,
   createdAt: r.created_at,
   blocked: r.blocked_at ? { at: r.blocked_at, reason: r.blocked_reason ?? '' } : null,
+  /** They deleted their account: erased on this date unless they sign in again. */
+  deleteAfter: r.delete_after,
   bookings: num(r.bookings),
   spent: num(r.spent),
   lastBookingAt: r.last_booking,
 });
 const PLAYER_LIST = `
-  select u.id, u.name, u.phone, u.email, u.created_at, u.blocked_at, u.blocked_reason,
+  select u.id, u.name, u.phone, u.email, u.created_at, u.blocked_at, u.blocked_reason, u.delete_after,
          (select count(*) from bookings b where b.user_id = u.id and b.status in ('confirmed','checked_in','completed')) bookings,
          (select coalesce(sum(p.amount), 0) from payments p where p.user_id = u.id and p.status = 'completed') spent,
          (select max(b.created_at) from bookings b where b.user_id = u.id) last_booking,

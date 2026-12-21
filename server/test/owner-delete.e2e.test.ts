@@ -30,7 +30,7 @@ async function signUp(email = freshEmail(), phone = freshPhone()) {
 }
 
 d('owner delete account', () => {
-  it('needs the emailed code, then erases the account and ends its sessions', async () => {
+  it('needs the emailed code, then closes the account and ends its sessions; erased after 90 days', async () => {
     const { email, phone, token } = await signUp();
 
     // Without a code, or with a wrong one, nothing happens.
@@ -46,12 +46,51 @@ d('owner delete account', () => {
     expect(del.status).toBe(200);
     expect(del.json.deleted).toBe(true);
 
-    // Signed out everywhere, and the email and phone are free for a new account.
+    // Signed out everywhere; after 90 days the email and phone are free for a new account.
     expect((await call('GET', '/v1/owner/me/sessions', undefined, token)).status).toBe(401);
+    expect(new Date(del.json.deleteAfter).getTime() - Date.now()).toBeGreaterThan(89 * 86400_000);
+    expect((await call('POST', '/v1/test/account-jobs', { days: 91 })).json.erased).toBeGreaterThanOrEqual(1);
     const fresh = await signUp(email, phone);
     const me = await call('GET', '/v1/owner/me', undefined, fresh.token);
     expect(me.status).toBe(200);
     expect(me.json.email).toBe(email);
+  });
+
+  it('signing in again within 90 days restores the partner; their turfs come back as drafts TurfSides reviews', async () => {
+    const o = await signUp();
+    const t = await call(
+      'POST',
+      '/v1/owner/venues',
+      {
+        name: `Comeback Arena ${Date.now().toString(36)}`, area: 'Banani', city: 'Dhaka', address: 'Road 11, Banani', lat: 23.79, lng: 90.4,
+        formats: ['5-a-side'], schedule: { opens: '07:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 }, pricing: { hourly: 1500 },
+        status: 'published',
+      },
+      o.token,
+    );
+    expect(t.status, JSON.stringify(t.json)).toBe(200);
+    expect(t.json.status).toBe('published');
+    const c = await call('POST', '/v1/owner/me/confirm/start', {}, o.token);
+    expect((await call('POST', '/v1/owner/me/delete', { ticket: c.json.ticket, code: c.json.devCode }, o.token)).status).toBe(200);
+    expect((await call('GET', `/v1/venues/${t.json.id}`)).status).toBe(404);
+
+    const s = await call('POST', `${O}/email/start`, { email: o.email });
+    expect(s.status).toBe(200);
+    const v = await call('POST', `${O}/email/verify`, { ticket: s.json.ticket, code: s.json.devCode });
+    expect(v.status, JSON.stringify(v.json)).toBe(200);
+    const back = v.json.accessToken as string;
+    const mine = (await call('GET', `/v1/owner/venues/${t.json.id}`, undefined, back)).json;
+    expect(mine.status).toBe('draft');
+    // Publishing sends it to TurfSides for review (even with approval off), not straight live.
+    const pub = await call('PUT', `/v1/owner/venues/${t.json.id}`, { ...mine, photos: [], status: 'published' }, back);
+    expect(pub.status, JSON.stringify(pub.json)).toBe(200);
+    expect(pub.json.status).toBe('pending');
+    const sa = await call('POST', '/v1/admin/auth/email/start', { email: 'boss@test.turfsides.dev' });
+    const boss = (await call('POST', '/v1/admin/auth/email/verify', { ticket: sa.json.ticket, code: sa.json.devCode })).json.accessToken as string;
+    expect((await call('POST', `/v1/admin/venues/${t.json.id}/approve`, {}, boss)).json.state).toBe('live');
+    // Restored for good: the nightly job leaves it alone.
+    await call('POST', '/v1/test/account-jobs', { days: 91 });
+    expect((await call('GET', '/v1/owner/me', undefined, back)).status).toBe(200);
   });
 
   it('a staff member deleting their account leaves the owner’s team', async () => {

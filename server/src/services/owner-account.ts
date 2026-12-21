@@ -55,12 +55,21 @@ export async function assertOwnerCanDelete(ownerId: string) {
     );
 }
 
-export async function deleteOwnerAccount(ownerId: string) {
-  const u = await one<{ avatar_key: string | null }>('select avatar_key from owners where id = $1 and deleted_at is null', [ownerId]);
+/** Days a deleted partner account waits before it's erased; signing in again restores it. */
+export const OWNER_GRACE_DAYS = 90;
+
+/**
+ * Delete: signed out everywhere, no news, turfs off the app (marked closed_with_account) now.
+ * Everything else waits OWNER_GRACE_DAYS: signing in again restores the account and brings the
+ * turfs back as drafts TurfSides reviews again. Then purgeOwner erases it. `now` erases at once
+ * (the store-review account, which comes straight back).
+ */
+export async function deleteOwnerAccount(ownerId: string, opts: { now?: boolean } = {}) {
+  const u = await one<{ id: string }>('select id from owners where id = $1 and deleted_at is null and delete_after is null', [ownerId]);
   if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
   await assertOwnerCanDelete(ownerId);
 
-  const venues = await tx(async (c) => {
+  const { venues, after } = await tx(async (c) => {
     const vs = (await c.query<{ id: string }>("select id from venues where owner_id = $1 and status <> 'suspended'", [ownerId])).rows.map((r) => r.id);
     if (vs.length) {
       // Nobody waits for a time at a turf that is going away (and cancelling below must not notify them).
@@ -74,11 +83,38 @@ export async function deleteOwnerAccount(ownerId: string) {
       // Draft tournaments that never went out are cancelled with the turf.
       await c.query("update tournaments set status = 'cancelled', updated_at = now() where venue_id = any($1::text[]) and status = 'draft'", [vs]);
       // Hidden from players; bookings, reviews and the ledger keep pointing at them.
-      await c.query("update venues set status = 'suspended', archived_at = coalesce(archived_at, now()) where id = any($1::text[])", [vs]);
+      await c.query("update venues set status = 'suspended', archived_at = coalesce(archived_at, now()), closed_with_account = true where id = any($1::text[])", [vs]);
     }
     await c.query('update turf_offers set active = false where owner_id = $1', [ownerId]);
     await c.query('update promo_codes set active = false where owner_id = $1', [ownerId]);
-    // Staff lose access to this owner's turfs; if this account is someone's staff, it leaves that team.
+    // If this account is someone's staff, it leaves that team now.
+    await c.query('delete from owner_staff where staff_id = $1', [ownerId]);
+    await c.query('delete from owner_push_tokens where owner_id = $1', [ownerId]);
+    await c.query('delete from owner_push_state where owner_id = $1', [ownerId]);
+    await c.query('update owner_sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [ownerId]);
+    const a = (
+      await c.query<{ delete_after: Date }>(
+        `update owners set delete_after = now() + make_interval(days => $2), delete_reminded_at = null,
+                notify_before_delete = notify_enabled, notify_enabled = false, updated_at = now()
+          where id = $1 returning delete_after`,
+        [ownerId, OWNER_GRACE_DAYS],
+      )
+    ).rows[0]!;
+    return { venues: vs, after: a.delete_after };
+  });
+
+  sessionsChanged();
+  for (const id of venues) await invalidateVenue(id).catch(() => {});
+  if (opts.now) await purgeOwner(ownerId);
+  return { deleted: true, deleteAfter: opts.now ? new Date() : after };
+}
+
+/** Erase a partner for good (the grace period is over): personal data gone, the record stays anonymous. */
+export async function purgeOwner(ownerId: string) {
+  const u = await one<{ avatar_key: string | null }>('select avatar_key from owners where id = $1 and deleted_at is null', [ownerId]);
+  if (!u) return false;
+  await tx(async (c) => {
+    // Staff lose access to this owner's turfs for good.
     await c.query('delete from owner_staff where owner_id = $1 or staff_id = $1', [ownerId]);
     // Personal data the account holds.
     await c.query('delete from owner_payout_accounts where owner_id = $1', [ownerId]);
@@ -87,21 +123,20 @@ export async function deleteOwnerAccount(ownerId: string) {
     await c.query('delete from owner_push_tokens where owner_id = $1', [ownerId]);
     await c.query('delete from owner_push_state where owner_id = $1', [ownerId]);
     await c.query('delete from owner_inbox where user_id = $1', [ownerId]);
+    await c.query('delete from owner_notices where owner_id = $1', [ownerId]);
     await c.query('delete from auth_codes where owner_id = $1', [ownerId]);
     await c.query('update owner_sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [ownerId]);
+    await c.query('update venues set closed_with_account = false where owner_id = $1', [ownerId]);
     await c.query(
       `update owners set name = 'Deleted partner', phone = null, email = null, avatar_key = null, password_hash = null,
-              notify_enabled = false, two_factor = false, phone_verified_at = null, deleted_at = now(), updated_at = now()
+              notify_enabled = false, two_factor = false, phone_verified_at = null, deleted_at = now(), delete_after = null, updated_at = now()
         where id = $1`,
       [ownerId],
     );
-    return vs;
   });
-
   sessionsChanged();
-  for (const id of venues) await invalidateVenue(id).catch(() => {});
   // A player account moved over from this one may still show the same photo.
   if (u.avatar_key && !(await one('select 1 from users where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});
-  return { deleted: true };
+  return true;
 }
 

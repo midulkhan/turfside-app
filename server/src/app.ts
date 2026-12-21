@@ -26,6 +26,7 @@ import QRCode from 'qrcode';
 
 import { ipCeiling } from './lib/ip-ceiling';
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
+import { announceDelete, runAccountJobs } from './services/account-grace';
 import { noticesForTests } from './services/admin-notify';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
@@ -449,7 +450,8 @@ export async function buildApp() {
         await ownerAccount.assertOwnerCanDelete(req.user!.userId); // before using up the code
         await pwl.reauthVerify(req.user!.userId, b.ticket, b.code, realm);
         const wasReview = await one('select 1 from owners where id = $1 and email_canonical = ts_canonical_email($2)', [req.user!.userId, REVIEW_EMAIL]);
-        const out = await ownerAccount.deleteOwnerAccount(req.user!.userId);
+        const out = await ownerAccount.deleteOwnerAccount(req.user!.userId, { now: !!wasReview });
+        if (!wasReview) await announceDelete('owner', req.user!.userId, out.deleteAfter);
         // The store-review account comes straight back, so the next reviewer can sign in again.
         if (wasReview) void ensureReviewDemo((m) => app.log.info(m)).catch((e) => app.log.warn(e, 'review demo'));
         return out;
@@ -469,7 +471,9 @@ export async function buildApp() {
         const b = parse(reauth, req.body);
         await account.assertCanDelete(req.user!.userId); // before using up the code
         await pwl.reauthVerify(req.user!.userId, b.ticket, b.code);
-        return account.deleteAccount(req.user!.userId);
+        const out = await account.deleteAccount(req.user!.userId);
+        await announceDelete('player', req.user!.userId, out.deleteAfter);
+        return out;
       });
     }
 
@@ -844,6 +848,8 @@ export async function buildApp() {
     app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests, reports: reviewReports.reportEmailsForTests, notices: noticesForTests }));
     // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
     app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
+    // Deleted accounts as if `days` from now (reminders, erasing).
+    app.post('/v1/test/account-jobs', async (req) => runAccountJobs(new Date(Date.now() + Number((req.body as { days?: number } | null)?.days ?? 0) * 86400_000)));
   }
 
   if (config.PUSH_DRY_RUN && config.NODE_ENV !== 'production') {
@@ -1229,6 +1235,7 @@ export async function buildApp() {
     const out = await payments.reconcile();
     await kickPush(); // anything that piled up while the process was asleep
     await sendWalkinReminders().catch(() => 0); // walk-in games about a day away
+    await runAccountJobs().catch(() => undefined); // deleted accounts: reminders, then erase what's due
     // A few turfs whose Google Maps link couldn't be read yet (in the background; never blocks the job).
     void owner.relocateFromLinks(5).catch(() => undefined);
     return out;

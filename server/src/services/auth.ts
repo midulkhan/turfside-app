@@ -8,6 +8,7 @@ import { sendSms } from '../lib/sms';
 import { publicUrl, storageEnabled } from '../lib/storage';
 import { signAccess } from '../lib/tokens';
 import { sessionsChanged } from './live-sessions';
+import { restoreOnSignIn } from './account-grace';
 
 const OTP_TTL_MIN = 5;
 const OTP_MAX_ATTEMPTS = 5;
@@ -143,6 +144,8 @@ export async function createSession(u: UserRow, meta: { ip: string; ua?: string;
   // Blocked by TurfSides (admin): no new sign-ins on any device.
   const blocked = await one(`select 1 from ${T(realm).users} where id = $1 and blocked_at is not null`, [u.id]);
   if (blocked) throw new ApiError('forbidden', 'This account is blocked. Contact support@turfsides.com.');
+  // Signing in during the wait after deleting the account brings it back.
+  await restoreOnSignIn(realm, u.id);
   const refresh = randomToken(32);
   const s = await one<{ id: string }>(
     `insert into ${T(realm).sessions} (user_id, refresh_hash, expires_at, user_agent, ip, device) values ($1,$2, now() + make_interval(days => $3), $4, $5, $6) returning id`,

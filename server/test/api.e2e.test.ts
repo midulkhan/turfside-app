@@ -623,7 +623,7 @@ d('account: settings, devices, deletion', () => {
     expect((await call('GET', '/v1/me/sessions', undefined, r.accessToken)).json[0].current).toBe(true);
   });
 
-  it('deletes the account after an emailed code: data gone, email and phone free, sessions ended', async () => {
+  it('deletes the account after an emailed code: signed out now, restored by signing in within 30 days, erased after', async () => {
     const a = await newUser('Leaver');
     await call('PUT', '/v1/me/saved/v_bashundhara', undefined, a.accessToken);
     expect((await call('POST', '/v1/me/delete', {}, a.accessToken)).status).toBe(400);
@@ -637,6 +637,21 @@ d('account: settings, devices, deletion', () => {
     expect(del.status).toBe(200);
     expect((await call('GET', '/v1/me', undefined, a.accessToken)).status).toBe(401);
     expect((await call('POST', '/v1/auth/refresh', { refreshToken: a.refreshToken })).status).toBe(401);
+    expect(new Date(del.json.deleteAfter).getTime() - Date.now()).toBeGreaterThan(29 * 86400_000);
+    // Within 30 days: the email still belongs to this account, and signing in brings it all back.
+    expect((await call('POST', '/v1/auth/signup/start', { name: 'Comeback', phone: phone(), email: a.email })).status).toBe(409);
+    const s = await call('POST', '/v1/auth/email/start', { email: a.email });
+    expect(s.status).toBe(200);
+    const v = await call('POST', '/v1/auth/email/verify', { ticket: s.json.ticket, code: s.json.devCode });
+    expect(v.status, JSON.stringify(v.json)).toBe(200);
+    const back = v.json.accessToken as string;
+    expect((await call('GET', '/v1/me', undefined, back)).json.name).toBe('Leaver');
+    expect(JSON.stringify((await call('GET', '/v1/me/saved', undefined, back)).json)).toContain('v_bashundhara');
+    // Deleted again and left 31 days: erased, so the email and phone are free.
+    const c2 = await confirm(back);
+    expect((await call('POST', '/v1/me/delete', { ticket: c2.ticket, code: c2.devCode }, back)).status).toBe(200);
+    expect((await call('POST', '/v1/test/account-jobs', { days: 28 })).json.reminded).toBeGreaterThanOrEqual(1);
+    expect((await call('POST', '/v1/test/account-jobs', { days: 31 })).json.erased).toBeGreaterThanOrEqual(1);
     expect((await call('POST', '/v1/auth/email/start', { email: a.email })).status).toBe(404);
     const again = await call('POST', '/v1/auth/signup/start', { name: 'Comeback', phone: a.phone, email: a.email });
     expect(again.status).toBe(200);

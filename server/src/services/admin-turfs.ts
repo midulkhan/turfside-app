@@ -311,6 +311,7 @@ type OwnerListRow = {
   blocked_at: Date | null;
   blocked_reason: string | null;
   total: string;
+  delete_after: Date | null;
 };
 const ownerItem = (r: OwnerListRow) => ({
   id: r.id,
@@ -323,9 +324,11 @@ const ownerItem = (r: OwnerListRow) => ({
   staff: num(r.staff),
   bookings30d: num(r.bookings_30d),
   blocked: r.blocked_at ? { at: r.blocked_at, reason: r.blocked_reason ?? '' } : null,
+  /** They deleted their account: erased on this date unless they sign in again. */
+  deleteAfter: r.delete_after,
 });
 const OWNER_LIST = `
-  select o.id, o.name, o.email, o.phone, o.created_at, o.blocked_at, o.blocked_reason,
+  select o.id, o.name, o.email, o.phone, o.created_at, o.blocked_at, o.blocked_reason, o.delete_after,
          (select count(*) from venues v where v.owner_id = o.id and v.status <> 'suspended') turfs,
          (select count(*) from venues v where v.owner_id = o.id and v.status = 'published') turfs_live,
          (select count(*) from owner_staff s where s.owner_id = o.id) staff,

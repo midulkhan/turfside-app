@@ -147,12 +147,18 @@ export async function assertCanDelete(userId: string) {
     throw new ApiError('conflict', `You’re in ${squads.n === 1 ? 'an upcoming squad' : `${squads.n} upcoming squads`}. Leave ${squads.n === 1 ? 'it' : 'them'} or wait until the game is played, then delete your account.`);
 }
 
+/** Days a deleted player account waits before it's erased; signing in again restores it. */
+export const PLAYER_GRACE_DAYS = 30;
+
+/**
+ * Delete: signed out everywhere, no news, cart freed and squad requests withdrawn now. Everything
+ * else waits PLAYER_GRACE_DAYS (signing in again restores it), then purgeUser erases it.
+ */
 export async function deleteAccount(userId: string) {
-  const u = await one<{ avatar_key: string | null }>('select avatar_key from users where id = $1 and deleted_at is null', [userId]);
+  const u = await one<{ id: string }>('select id from users where id = $1 and deleted_at is null and delete_after is null', [userId]);
   if (!u) throw new ApiError('unauthorized', 'Please sign in again.');
   await assertCanDelete(userId);
-
-  await tx(async (c) => {
+  const r = await tx(async (c) => {
     // Free anything in the cart straight away.
     await c.query(
       `with o as (update orders set status = 'expired', hold_expires_at = now() where user_id = $1 and status in ('held','pending') returning id)
@@ -161,13 +167,33 @@ export async function deleteAccount(userId: string) {
     );
     // Requests to join squads that weren't confirmed yet are withdrawn (their spots go back).
     await c.query("update player_request_members set status = 'withdrawn' where user_id = $1 and status in ('pending', 'accepted')", [userId]);
+    await c.query('update sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [userId]);
+    return (
+      await c.query<{ delete_after: Date }>(
+        `update users set delete_after = now() + make_interval(days => $2), delete_reminded_at = null,
+                notify_before_delete = notify_enabled, notify_enabled = false, updated_at = now()
+          where id = $1 returning delete_after`,
+        [userId, PLAYER_GRACE_DAYS],
+      )
+    ).rows[0]!;
+  });
+  sessionsChanged();
+  return { deleted: true, deleteAfter: r.delete_after };
+}
+
+/** Erase a player for good (the grace period is over): personal data gone, the record stays anonymous. */
+export async function purgeUser(userId: string) {
+  const u = await one<{ avatar_key: string | null }>('select avatar_key from users where id = $1 and deleted_at is null', [userId]);
+  if (!u) return false;
+  await tx(async (c) => {
     await c.query('delete from saved_venues where user_id = $1', [userId]);
     await c.query('delete from user_places where user_id = $1', [userId]);
     await c.query('delete from notifications where user_id = $1', [userId]);
+    await c.query('delete from push_tokens where user_id = $1', [userId]);
     await c.query('update sessions set revoked_at = now() where user_id = $1 and revoked_at is null', [userId]);
     await c.query(
       `update users set name = 'Deleted user', phone = null, email = null, avatar_key = null,
-              password_hash = null, notify_enabled = false, deleted_at = now(), updated_at = now()
+              password_hash = null, notify_enabled = false, deleted_at = now(), delete_after = null, updated_at = now()
         where id = $1`,
       [userId],
     );
@@ -175,5 +201,5 @@ export async function deleteAccount(userId: string) {
   sessionsChanged();
   // An owner account moved over from this one may still show the same photo.
   if (u.avatar_key && !(await one('select 1 from owners where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});
-  return { deleted: true };
+  return true;
 }

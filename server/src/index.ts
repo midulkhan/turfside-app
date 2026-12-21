@@ -9,6 +9,7 @@ import { relocateFromLinks } from './services/owner';
 import { ensureReviewDemo } from './services/review-demo';
 import { invalidateVenue } from './services/venues';
 import { sendWalkinReminders } from './services/walkin-reminders';
+import { runAccountJobs } from './services/account-grace';
 
 async function main() {
   const app = await buildApp();
@@ -22,6 +23,8 @@ async function main() {
     setInterval(() => reconcile().catch((e) => app.log.warn(e, 'reconcile failed')), 60_000).unref();
     // Walk-in reminders, about a day before each game (also run by /internal/reconcile).
     setInterval(() => sendWalkinReminders().catch((e) => app.log.warn(e, 'walk-in reminders failed')), 5 * 60_000).unref();
+    // Deleted accounts: the reminder 3 days before, then erasing (also run by /internal/reconcile).
+    setInterval(() => runAccountJobs().catch((e) => app.log.warn(e, 'account jobs failed')), 60 * 60_000).unref();
   }
 
   await app.listen({ port: config.PORT, host: '0.0.0.0' });
