@@ -144,9 +144,7 @@ export async function setPartner(by: AdminAuth, ownerId: string, p: z.infer<type
   if (JSON.stringify(before.applies) !== JSON.stringify(after.applies))
     await tellOwner(ownerId, {
       title: 'Your TurfSides terms changed',
-      body: describe(after.applies)
-        .map(([l, v]) => `${l}: ${v}.`)
-        .join(' '),
+      body: 'TurfSides updated your terms. Here’s what applies from now on.',
       subject: 'Your TurfSides terms changed',
       rows: describe(after.applies),
     });
