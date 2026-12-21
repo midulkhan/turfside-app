@@ -18,6 +18,7 @@ import * as addons from '../services/addons';
 import * as summary from '../services/owner-summary';
 import * as offers from '../services/offers';
 import * as reminders from '../services/walkin-reminders';
+import { forOwner as forOwnerTerms } from '../services/partner-terms';
 
 /**
  * Owner dashboard routes (/v1/owner/*, plus the public tournaments list). Registered from
@@ -82,6 +83,8 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     const f = parse(payouts.earningsQuery, req.query);
     return payouts.ownerEarnings(me(req), f, await dash.venueScope(me(req), f.venueId));
   });
+  // What TurfSides set for this partner: free start, walk-in limit and charge, and where they stand.
+  app.get('/v1/owner/terms', owner, async (req) => forOwnerTerms(me(req)));
   app.get('/v1/owner/earnings/entries', owner, async (req) => payouts.ownerEntries(me(req), parse(payouts.entriesQuery, req.query)));
   // Where payouts are sent (owners only; every change is emailed to them).
   app.get('/v1/owner/payout-account', owner, async (req) => payoutAccount.getPayoutAccount(me(req)));

@@ -15,6 +15,7 @@ import { onBookingCancelled } from './matches';
 import { dayWindow, getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
 import { waitingOn } from './waitlist';
 import { dropUnused } from './media';
+import { checkWalkinLimit } from './partner-terms';
 
 /**
  * Owner dashboard (web, and later the owner mobile app): everything under /v1/owner/* beyond
@@ -742,6 +743,7 @@ async function walkinOn(
       );
       if (have.rowCount) return have.rows.map((r) => r.id);
     }
+    await checkWalkinLimit(c, ownerId); // the partner's walk-in limit (set by TurfSides)
     const player = await playerFor(c, b.guestPhone, b.guestEmail ?? null);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (

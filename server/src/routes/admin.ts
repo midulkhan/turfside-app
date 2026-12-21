@@ -76,6 +76,7 @@ import * as payouts from '../services/payouts';
 import * as turfs from '../services/admin-turfs';
 import { taka, tellOwner } from '../services/admin-notify';
 import * as media from '../services/media';
+import * as terms from '../services/partner-terms';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -207,6 +208,11 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.post('/v1/admin/venues/:id/delete', W('owner'), async (req) => turfs.deleteVenue(req.admin!, vid(req), parse(turfs.deleteInput, req.body).confirm));
   app.get('/v1/admin/owners', R(), async (req) => turfs.listOwners(parse(turfs.ownersQuery, req.query)));
   app.get('/v1/admin/owners/:id', R(), async (req) => turfs.getOwner(id(req)));
+  // Partner terms: free start for new partners; walk-in limit and charge. Defaults, then per partner.
+  app.get('/v1/admin/partner-terms', R(), async () => terms.getDefaults());
+  app.put('/v1/admin/partner-terms', W('owner', 'finance'), async (req) => terms.setDefaults(req.admin!, parse(terms.defaultsInput, req.body)));
+  app.get('/v1/admin/owners/:id/terms', R(), async (req) => terms.getPartner(id(req)));
+  app.put('/v1/admin/owners/:id/terms', W('owner', 'finance'), async (req) => terms.setPartner(req.admin!, id(req), parse(terms.partnerInput, req.body)));
 
   // ── Money (owner, finance) ──
   const M = ['owner', 'finance'] as const;

@@ -99,6 +99,7 @@ const PAYOUT_COLS = 'id, owner_id, cutoff, gross, commission, amount, entries, s
 type EntryRow = {
   id: string;
   kind: 'sale' | 'reversal';
+  walkin: boolean;
   gross: string;
   commission: string;
   net: string;
@@ -116,13 +117,15 @@ type EntryRow = {
   customer: string | null;
 };
 const ENTRY_SELECT = `
-  select e.id, e.kind, e.gross, e.commission, e.net, e.collected, e.rate_bp, e.occurred_at, e.payout_id, e.booking_id,
+  select e.id, e.kind, e.walkin, e.gross, e.commission, e.net, e.collected, e.rate_bp, e.occurred_at, e.payout_id, e.booking_id,
          b.code, b.day::text, b.start_min, b.end_min, e.venue_id, v.name venue_name, u.name customer
     from owner_earnings e join bookings b on b.id = e.booking_id join venues v on v.id = e.venue_id
     left join users u on u.id = b.user_id`;
 const entryOut = (e: EntryRow) => ({
   id: Number(e.id),
   kind: e.kind,
+  /** A walk-in charge from TurfSides (commission = the charge; nothing was collected). */
+  walkin: e.walkin,
   booking: { id: e.booking_id, code: e.code, day: e.day, start: e.start_min, end: e.end_min, customer: e.customer },
   venue: { id: e.venue_id, name: e.venue_name },
   gross: n(e.gross),
