@@ -183,8 +183,10 @@ d('partner terms', () => {
       expect(tvb.status.ownWalkin).toBe(true);
 
       // The turf's own limit counts that turf only; the other turf has no limit.
-      expect((await walkin(b, vb.id, later(2))).status).toBe(200);
-      expect((await walkin(b, vb.id, later(3))).status).toBe(200);
+      const wb1 = await walkin(b, vb.id, later(2));
+      const wb2 = await walkin(b, vb.id, later(3));
+      expect(wb1.status).toBe(200);
+      expect(wb2.status).toBe(200);
       const over = await walkin(b, vb.id, later(4));
       expect(over.status).toBe(409);
       expect(over.json.error.message).toMatch(/2 walk-in bookings this week at this turf/);
@@ -193,6 +195,8 @@ d('partner terms', () => {
       const entries = ((await call('GET', '/v1/owner/earnings/entries', undefined, b.token)).json.items as Json[]).filter((e) => e.walkin);
       expect(entries).toHaveLength(2);
       expect(entries.every((e) => e.commission === 1500)).toBe(true);
+      // Cancel them: the charges come back, so this test leaves no money owed either way.
+      for (const w of [wb1, wb2]) expect((await call('POST', `/v1/owner/bookings/${w.json.bookings[0].id}/cancel`, { reason: 'x' }, b.token)).status).toBe(200);
 
       // Custom per turf: change it, the partner hears about it; the overview lists it.
       const ch = await call('PUT', `/v1/admin/venues/${vb.id}/terms`, { walkinLimit: null, walkinFee: null, walkinPeriod: null }, boss);
