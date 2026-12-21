@@ -17,10 +17,12 @@ import { priceOf } from './bookings';
 
 type PromoRow = {
   id: string;
-  owner_id: string;
+  /** null: a TurfSides offer (admin-made, TurfSides pays the discount). */
+  owner_id: string | null;
   code: string;
-  kind: 'percent' | 'amount';
+  kind: 'percent' | 'amount' | 'price';
   value: number;
+  max_discount?: string | null;
   venue_ids: string[] | null;
   starts_on: string | null;
   ends_on: string | null;
@@ -302,10 +304,13 @@ function split(amount: number, weights: number[]) {
  * What a code takes off a cart (poisha in, poisha out), to the whole taka like automatic offers: the
  * lines, the total and what bKash charges then all agree (15% of ৳1,250 is ৳188, not ৳187.50).
  */
-export function promoDiscount(subtotal: number, promo: { kind: string; value: number } | null) {
+export function promoDiscount(subtotal: number, promo: { kind: string; value: number; max_discount?: string | number | null } | null, bases: number[] = []) {
   if (!promo) return 0;
   const taka = (p: number) => Math.round(p / 100) * 100;
-  if (promo.kind === 'percent') return taka((subtotal * promo.value) / 100);
+  const cap = promo.max_discount != null ? Number(promo.max_discount) : Infinity;
+  if (promo.kind === 'percent') return Math.min(taka((subtotal * promo.value) / 100), cap);
+  // A TurfSides offer price: each slot costs at most `value` (slots already cheaper stay as they are).
+  if (promo.kind === 'price') return Math.min(taka(bases.reduce((t, b) => t + Math.max(0, b - promo.value), 0)), cap);
   return Math.min(promo.value, Math.floor((subtotal * 90) / 10_000) * 100);
 }
 
@@ -314,15 +319,16 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
   const addonShare = split(extras, base);
   // An amount off never takes more than 90% (the most a percent code can): a free cart can't go
   // through bKash, and the turf still gets something for the slot.
-  const discount = promoDiscount(subtotal, promo);
+  const discount = promoDiscount(subtotal, promo, base);
+  const platform = !!promo && promo.owner_id == null;
   const off = split(
     discount,
     base.map((b, i) => b + addonShare[i]!),
   );
   for (const [i, x] of slots.entries())
     await c.query(
-      'update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1',
-      [x.id, base[i], addonShare[i], off[i]],
+      'update bookings set list_price = $2::bigint, addon_amount = $3::bigint, promo_discount = $4::bigint, platform_discount = $5::bigint, total = $2::bigint + $3::bigint - $4::bigint where id = $1',
+      [x.id, base[i], addonShare[i], off[i], platform ? off[i] : 0],
     );
   const { lines, total } = priceOf(
     slots.map((x, i) => ({
@@ -337,7 +343,7 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
   const all = [
     ...lines.filter((l) => l.label !== 'Service fee'),
     ...addons.map((a) => ({ label: a.qty > 1 ? `${a.name} × ${a.qty}` : a.name, amount: a.price * a.qty })),
-    ...(promo && discount ? [{ label: `Promo ${promo.code}`, amount: -discount }] : []),
+    ...(promo && discount ? [{ label: platform ? `TurfSides offer ${promo.code}` : `Promo ${promo.code}`, amount: -discount }] : []),
     ...fee,
   ];
   await c.query('update orders set price_lines = $2, total = $3, promo_id = $4, promo_discount = $5 where id = $1', [
@@ -353,13 +359,14 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
 async function usable(c: PoolClient, code: string, order: { id: string; user_id: string; venue_id: string }) {
   const p = (
     await c.query<PromoRow>(
-      `select ${P_COLS}
-         from promo_codes p join venues v on v.owner_id = p.owner_id
-        where v.id = $1 and p.code = $2 for update of p`,
+      `select ${P_COLS}, p.max_discount
+         from promo_codes p join venues v on v.id = $1
+        where p.code = $2 and (p.owner_id = v.owner_id or p.owner_id is null)
+        order by (p.owner_id is null) limit 1 for update of p`,
       [order.venue_id, code],
     )
   ).rows[0];
-  const nope = 'That code doesn’t work at this turf.';
+  const nope = p && p.owner_id == null ? 'That offer isn’t for this turf.' : 'That code doesn’t work at this turf.';
   if (!p || !p.active) throw new ApiError('invalid', nope);
   if (p.venue_ids && !p.venue_ids.includes(order.venue_id)) throw new ApiError('invalid', nope);
   const today = dhakaToday();

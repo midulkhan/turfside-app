@@ -47,6 +47,8 @@
  *   POST /v1/admin/commission/rules                   owner: { scope: default|partner|turf, id?, kind: percent|amount|inherit, percent?, amount?, note? }
  *   GET  /v1/admin/fees?q&ownerId&page&size · POST    registration fees recorded by hand { ownerId?, payer, amount, paidOn, method, reference?, note? }
  *   POST /v1/admin/fees/:id/void { reason }
+ *   GET  /v1/admin/platform-offers?state · POST · PUT /:id · POST /:id/on|off   TurfSides offers (cards, links, TurfSides pays)
+ *   POST /v1/admin/platform-offers/image { contentType, size }   presigned upload for a card image
  *   GET  /v1/admin/gateways                           payment gateway settings (secrets never returned, only set/last 4)
  *   PUT  /v1/admin/gateways/:id                       owner: { enabled?, mode?, values?, clear? }
  *   GET  /v1/admin/refunds?state&page&size            payments to give back (waiting) and given back (done)
@@ -62,6 +64,7 @@ import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
 import * as gateways from '../services/admin-gateways';
 import * as money from '../services/admin-money';
+import * as platformOffers from '../services/platform-offers';
 import * as people from '../services/admin-people';
 import * as squads from '../services/admin-squads';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
@@ -189,6 +192,12 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.get('/v1/admin/fees', R(...M), async (req) => money.listFees(parse(money.feesQuery, req.query)));
   app.post('/v1/admin/fees', W(...M), async (req) => money.addFee(req.admin!, parse(money.feeInput, req.body)));
   app.post('/v1/admin/fees/:id/void', W(...M), async (req) => money.voidFee(req.admin!, id(req), parse(people.reasonInput, req.body).reason));
+  app.get('/v1/admin/platform-offers', R(), async (req) => platformOffers.adminList(parse(platformOffers.listQuery, req.query)));
+  app.post('/v1/admin/platform-offers', W(...M), async (req) => platformOffers.createOffer(req.admin!, parse(platformOffers.offerInput, req.body)));
+  app.post('/v1/admin/platform-offers/image', W(...M), async (req) => platformOffers.presignImage(parse(platformOffers.uploadInput, req.body)));
+  app.put('/v1/admin/platform-offers/:id', W(...M), async (req) => platformOffers.updateOffer(req.admin!, id(req), parse(platformOffers.offerInput, req.body)));
+  app.post('/v1/admin/platform-offers/:id/on', W(...M), async (req) => platformOffers.setActive(req.admin!, id(req), true));
+  app.post('/v1/admin/platform-offers/:id/off', W(...M), async (req) => platformOffers.setActive(req.admin!, id(req), false));
   app.get('/v1/admin/gateways', R(...M), async () => gateways.listGateways());
   app.put('/v1/admin/gateways/:id', W('owner'), async (req) => gateways.saveGateway(req.admin!, parse(z.object({ id: z.string().max(20) }), req.params).id, parse(gateways.gatewayInput, req.body)));
   app.get('/v1/admin/refunds', R(...M), async (req) => people.listRefunds(parse(people.refundsQuery, req.query)));

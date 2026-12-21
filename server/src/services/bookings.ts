@@ -371,7 +371,7 @@ export async function removeHoldSlot(userId: string, holdId: string, slotId: str
     const gone = (
       await c.query<{ venue_id: string; day: string }>(
         // Detached from the cart too, so paying for the cart never charges for (or books) it.
-        "update bookings set status = 'expired', hold_expires_at = now(), order_id = null, total = coalesce(list_price, total), promo_discount = 0, addon_amount = 0 where order_id = $1 and status = 'held' and day = $2 and start_min = $3 returning venue_id, day::text",
+        "update bookings set status = 'expired', hold_expires_at = now(), order_id = null, total = coalesce(list_price, total), promo_discount = 0, platform_discount = 0, addon_amount = 0 where order_id = $1 and status = 'held' and day = $2 and start_min = $3 returning venue_id, day::text",
         [o.id, p.day, p.start],
       )
     ).rows[0];

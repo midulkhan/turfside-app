@@ -29,6 +29,7 @@ import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
 import * as addons from './services/addons';
+import * as platformOffers from './services/platform-offers';
 import * as promos from './services/promos';
 import { remindersForTests, sendWalkinReminders } from './services/walkin-reminders';
 import * as waitlist from './services/waitlist';
@@ -668,6 +669,11 @@ export async function buildApp() {
     const [codes, extras] = await Promise.all([promos.venuePromos(id), addons.venueAddons(id)]);
     return { promos: codes, extras: extras.map((x) => ({ name: x.name, price: x.price })) };
   });
+
+  // TurfSides offers (admin-made): the cards for the app and website, and one offer by its link
+  // code (turfsides.com/o/<CODE>). Apply at checkout with PUT /v1/holds/:id/promo { code }.
+  app.get('/v1/offers', async () => platformOffers.featured());
+  app.get('/v1/offers/:code', async (req) => platformOffers.byCode(parse(z.object({ code: z.string().max(20) }), req.params).code));
 
   app.get('/v1/venues/:id/reviews', { preHandler: optionalUser }, async (req) => {
     const { id } = req.params as { id: string };
