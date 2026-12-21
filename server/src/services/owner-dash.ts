@@ -14,6 +14,7 @@ import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, tooEarly, typ
 import { onBookingCancelled } from './matches';
 import { dayWindow, getOwnedVenueRow, photoUrl, rules, slotRules, type VenueRow } from './venues';
 import { waitingOn } from './waitlist';
+import { dropUnused } from './media';
 
 /**
  * Owner dashboard (web, and later the owner mobile app): everything under /v1/owner/* beyond
@@ -1652,6 +1653,7 @@ export async function saveTournament(ownerId: string, t: TournamentInput, id?: s
     t.blockTurf,
     t.status,
   ];
+  const prevCover = id ? ((await one<{ cover_url: string | null }>('select cover_url from tournaments where id = $1', [id]))?.cover_url ?? null) : null;
   const tid = await tx(async (c) => {
     let tid = id;
     if (tid) {
@@ -1683,6 +1685,8 @@ export async function saveTournament(ownerId: string, t: TournamentInput, id?: s
     await audit(c, ownerId, id ? 'tournament.update' : 'tournament.create', 'tournament', tid, { status: t.status });
     return tid;
   });
+  // A cover photo swapped for another: the old file goes if nothing else shows it.
+  if (prevCover && prevCover !== (t.coverUrl ?? null)) await dropUnused([prevCover]).catch(() => 0);
   return getTournament(ownerId, tid);
 }
 
@@ -1693,6 +1697,7 @@ export async function deleteTournament(ownerId: string, id: string) {
     await c.query('delete from tournaments where id = $1', [id]); // its blocks and teams go with it
     await audit(c, ownerId, 'tournament.delete', 'tournament', id, { title: t.title });
   });
+  await dropUnused([t.cover_url]).catch(() => 0);
   return { ok: true };
 }
 

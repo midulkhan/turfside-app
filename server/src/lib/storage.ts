@@ -71,3 +71,56 @@ export async function pingStorage(): Promise<string> {
     return `error: ${(e as Error).message.slice(0, 80)}`;
   }
 }
+
+export type StoredObject = { key: string; size: number; lastModified: Date };
+
+/** Every object under `prefix` (all of them when empty), up to `max`. */
+export async function listObjects(prefix = '', max = 20_000): Promise<StoredObject[]> {
+  const out: StoredObject[] = [];
+  let token: string | null = null;
+  do {
+    const url = new URL(`${config.R2_ENDPOINT!.replace(/\/+$/, '')}/${encodeURIComponent(config.R2_BUCKET!)}`);
+    url.searchParams.set('list-type', '2');
+    url.searchParams.set('max-keys', '1000');
+    if (prefix) url.searchParams.set('prefix', prefix);
+    if (token) url.searchParams.set('continuation-token', token);
+    const res = await r2().fetch(url.toString(), { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new ApiError('internal', 'Could not list the photos.');
+    const xml = await res.text();
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const c = m[1]!;
+      const tag = (t: string) => new RegExp(`<${t}>([^<]*)</${t}>`).exec(c)?.[1] ?? '';
+      const key = tag('Key').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+      out.push({ key, size: Number(tag('Size')), lastModified: new Date(tag('LastModified')) });
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? (/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null) : null;
+  } while (token && out.length < max);
+  return out;
+}
+
+/** The bytes of an object, or null if it isn't there. */
+export async function getObject(key: string): Promise<Uint8Array | null> {
+  const res = await r2().fetch(objectUrl(key), { signal: AbortSignal.timeout(30_000) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new ApiError('internal', 'Could not read the photo.');
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Write an object (replaces one with the same key). */
+export async function putObject(key: string, body: Uint8Array, contentType: string, cacheControl = 'public, max-age=31536000, immutable') {
+  const res = await r2().fetch(objectUrl(key), {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType, 'Cache-Control': cacheControl, 'Content-Length': String(body.byteLength) },
+    body: body as unknown as BodyInit,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new ApiError('internal', 'Could not save the photo.');
+}
+
+/** The object key for one of our public URLs (null for anything else, e.g. demo /static photos). */
+export function keyOf(urlOrKey: string | null | undefined): string | null {
+  if (!urlOrKey) return null;
+  if (!/^https?:\/\//i.test(urlOrKey)) return urlOrKey.startsWith('/') ? null : urlOrKey;
+  const base = (config.R2_PUBLIC_URL ?? '').replace(/\/+$/, '');
+  return base && urlOrKey.startsWith(`${base}/`) ? decodeURIComponent(urlOrKey.slice(base.length + 1).split('?')[0]!) : null;
+}

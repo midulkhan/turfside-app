@@ -74,6 +74,7 @@ import m069 from '../db/migrations/069_payment_gateways.sql';
 import m070 from '../db/migrations/070_platform_offers.sql';
 import m071 from '../db/migrations/071_admin_turf_actions.sql';
 import m072 from '../db/migrations/072_account_grace.sql';
+import m073 from '../db/migrations/073_media.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -148,6 +149,7 @@ const MIGRATIONS: [string, string][] = [
   ['070_platform_offers', m070],
   ['071_admin_turf_actions', m071],
   ['072_account_grace', m072],
+  ['073_media', m073],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

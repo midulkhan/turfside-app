@@ -10,6 +10,7 @@ import { ensureReviewDemo } from './services/review-demo';
 import { invalidateVenue } from './services/venues';
 import { sendWalkinReminders } from './services/walkin-reminders';
 import { runAccountJobs } from './services/account-grace';
+import * as media from './services/media';
 
 async function main() {
   const app = await buildApp();
@@ -25,6 +26,8 @@ async function main() {
     setInterval(() => sendWalkinReminders().catch((e) => app.log.warn(e, 'walk-in reminders failed')), 5 * 60_000).unref();
     // Deleted accounts: the reminder 3 days before, then erasing (also run by /internal/reconcile).
     setInterval(() => runAccountJobs().catch((e) => app.log.warn(e, 'account jobs failed')), 60 * 60_000).unref();
+    // New photo uploads are optimized in the background; replaced photos' old files deleted a day on.
+    setInterval(() => void media.optimizeNew(5).then(() => media.deleteMoved()).catch((e) => app.log.warn(e, 'media jobs failed')), 2 * 60_000).unref();
   }
 
   await app.listen({ port: config.PORT, host: '0.0.0.0' });

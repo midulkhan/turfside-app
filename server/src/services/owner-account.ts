@@ -16,13 +16,13 @@
  * tokens, inbox, customer notes and codes are deleted. A staff account deleting itself only leaves
  * the team it was on.
  */
-import { one, tx } from '../db';
+import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
-import { deleteObject } from '../lib/storage';
 import { dhakaToday } from '../lib/time';
 
 import { invalidateVenue } from './venues';
 import { sessionsChanged } from './live-sessions';
+import { dropUnused } from './media';
 
 const tk = (poisha: number) => `৳${(poisha / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const n = (v: unknown) => Number(v ?? 0);
@@ -113,7 +113,14 @@ export async function deleteOwnerAccount(ownerId: string, opts: { now?: boolean 
 export async function purgeOwner(ownerId: string) {
   const u = await one<{ avatar_key: string | null }>('select avatar_key from owners where id = $1 and deleted_at is null', [ownerId]);
   if (!u) return false;
+  // The photos of their turfs (all off the app by now) go with the account.
+  const files = await q<{ url: string }>(
+    `select p.url from venue_photos p join venues v on v.id = p.venue_id where v.owner_id = $1 and v.status = 'suspended'
+     union all select t.cover_url from tournaments t join venues v on v.id = t.venue_id where v.owner_id = $1 and v.status = 'suspended' and t.cover_url is not null`,
+    [ownerId],
+  );
   await tx(async (c) => {
+    await c.query("delete from venue_photos where venue_id in (select id from venues where owner_id = $1 and status = 'suspended')", [ownerId]);
     // Staff lose access to this owner's turfs for good.
     await c.query('delete from owner_staff where owner_id = $1 or staff_id = $1', [ownerId]);
     // Personal data the account holds.
@@ -135,8 +142,7 @@ export async function purgeOwner(ownerId: string) {
     );
   });
   sessionsChanged();
-  // A player account moved over from this one may still show the same photo.
-  if (u.avatar_key && !(await one('select 1 from users where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});
+  await dropUnused([...files.map((f) => f.url), u.avatar_key]).catch(() => 0);
   return true;
 }
 

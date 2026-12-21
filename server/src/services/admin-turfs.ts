@@ -14,6 +14,7 @@ import { isGoogleMapsHost } from './geo';
 import { pointFromMapUrl, SPORTS } from './owner';
 import { overview } from './admin-money';
 import { invalidateVenue, photoUrl } from './venues';
+import { dropUnused } from './media';
 
 const actorId = (by: AdminAuth) => (by.sessionId ? by.adminId : null);
 const num = (v: unknown) => Number(v ?? 0);
@@ -442,6 +443,7 @@ export async function editVenue(by: AdminAuth, id: string, e: z.infer<typeof edi
       }
     }
   });
+  if (e.removePhotos?.length) await dropUnused(e.removePhotos).catch(() => 0);
   await audit(actorId(by), 'admin.venue_edit', 'venue', id, { fields: changed });
   await invalidateVenue(id);
   const v = await getVenue(id);
@@ -479,6 +481,10 @@ export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
   if (confirm.toLowerCase() !== v.name.trim().toLowerCase()) throw new ApiError('invalid', 'The name doesn’t match. Type it exactly as shown.');
   if (v.upcoming > 0)
     throw new ApiError('conflict', `This turf has ${v.upcoming} booking${v.upcoming === 1 ? '' : 's'} still to be played. Cancel and refund them first.`);
+  const files = [
+    ...(await q<{ url: string }>('select url from venue_photos where venue_id = $1', [id])).map((r) => r.url),
+    ...(await q<{ url: string }>('select cover_url url from tournaments where venue_id = $1 and cover_url is not null', [id])).map((r) => r.url),
+  ];
   await tx(async (c) => {
     if (!v.history) {
       await c.query('delete from venues where id = $1', [id]);
@@ -494,6 +500,7 @@ export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
     );
   });
   await audit(actorId(by), 'admin.venue_delete', 'venue', id, { name: v.name, ownerId: v.owner_id, keptMoneyRows: v.history });
+  await dropUnused(files).catch(() => 0);
   await tellOwner(v.owner_id, {
     title: `${v.name} was deleted`,
     body: 'TurfSides deleted this turf. It’s no longer on TurfSides or in your dashboard.',

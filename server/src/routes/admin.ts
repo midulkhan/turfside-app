@@ -75,6 +75,7 @@ import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
 import * as turfs from '../services/admin-turfs';
 import { taka, tellOwner } from '../services/admin-notify';
+import * as media from '../services/media';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -191,6 +192,17 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.post('/v1/admin/venues/:id/approve', W('owner', 'support'), async (req) => turfs.approveVenue(req.admin!, vid(req)));
   app.post('/v1/admin/venues/:id/hold', W('owner', 'support'), async (req) => turfs.holdVenue(req.admin!, vid(req), parse(turfs.holdInput, req.body).reason));
   app.post('/v1/admin/venues/:id/release', W('owner', 'support'), async (req) => turfs.releaseVenue(req.admin!, vid(req)));
+  // Photo gallery: every stored photo and where it's used; delete unused, optimize, replace.
+  app.get('/v1/admin/media', R('owner', 'support'), async (req) => media.gallery(parse(media.galleryQuery, req.query)));
+  app.post('/v1/admin/media/delete', W('owner', 'support'), async (req) => media.deleteUnused(req.admin!, parse(media.keysInput, req.body).keys));
+  app.post('/v1/admin/media/optimize', W('owner', 'support'), async (req) => media.optimizeOne(req.admin!, parse(media.optimizeInput, req.body).key));
+  // The new file is the raw request body (image/jpeg, image/png or image/webp); ?key= is the photo it replaces.
+  app.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: media.REPLACE_MAX_BYTES }, (_req, body, done) => done(null, body));
+  app.post('/v1/admin/media/replace', { ...W('owner', 'support'), bodyLimit: media.REPLACE_MAX_BYTES }, async (req) => {
+    const { key } = parse(media.optimizeInput, req.query);
+    if (!Buffer.isBuffer(req.body)) throw new ApiError('invalid', 'Send the photo as image/jpeg, image/png or image/webp.');
+    return media.replace(req.admin!, key, new Uint8Array(req.body));
+  });
   app.patch('/v1/admin/venues/:id', W('owner', 'support'), async (req) => turfs.editVenue(req.admin!, vid(req), parse(turfs.editInput, req.body)));
   app.post('/v1/admin/venues/:id/delete', W('owner'), async (req) => turfs.deleteVenue(req.admin!, vid(req), parse(turfs.deleteInput, req.body).confirm));
   app.get('/v1/admin/owners', R(), async (req) => turfs.listOwners(parse(turfs.ownersQuery, req.query)));

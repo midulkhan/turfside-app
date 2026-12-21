@@ -15,6 +15,7 @@ import { MAX_UPLOAD_BYTES, newKey, presignPut, publicUrl, storageEnabled, UPLOAD
 import { dhakaToday } from '../lib/time';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { dropUnused } from './media';
 
 export const offerLink = (code: string) => `${config.SITE_URL.replace(/\/+$/, '')}/o/${code}`;
 const USED = "status in ('held', 'pending', 'confirmed', 'completed')";
@@ -183,7 +184,7 @@ export async function createOffer(by: AdminAuth, o: z.infer<typeof offerInput>) 
 
 export async function updateOffer(by: AdminAuth, id: string, o: z.infer<typeof offerInput>) {
   const venues = await checkTurfs(o.venueIds);
-  const cur = await one<{ code: string }>('select code from promo_codes where id = $1 and owner_id is null', [id]);
+  const cur = await one<{ code: string; image_url: string | null }>('select code, image_url from promo_codes where id = $1 and owner_id is null', [id]);
   if (!cur) throw new ApiError('not_found', 'Offer not found.');
   if (cur.code !== o.code && (await one('select 1 from promo_codes where owner_id is null and code = $1', [o.code])))
     throw new ApiError('conflict', 'An offer with that code already exists.', 'code');
@@ -195,6 +196,7 @@ export async function updateOffer(by: AdminAuth, id: string, o: z.infer<typeof o
      o.maxUses ?? null, o.perPlayer, o.minSpend ?? null, o.active, o.title, o.subtitle || null, o.imageUrl || null, o.featured, o.sort],
   );
   await audit(actor(by), 'offer.update', 'offer', id, { code: o.code, kind: o.kind, value: o.value, active: o.active });
+  if (cur.image_url && cur.image_url !== (o.imageUrl || null)) await dropUnused([cur.image_url]).catch(() => 0);
   return getOffer(id);
 }
 

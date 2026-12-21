@@ -27,6 +27,7 @@ import QRCode from 'qrcode';
 import { ipCeiling } from './lib/ip-ceiling';
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
 import { announceDelete, runAccountJobs } from './services/account-grace';
+import * as media from './services/media';
 import { noticesForTests } from './services/admin-notify';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
@@ -849,6 +850,7 @@ export async function buildApp() {
     // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
     app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
     // Deleted accounts as if `days` from now (reminders, erasing).
+    app.post('/v1/test/media-jobs', async () => ({ optimized: await media.optimizeNew(50), moved: await media.deleteMoved() }));
     app.post('/v1/test/account-jobs', async (req) => runAccountJobs(new Date(Date.now() + Number((req.body as { days?: number } | null)?.days ?? 0) * 86400_000)));
   }
 
@@ -1236,6 +1238,8 @@ export async function buildApp() {
     await kickPush(); // anything that piled up while the process was asleep
     await sendWalkinReminders().catch(() => 0); // walk-in games about a day away
     await runAccountJobs().catch(() => undefined); // deleted accounts: reminders, then erase what's due
+    await media.deleteMoved().catch(() => 0); // old files of replaced photos, a day on
+    await media.optimizeNew(2).catch(() => 0); // new uploads, a couple at a time
     // A few turfs whose Google Maps link couldn't be read yet (in the background; never blocks the job).
     void owner.relocateFromLinks(5).catch(() => undefined);
     return out;

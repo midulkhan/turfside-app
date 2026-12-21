@@ -1,10 +1,10 @@
 import { ApiError } from '../errors';
 import { hashPassword, verifyPassword } from '../lib/crypto';
-import { deleteObject } from '../lib/storage';
 import { one, q, tx } from '../db';
 
 import { TABLES, type Realm } from './auth';
 import { sessionsChanged } from './live-sessions';
+import { dropUnused } from './media';
 
 const U = (r: Realm) => TABLES[r].users;
 const S = (r: Realm) => TABLES[r].sessions;
@@ -199,7 +199,7 @@ export async function purgeUser(userId: string) {
     );
   });
   sessionsChanged();
-  // An owner account moved over from this one may still show the same photo.
-  if (u.avatar_key && !(await one('select 1 from owners where avatar_key = $1', [u.avatar_key]))) await deleteObject(u.avatar_key).catch(() => {});
+  // An owner account moved over from this one may still show the same photo: dropUnused checks.
+  await dropUnused([u.avatar_key]).catch(() => 0);
   return true;
 }

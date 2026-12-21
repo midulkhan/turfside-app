@@ -7,6 +7,7 @@ import { isDayKey } from '../lib/time';
 
 import { isGoogleMapsHost, resolveLocation } from './geo';
 import { invalidateVenue, photoUrl, refLabel, shareUrl } from './venues';
+import { currentUrls, dropUnused } from './media';
 
 /**
  * Owner-side turf management (used by the owner app, and by Postman for demo data).
@@ -416,6 +417,9 @@ export async function createVenue(ownerId: string, v: VenueInput) {
 
 export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
   await assertMayPublish(ownerId, v);
+  // A photo an admin replaced, sent with its old link (the app's copy from before): the new one.
+  v = { ...v, photos: await currentUrls(v.photos) };
+  const before = (await q<{ url: string }>('select url from venue_photos where venue_id = $1 and venue_id in (select id from venues where owner_id = $2)', [id, ownerId])).map((r) => r.url);
   // A new or changed link, or one we couldn't read before: take the coordinates from it.
   // Left out (older dashboards): unchanged.
   let source: 'link' | null | undefined; // undefined = leave as is
@@ -449,6 +453,9 @@ export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
     await writeDetails(c, id, v);
   });
   await invalidateVenue(id);
+  // Photos taken off the turf: their files go if nothing else shows them.
+  const kept = new Set(v.photos);
+  await dropUnused(before.filter((u) => !kept.has(u))).catch(() => 0);
   return getOwnerVenue(ownerId, id);
 }
 
