@@ -117,6 +117,12 @@ const schema = z.object({
    * X-Admin-Key header. Unset = the admin API is off. Long and random (at least 32 characters).
    */
   ADMIN_API_KEY: z.string().min(32).optional(),
+  /**
+   * Emails (comma-separated) that become TurfSides admin owners the first time they ask for a
+   * sign-in code, if no admin with that email exists yet. How the first admins get in; after that,
+   * owners add people from the admin Team page.
+   */
+  ADMIN_OWNER_EMAILS: z.string().default(''),
   HOLD_MINUTES: z.coerce.number().int().min(2).max(30).default(5),
   BOOKING_HORIZON_DAYS: z.coerce.number().int().min(1).max(180).default(60),
 });

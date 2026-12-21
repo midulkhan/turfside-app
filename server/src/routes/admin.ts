@@ -1,8 +1,22 @@
 /**
- * TurfSides business dashboard API: owner payouts and commission. Every request needs the
- * X-Admin-Key header (ADMIN_API_KEY). Optional X-Admin-User names the staff member for the audit
- * log. Money is integer poisha everywhere.
+ * TurfSides admin (company back office) API. Money is integer poisha everywhere.
  *
+ * Who can call it: a signed-in admin (Authorization: Bearer <admin access token>, from
+ * /v1/admin/auth/*), checked against their role on every route; or a script with the X-Admin-Key
+ * header (ADMIN_API_KEY), which counts as an owner (optional X-Admin-User names who, for the audit log).
+ * Roles: owner = everything; finance = money; support = people, turfs, bookings, reviews, squads.
+ *
+ *   POST /v1/admin/auth/email/start                   { email } → { ticket } (same answer for any email)
+ *   POST /v1/admin/auth/email/verify                  { ticket, code } → { admin, accessToken, refreshToken }
+ *   POST /v1/admin/auth/refresh                       { refreshToken } → new tokens (the old one is used up)
+ *   POST /v1/admin/auth/logout
+ *   GET  /v1/admin/me                                 the signed-in admin
+ *   GET  /v1/admin/team                               owner: every admin
+ *   POST /v1/admin/team                               owner: add { name, email, role }
+ *   PATCH /v1/admin/team/:id                          owner: { name?, role?, disabled? }
+ *   GET  /v1/admin/audit?before&adminId&limit         owner: admin activity, newest first
+ *
+ * Money (owner, finance):
  *   GET  /v1/admin/finance/summary?from&to            platform totals (sales, commission, refunds, payouts, owed now)
  *   GET  /v1/admin/payouts/preview?cutoff&ownerId     what each owner is due before the cutoff (default: last Dhaka midnight)
  *   POST /v1/admin/payouts                            mark one owner paid { ownerId, cutoff?, expectedAmount?, reference?, method?, note? }
@@ -22,34 +36,103 @@ import { z } from 'zod';
 
 import { config } from '../config';
 import { ApiError } from '../errors';
+import * as adminAuth from '../services/admin-auth';
+import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    admin?: AdminAuth;
+  }
+}
 
 type Parse = <T extends z.ZodType>(schema: T, data: unknown) => z.infer<T>;
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
 export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Parse }) {
-  const requireAdmin = async (req: FastifyRequest) => {
-    if (!config.ADMIN_API_KEY) throw new ApiError('not_configured', 'The admin API is not set up on this server.');
-    const key = req.headers['x-admin-key'];
-    if (typeof key !== 'string' || !timingSafeEqual(digest(key), digest(config.ADMIN_API_KEY))) throw new ApiError('unauthorized', 'Admin key missing or wrong.');
-  };
+  const keyOk = (key: unknown) => !!config.ADMIN_API_KEY && typeof key === 'string' && timingSafeEqual(digest(key), digest(config.ADMIN_API_KEY));
+  /** Signed-in admin (or the key, as an owner) with one of these roles. */
+  const allow =
+    (...roles: AdminRole[]) =>
+    async (req: FastifyRequest) => {
+      const h = req.headers.authorization;
+      if (typeof h === 'string' && h.startsWith('Bearer ')) req.admin = await adminAuth.authenticate(h.slice(7));
+      else if (req.headers['x-admin-key'] !== undefined) {
+        if (!config.ADMIN_API_KEY) throw new ApiError('not_configured', 'The admin API is not set up on this server.');
+        if (!keyOk(req.headers['x-admin-key'])) throw new ApiError('unauthorized', 'Admin key missing or wrong.');
+        const who = req.headers['x-admin-user'];
+        req.admin = { adminId: 'key', name: typeof who === 'string' && who.trim() ? who.trim().slice(0, 60) : 'Admin key', email: '', role: 'owner', sessionId: null };
+      } else throw new ApiError('unauthorized', 'Please sign in.');
+      if (roles.length && !roles.includes(req.admin.role)) throw new ApiError('forbidden', 'Your admin role can’t do this.');
+    };
+  /** Who did it, for payouts' own records: the admin's email, or the key's X-Admin-User name. */
   const actor = (req: FastifyRequest) => {
-    const who = req.headers['x-admin-user'];
-    return `admin${typeof who === 'string' && who.trim() ? `:${who.trim().slice(0, 60)}` : ''}`;
+    const a = req.admin!;
+    return a.sessionId ? `admin:${a.email}` : `admin${a.name !== 'Admin key' ? `:${a.name}` : ''}`;
   };
-  const read = { preHandler: requireAdmin, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
-  const write = { preHandler: requireAdmin, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+  const limits = { read: { max: 120, timeWindow: '1 minute' }, write: { max: 30, timeWindow: '1 minute' } };
+  const R = (...roles: AdminRole[]) => ({ preHandler: allow(...roles), config: { rateLimit: limits.read } });
+  const W = (...roles: AdminRole[]) => ({ preHandler: allow(...roles), config: { rateLimit: limits.write } });
   const id = (req: FastifyRequest) => parse(z.object({ id: z.string().uuid('Not found.') }), req.params).id;
+  const meta = (req: FastifyRequest) => ({ ip: req.ip, ua: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined });
+  const authLimit = { config: { rateLimit: { max: config.AUTH_RATE_LIMIT, timeWindow: '1 minute' } } };
+  const role = z.enum(adminAuth.ADMIN_ROLES);
 
-  app.get('/v1/admin/finance/summary', read, async (req) => payouts.adminSummary(parse(payouts.summaryQuery, req.query)));
-  app.get('/v1/admin/payouts/preview', read, async (req) => payouts.previewPayouts(parse(payouts.previewQuery, req.query)));
-  app.post('/v1/admin/payouts', write, async (req) => payouts.settle(parse(payouts.settleInput, req.body), actor(req)));
-  app.post('/v1/admin/payouts/settle-all', write, async (req) => payouts.settleAll(parse(payouts.settleAllInput, req.body ?? {}), actor(req)));
-  app.get('/v1/admin/payouts', read, async (req) => payouts.adminPayouts(parse(payouts.adminPayoutsQuery, req.query)));
-  app.get('/v1/admin/payouts/:id', read, async (req) => payouts.adminPayout(id(req)));
-  app.post('/v1/admin/payouts/:id/void', write, async (req) => payouts.voidPayout(id(req), parse(payouts.voidInput, req.body).reason, actor(req)));
-  app.get('/v1/admin/owners/:id/balance', read, async (req) => payouts.adminOwnerBalance(id(req)));
-  app.get('/v1/admin/earnings', read, async (req) => payouts.adminEntries(parse(payouts.adminEntriesQuery, req.query)));
-  app.get('/v1/admin/commission', read, async () => payouts.listRates());
-  app.post('/v1/admin/commission', write, async (req) => payouts.setRate(parse(payouts.rateInput, req.body), actor(req)));
+  // ── Sign-in ──
+  app.post('/v1/admin/auth/email/start', authLimit, async (req) => adminAuth.signinStart(parse(z.object({ email: z.string().max(512) }), req.body).email, req.ip));
+  app.post('/v1/admin/auth/email/verify', authLimit, async (req) => {
+    const b = parse(z.object({ ticket: z.string().min(20).max(100), code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code.') }), req.body);
+    return adminAuth.signinVerify(b.ticket, b.code, meta(req));
+  });
+  app.post('/v1/admin/auth/refresh', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) =>
+    adminAuth.refresh(parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, meta(req)),
+  );
+  app.post('/v1/admin/auth/logout', R(), async (req) => {
+    if (req.admin!.sessionId) await adminAuth.logout(req.admin!.sessionId);
+    return { ok: true };
+  });
+  app.get('/v1/admin/me', R(), async (req) =>
+    req.admin!.sessionId ? adminAuth.me(req.admin!.adminId) : { id: null, name: req.admin!.name, email: null, role: 'owner', disabled: false, lastSeenAt: null, createdAt: null },
+  );
+
+  // ── Team (owners) ──
+  app.get('/v1/admin/team', R('owner'), async () => adminAuth.listTeam());
+  app.post('/v1/admin/team', W('owner'), async (req) =>
+    adminAuth.addAdmin(req.admin!, parse(z.object({ name: z.string().trim().min(2).max(80), email: z.string().max(512), role }), req.body)),
+  );
+  app.patch('/v1/admin/team/:id', W('owner'), async (req) =>
+    adminAuth.updateAdmin(
+      req.admin!,
+      id(req),
+      parse(
+        z
+          .object({ name: z.string().trim().min(2).max(80).optional(), role: role.optional(), disabled: z.boolean().optional() })
+          .refine((b) => b.name !== undefined || b.role !== undefined || b.disabled !== undefined, 'Nothing to change.'),
+        req.body,
+      ),
+    ),
+  );
+  app.get('/v1/admin/audit', R('owner'), async (req) =>
+    adminAuth.auditLog(
+      parse(
+        z.object({ before: z.coerce.number().int().positive().optional(), adminId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }),
+        req.query,
+      ),
+    ),
+  );
+
+  // ── Money (owner, finance) ──
+  const M = ['owner', 'finance'] as const;
+  app.get('/v1/admin/finance/summary', R(...M), async (req) => payouts.adminSummary(parse(payouts.summaryQuery, req.query)));
+  app.get('/v1/admin/payouts/preview', R(...M), async (req) => payouts.previewPayouts(parse(payouts.previewQuery, req.query)));
+  app.post('/v1/admin/payouts', W(...M), async (req) => payouts.settle(parse(payouts.settleInput, req.body), actor(req)));
+  app.post('/v1/admin/payouts/settle-all', W(...M), async (req) => payouts.settleAll(parse(payouts.settleAllInput, req.body ?? {}), actor(req)));
+  app.get('/v1/admin/payouts', R(...M), async (req) => payouts.adminPayouts(parse(payouts.adminPayoutsQuery, req.query)));
+  app.get('/v1/admin/payouts/:id', R(...M), async (req) => payouts.adminPayout(id(req)));
+  app.post('/v1/admin/payouts/:id/void', W(...M), async (req) => payouts.voidPayout(id(req), parse(payouts.voidInput, req.body).reason, actor(req)));
+  app.get('/v1/admin/owners/:id/balance', R(...M), async (req) => payouts.adminOwnerBalance(id(req)));
+  app.get('/v1/admin/earnings', R(...M), async (req) => payouts.adminEntries(parse(payouts.adminEntriesQuery, req.query)));
+  app.get('/v1/admin/commission', R(...M), async () => payouts.listRates());
+  // Commission changes what every owner earns: owners only.
+  app.post('/v1/admin/commission', W('owner'), async (req) => payouts.setRate(parse(payouts.rateInput, req.body), actor(req)));
 }
