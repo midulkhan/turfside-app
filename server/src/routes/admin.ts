@@ -19,7 +19,9 @@
  *   GET  /v1/admin/settings · PATCH (owner)            { turfApproval }: new turfs wait for approval before going live
  *   GET  /v1/admin/venues?state&q&ownerId&page&size   turfs (state: live, waiting, held, draft, removed)
  *   GET  /v1/admin/venues/:id                         one turf, its owner, bookings and admin history
- *   POST /v1/admin/venues/:id/approve|hold|release    owner, support: approve; take off the app { reason }; put back
+ *   POST /v1/admin/venues/:id/approve|hold|release    owner, support: approve; pause (take off the app) { reason }; put back
+ *   PATCH /v1/admin/venues/:id                        owner, support: fix its details, price, photos (fields left out stay)
+ *   POST /v1/admin/venues/:id/delete                  owner: delete for good { confirm: turf name }
  *   GET  /v1/admin/owners?q&page&size · /owners/:id   partners (turf owners), their turfs and staff
  *   GET  /v1/admin/players?q&state&page&size · /players/:id   players, their bookings and reviews
  *   POST /v1/admin/players/:id/block { reason } · /unblock     owner, support: block sign-in (signs out every device)
@@ -72,6 +74,7 @@ import * as squads from '../services/admin-squads';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
 import * as turfs from '../services/admin-turfs';
+import { taka, tellOwner } from '../services/admin-notify';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -81,6 +84,22 @@ declare module 'fastify' {
 
 type Parse = <T extends z.ZodType>(schema: T, data: unknown) => z.infer<T>;
 const digest = (s: string) => createHash('sha256').update(s).digest();
+
+/** Tell the partner their money was sent. */
+async function tellPaid(p: { ownerId: string; amount: number; bookings: number; method: string; reference: string | null } | null) {
+  if (!p) return;
+  await tellOwner(p.ownerId, {
+    title: `Payout sent: ${taka(p.amount)}`,
+    body: `TurfSides sent you ${taka(p.amount)} for ${p.bookings} booking${p.bookings === 1 ? '' : 's'}.`,
+    rows: [
+      ['Amount', taka(p.amount)],
+      ['Bookings', String(p.bookings)],
+      ['Sent by', p.method],
+      ...(p.reference ? ([['Reference', p.reference]] as [string, string][]) : []),
+    ],
+    note: 'See every booking in this payout in your dashboard, under Payouts.',
+  });
+}
 
 export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Parse }) {
   const keyOk = (key: unknown) => !!config.ADMIN_API_KEY && typeof key === 'string' && timingSafeEqual(digest(key), digest(config.ADMIN_API_KEY));
@@ -172,6 +191,8 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.post('/v1/admin/venues/:id/approve', W('owner', 'support'), async (req) => turfs.approveVenue(req.admin!, vid(req)));
   app.post('/v1/admin/venues/:id/hold', W('owner', 'support'), async (req) => turfs.holdVenue(req.admin!, vid(req), parse(turfs.holdInput, req.body).reason));
   app.post('/v1/admin/venues/:id/release', W('owner', 'support'), async (req) => turfs.releaseVenue(req.admin!, vid(req)));
+  app.patch('/v1/admin/venues/:id', W('owner', 'support'), async (req) => turfs.editVenue(req.admin!, vid(req), parse(turfs.editInput, req.body)));
+  app.post('/v1/admin/venues/:id/delete', W('owner'), async (req) => turfs.deleteVenue(req.admin!, vid(req), parse(turfs.deleteInput, req.body).confirm));
   app.get('/v1/admin/owners', R(), async (req) => turfs.listOwners(parse(turfs.ownersQuery, req.query)));
   app.get('/v1/admin/owners/:id', R(), async (req) => turfs.getOwner(id(req)));
 
@@ -184,11 +205,31 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
     return { ...p, owners: p.owners.map((o) => ({ ...o, turfs: turfs.get(o.ownerId) ?? [] })) };
   });
   app.get('/v1/admin/report', R(...M), async (req) => report.report(parse(report.reportQuery, req.query)));
-  app.post('/v1/admin/payouts', W(...M), async (req) => payouts.settle(parse(payouts.settleInput, req.body), actor(req)));
-  app.post('/v1/admin/payouts/settle-all', W(...M), async (req) => payouts.settleAll(parse(payouts.settleAllInput, req.body ?? {}), actor(req)));
+  app.post('/v1/admin/payouts', W(...M), async (req) => {
+    const r = await payouts.settle(parse(payouts.settleInput, req.body), actor(req));
+    await tellPaid(r.payout);
+    return r;
+  });
+  app.post('/v1/admin/payouts/settle-all', W(...M), async (req) => {
+    const r = await payouts.settleAll(parse(payouts.settleAllInput, req.body ?? {}), actor(req));
+    for (const x of r.results) if (x.paid) await tellPaid(x.payout);
+    return r;
+  });
   app.get('/v1/admin/payouts', R(...M), async (req) => payouts.adminPayouts(parse(payouts.adminPayoutsQuery, req.query)));
   app.get('/v1/admin/payouts/:id', R(...M), async (req) => payouts.adminPayout(id(req)));
-  app.post('/v1/admin/payouts/:id/void', W(...M), async (req) => payouts.voidPayout(id(req), parse(payouts.voidInput, req.body).reason, actor(req)));
+  app.post('/v1/admin/payouts/:id/void', W(...M), async (req) => {
+    const reason = parse(payouts.voidInput, req.body).reason;
+    const r = await payouts.voidPayout(id(req), reason, actor(req));
+    await tellOwner(r.ownerId, {
+      title: 'A payout was undone',
+      body: `TurfSides undid the payout of ${taka(r.amount)}. Reason: ${reason}. Those bookings count as not paid out again.`,
+      rows: [
+        ['Amount', taka(r.amount)],
+        ['Reason', reason],
+      ],
+    });
+    return r;
+  });
   app.get('/v1/admin/owners/:id/balance', R(...M), async (req) => payouts.adminOwnerBalance(id(req)));
   app.get('/v1/admin/earnings', R(...M), async (req) => payouts.adminEntries(parse(payouts.adminEntriesQuery, req.query)));
   app.get('/v1/admin/commission', R(...M), async () => payouts.listRates());

@@ -11,6 +11,7 @@ import { ApiError } from '../errors';
 import { bkashEnabled, isSimulated, refundPayment } from '../lib/bkash';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { taka, tellOwner, tellPlayer } from './admin-notify';
 import { sessionsChanged } from './live-sessions';
 import { reviewsCacheKey } from './reviews';
 import { invalidateVenue } from './venues';
@@ -120,6 +121,17 @@ export async function block(by: AdminAuth, kind: AccountKind, id: string, reason
   if (!done) throw new ApiError('not_found', `This ${a.label} is no longer on TurfSides.`);
   sessionsChanged();
   await audit(actorId(by), `${kind}.block`, kind, id, { reason });
+  // Signed out everywhere, so email only.
+  const n = {
+    inbox: false,
+    title: 'Your TurfSides account is blocked',
+    body: `TurfSides blocked your account, so you can’t sign in for now. Reason: ${reason}`,
+    rows: [['Reason', reason]] as [string, string][],
+    note: 'If you think this is a mistake, reply to this email.',
+    button: null,
+  };
+  if (kind === 'owner') await tellOwner(id, n);
+  else await tellPlayer(id, n);
   return { ok: true };
 }
 
@@ -128,6 +140,9 @@ export async function unblock(by: AdminAuth, kind: AccountKind, id: string) {
   const r = await one(`update ${a.table} set blocked_at = null, blocked_reason = null, updated_at = now() where id = $1 and deleted_at is null returning id`, [id]);
   if (!r) throw new ApiError('not_found', `This ${a.label} is no longer on TurfSides.`);
   await audit(actorId(by), `${kind}.unblock`, kind, id);
+  const n = { title: 'Your TurfSides account is open again', body: 'TurfSides unblocked your account. You can sign in again.' };
+  if (kind === 'owner') await tellOwner(id, n);
+  else await tellPlayer(id, n);
   return { ok: true };
 }
 
@@ -416,6 +431,19 @@ export async function refund(by: AdminAuth, id: string, input: z.infer<typeof re
   if (!done) throw new ApiError('conflict', 'This payment is already refunded.');
   await audit(actorId(by), 'payment.refund', 'payment', id, { amount, method: input.method, reference, bookingId: p.booking_id });
   await audit(actorId(by), 'payment.refund', 'booking', p.booking_id, { amount, method: input.method });
+  // The app notification was written with the refund; this is the email.
+  await tellPlayer(p.user_id, {
+    inbox: false,
+    title: 'Your refund is on its way',
+    body: `TurfSides sent your refund of ${taka(amount)}${input.method === 'bkash' ? ' to your bKash' : ''}.`,
+    subject: `Refund sent: ${taka(amount)}`,
+    rows: [
+      ['Amount', taka(amount)],
+      ['Sent by', input.method === 'bkash' ? 'bKash' : 'TurfSides'],
+      ...(reference ? ([['Reference', reference]] as [string, string][]) : []),
+    ],
+    note: input.method === 'bkash' ? 'bKash usually shows it within a few minutes.' : undefined,
+  });
   const out = await one<PaymentRow>(`${PAYMENT_LIST} where p.id = $1`, [id]);
   return paymentItem(out!);
 }
@@ -484,6 +512,17 @@ export async function decideReport(by: AdminAuth | null, reviewId: string, actio
   if (!v) throw new ApiError('not_found', 'This review is no longer there.');
   await q('update review_reports set resolved_at = now() where review_id = $1 and resolved_at is null', [reviewId]);
   await Promise.all([cacheDel(reviewsCacheKey(v.venue_id)), invalidateVenue(v.venue_id)]);
-  if (by) await audit(actorId(by), `review.${action}`, 'review', reviewId, { venueId: v.venue_id });
+  if (by) {
+    await audit(actorId(by), `review.${action}`, 'review', reviewId, { venueId: v.venue_id });
+    const t = await one<{ owner_id: string; name: string }>('select owner_id, name from venues where id = $1', [v.venue_id]);
+    await tellOwner(t?.owner_id, {
+      venueId: v.venue_id,
+      title: action === 'remove' ? 'Reported review removed' : 'Reported review kept',
+      body:
+        action === 'remove'
+          ? `TurfSides checked a reported review on ${t?.name} and removed it. It no longer shows or counts in your rating.`
+          : `TurfSides checked a reported review on ${t?.name}. It follows the rules, so it stays.`,
+    });
+  }
   return { ok: true, removed: action === 'remove' };
 }

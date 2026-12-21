@@ -1819,8 +1819,13 @@ export async function notifications(ownerId: string, limit = 40, viewerId = owne
               x.name || ' joined ' || t.title, t.id::text
          from tournament_teams x join tournaments t on t.id = x.tournament_id join venues v on v.id = t.venue_id
         where t.venue_id = any($1::text[]) and x.created_at > now() - interval '30 days'
+       union all
+       -- From TurfSides: turf approved, paused, edited, deleted; payout sent; fee received.
+       select 'n:' || n.id, 'turfsides', n.created_at, coalesce(n.venue_id, ''), coalesce(v.name, 'TurfSides'), n.title, n.body, null
+         from owner_notices n left join venues v on v.id = n.venue_id
+        where n.owner_id = $3 and n.created_at > now() - interval '30 days'
      ) n order by at desc limit $2`,
-    [venues, limit],
+    [venues, limit, ownerId],
   );
   return {
     items: rows.map((r) => ({

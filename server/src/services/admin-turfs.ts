@@ -5,10 +5,13 @@
  */
 import { z } from 'zod';
 
-import { one, q } from '../db';
+import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { tellOwner } from './admin-notify';
+import { isGoogleMapsHost } from './geo';
+import { pointFromMapUrl, SPORTS } from './owner';
 import { overview } from './admin-money';
 import { invalidateVenue, photoUrl } from './venues';
 
@@ -152,7 +155,7 @@ export async function listVenues(f: z.infer<typeof venuesQuery>) {
   const like = f.q ? `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
   const rows = await q<VenueListRow>(
     `${VENUE_LIST}
-      where ($1 = 'all' or ${STATE} = $1)
+      where v.deleted_at is null and ($1 = 'all' or ${STATE} = $1)
         and ($2::text is null or v.name ilike $2 or v.area ilike $2 or v.id = $3 or v.short_code = upper($3) or v.ref_no::text = $3 or o.name ilike $2 or o.email ilike $2)
         and ($4::uuid is null or v.owner_id = $4)
       order by case when ${STATE} = 'waiting' then 0 else 1 end, v.created_at desc
@@ -163,8 +166,18 @@ export async function listVenues(f: z.infer<typeof venuesQuery>) {
 }
 
 export async function getVenue(id: string) {
-  const r = await one<VenueListRow & { address: string; lat: number; lng: number; formats: string[]; sports: string[]; about: string; map_url: string | null; owner_email: string | null; owner_phone: string | null }>(
-    `${VENUE_LIST.replace('select v.id,', 'select v.address, v.lat, v.lng, v.formats, v.sports, v.about, v.map_url, o.email owner_email, o.phone owner_phone, v.id,')} where v.id = $1`,
+  const r = await one<
+    VenueListRow & {
+      address: string; lat: number; lng: number; formats: string[]; sports: string[]; about: string; map_url: string | null;
+      owner_email: string | null; owner_phone: string | null; floodlit: boolean; amenities: string[]; rules: string[];
+      cancellation_policy: string | null; standard_hourly: number | null; price_per: string | null;
+    }
+  >(
+    `${VENUE_LIST.replace(
+      'select v.id,',
+      `select v.address, v.lat, v.lng, v.formats, v.sports, v.about, v.map_url, o.email owner_email, o.phone owner_phone,
+              v.floodlit, v.amenities, v.rules, v.cancellation_policy, pr.standard_hourly, pr.price_per, v.id,`,
+    ).replace('left join owners o on o.id = v.owner_id', 'left join owners o on o.id = v.owner_id left join venue_pricing pr on pr.venue_id = v.id')} where v.id = $1 and v.deleted_at is null`,
     [id],
   );
   if (!r) throw new ApiError('not_found', 'Turf not found.');
@@ -190,6 +203,13 @@ export async function getVenue(id: string) {
     formats: r.formats,
     sports: r.sports,
     about: r.about,
+    floodlit: r.floodlit,
+    amenities: r.amenities,
+    rules: r.rules,
+    cancellationPolicy: r.cancellation_policy,
+    /** Standard rate in taka, per hour or per session (pricePer). */
+    hourly: r.standard_hourly == null ? null : r.standard_hourly / 100,
+    pricePer: r.price_per === 'slot' ? ('slot' as const) : ('hour' as const),
     photos: photos.map((p) => photoUrl(p.url)),
     owner: r.owner_id ? { id: r.owner_id, name: r.owner_name, email: r.owner_email, phone: r.owner_phone } : null,
     bookings: { done: num(b?.done), cancelled: num(b?.cancelled), upcoming: num(b?.upcoming) },
@@ -208,7 +228,15 @@ export async function approveVenue(by: AdminAuth, id: string) {
   if (!r) throw new ApiError('not_found', 'Turf not found.');
   await audit(actorId(by), 'admin.venue_approve', 'venue', id, {});
   await invalidateVenue(id);
-  return getVenue(id);
+  const v = await getVenue(id);
+  const live = r.status === 'published';
+  await tellOwner(v.owner?.id, {
+    venueId: id,
+    title: live ? `${v.name} is live` : `${v.name} is approved`,
+    body: live ? 'TurfSides approved your turf. Players can find and book it now.' : 'TurfSides approved your turf. Publish it from your dashboard and it goes live at once.',
+    rows: [['Turf', `${v.name}, ${v.area}`]],
+  });
+  return v;
 }
 
 export const holdInput = z.object({ reason: z.string().trim().min(3, 'Say why, in a few words.').max(300) });
@@ -226,7 +254,19 @@ export async function holdVenue(by: AdminAuth, id: string, reason: string) {
   // Remember it was live, so putting it back makes it live again.
   await audit(actorId(by), 'admin.venue_hold', 'venue', id, { reason, wasLive: r.was === 'published' });
   await invalidateVenue(id);
-  return getVenue(id);
+  const v = await getVenue(id);
+  await tellOwner(v.owner?.id, {
+    venueId: id,
+    title: `${v.name} is paused`,
+    body: `TurfSides paused your turf, so players can’t book it for now. Reason: ${reason}`,
+    rows: [
+      ['Turf', `${v.name}, ${v.area}`],
+      ['Reason', reason],
+      ['Bookings already made', 'Still on. Play them as usual.'],
+    ],
+    note: 'Only TurfSides can put it back. Fix what the reason says, then reply to this email and we’ll check it.',
+  });
+  return v;
 }
 
 /** Put a held turf back: live again if it was live (or its owner published it meanwhile). */
@@ -240,7 +280,14 @@ export async function releaseVenue(by: AdminAuth, id: string) {
   if (!r) throw new ApiError('conflict', 'This turf isn’t held.');
   await audit(actorId(by), 'admin.venue_release', 'venue', id, {});
   await invalidateVenue(id);
-  return getVenue(id);
+  const v = await getVenue(id);
+  await tellOwner(v.owner?.id, {
+    venueId: id,
+    title: `${v.name} is back on`,
+    body: v.state === 'live' ? 'TurfSides put your turf back. Players can book it again.' : 'TurfSides lifted the pause on your turf. Publish it when you’re ready.',
+    rows: [['Turf', `${v.name}, ${v.area}`]],
+  });
+  return v;
 }
 
 // ── Partners (turf owners; staff accounts are listed under their owner) ────
@@ -312,4 +359,144 @@ export async function getOwner(id: string) {
     staffMembers: staff.map((s) => ({ id: s.id, name: s.name, email: s.email, addedAt: s.added_at })),
     turfList: turfs.items,
   };
+}
+
+// ── Edit and delete ─────────────────────────────────────────────────────────
+
+const text = (min: number, max: number) => z.string().trim().min(min).max(max);
+
+/** What an admin can fix on a turf. Left out = unchanged. Photos can only be removed here. */
+export const editInput = z.object({
+  name: text(3, 80).optional(),
+  area: text(2, 60).optional(),
+  city: text(2, 60).optional(),
+  address: text(5, 200).optional(),
+  mapUrl: z
+    .preprocess(
+      (x) => (typeof x === 'string' && !x.trim() ? null : x),
+      z
+        .string()
+        .trim()
+        .max(500)
+        .url()
+        .refine((u) => /^https:\/\//i.test(u) && isGoogleMapsHost(new URL(u).hostname), 'Use a Google Maps link.')
+        .nullable(),
+    )
+    .optional(),
+  about: z.string().trim().max(1000).optional(),
+  sports: z.array(z.enum(SPORTS)).min(1, 'Pick at least one sport.').max(3).optional(),
+  formats: z.array(z.enum(['5-a-side', '6-a-side', '7-a-side'])).min(1, 'Pick at least one size.').max(3).optional(),
+  floodlit: z.boolean().optional(),
+  amenities: z.array(text(2, 40)).max(20).optional(),
+  rules: z.array(text(2, 120)).max(12).optional(),
+  cancellationPolicy: z.string().trim().max(300).optional(),
+  /** Standard rate in taka (per hour, or per session for turfs priced per session). */
+  hourly: z.number().int().min(100).max(100_000).optional(),
+  /** Photo links as GET /v1/admin/venues/:id gives them. */
+  removePhotos: z.array(z.string().max(500)).max(10).optional(),
+});
+
+const FIELD_NAMES: Record<string, string> = {
+  name: 'name', area: 'area', city: 'city', address: 'address', mapUrl: 'map link', about: 'about', sports: 'sports', formats: 'pitch sizes',
+  floodlit: 'floodlights', amenities: 'facilities', rules: 'rules', cancellationPolicy: 'cancellation policy', hourly: 'price', removePhotos: 'photos',
+};
+
+export async function editVenue(by: AdminAuth, id: string, e: z.infer<typeof editInput>) {
+  const cur = await one<{ map_url: string | null; status: string }>('select map_url, status from venues where id = $1 and deleted_at is null', [id]);
+  if (!cur) throw new ApiError('not_found', 'Turf not found.');
+  if (cur.status === 'suspended') throw new ApiError('conflict', 'This turf was removed by its owner, so it can’t be edited.');
+  const changed = Object.keys(e).filter((k) => e[k as keyof typeof e] !== undefined);
+  if (!changed.length) return getVenue(id);
+  const point = e.mapUrl && e.mapUrl !== cur.map_url ? await pointFromMapUrl(e.mapUrl) : null;
+  await tx(async (c) => {
+    await c.query(
+      `update venues set name = coalesce($2, name), area = coalesce($3, area), city = coalesce($4, city), address = coalesce($5, address),
+              about = coalesce($6, about), sports = coalesce($7::text[], sports), formats = coalesce($8::text[], formats),
+              floodlit = coalesce($9, floodlit), amenities = coalesce($10::text[], amenities), rules = coalesce($11::text[], rules),
+              cancellation_policy = coalesce($12, cancellation_policy),
+              map_url = case when $13::boolean then $14 else map_url end,
+              lat = coalesce($15, lat), lng = coalesce($16, lng),
+              location_source = case when $15::float8 is not null then 'link' when $13::boolean and $14::text is distinct from map_url then null else location_source end
+        where id = $1`,
+      [
+        id, e.name ?? null, e.area ?? null, e.city ?? null, e.address ?? null, e.about ?? null,
+        e.sports ? [...new Set(e.sports)] : null, e.formats ?? null, e.floodlit ?? null, e.amenities ?? null, e.rules ?? null,
+        e.cancellationPolicy ?? null, e.mapUrl !== undefined, e.mapUrl ?? null, point?.lat ?? null, point?.lng ?? null,
+      ],
+    );
+    if (e.hourly != null) await c.query('update venue_pricing set standard_hourly = $2 where venue_id = $1', [id, e.hourly * 100]);
+    if (e.removePhotos?.length) {
+      const rows = (await c.query<{ url: string; position: number }>('select url, position from venue_photos where venue_id = $1 order by position', [id])).rows;
+      const drop = rows.filter((r) => e.removePhotos!.includes(photoUrl(r.url))).map((r) => r.url);
+      if (drop.length) {
+        await c.query('delete from venue_photos where venue_id = $1 and url = any($2)', [id, drop]);
+        // Close the gaps so the first photo is still the cover.
+        await c.query(
+          `update venue_photos p set position = n.i from (select url, row_number() over (order by position) - 1 i from venue_photos where venue_id = $1) n
+            where p.venue_id = $1 and p.url = n.url`,
+          [id],
+        );
+      }
+    }
+  });
+  await audit(actorId(by), 'admin.venue_edit', 'venue', id, { fields: changed });
+  await invalidateVenue(id);
+  const v = await getVenue(id);
+  const what = changed.map((k) => FIELD_NAMES[k] ?? k).join(', ');
+  await tellOwner(v.owner?.id, {
+    venueId: id,
+    title: `TurfSides updated ${v.name}`,
+    body: `We fixed your turf’s details: ${what}.`,
+    rows: [
+      ['Turf', `${v.name}, ${v.area}`],
+      ['Changed', what],
+    ],
+    note: 'Have a look in your dashboard. If something isn’t right, reply to this email.',
+  });
+  return v;
+}
+
+export const deleteInput = z.object({ confirm: z.string().trim().min(1, 'Type the turf’s name to delete it.').max(80) });
+
+/**
+ * Delete a turf for good, from everywhere. Refused while it has bookings still to be played.
+ * No booking or order ever: the turf and everything under it are deleted. Otherwise its money rows
+ * stay for the accounts (the ledger can't be changed) and the turf is hidden everywhere.
+ */
+export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
+  const v = await one<{ name: string; owner_id: string | null; history: boolean; upcoming: number }>(
+    `select v.name, v.owner_id,
+            (exists (select 1 from bookings b where b.venue_id = v.id) or exists (select 1 from orders o where o.venue_id = v.id)) history,
+            (select count(*)::int from bookings b where b.venue_id = v.id and b.status in ('confirmed','checked_in')
+                and b.day >= (now() at time zone 'Asia/Dhaka')::date) upcoming
+       from venues v where v.id = $1 and v.deleted_at is null`,
+    [id],
+  );
+  if (!v) throw new ApiError('not_found', 'Turf not found.');
+  if (confirm.toLowerCase() !== v.name.trim().toLowerCase()) throw new ApiError('invalid', 'The name doesn’t match. Type it exactly as shown.');
+  if (v.upcoming > 0)
+    throw new ApiError('conflict', `This turf has ${v.upcoming} booking${v.upcoming === 1 ? '' : 's'} still to be played. Cancel and refund them first.`);
+  await tx(async (c) => {
+    if (!v.history) {
+      await c.query('delete from venues where id = $1', [id]);
+      return;
+    }
+    for (const t of ['venue_photos', 'saved_venues', 'slot_waitlist', 'venue_addons', 'commission_rates', 'reviews'])
+      await c.query(`delete from ${t} where venue_id = $1`, [id]);
+    await c.query(
+      `update venues set status = 'suspended', archived_at = coalesce(archived_at, now()), deleted_at = now(), deleted_by = $2,
+              admin_hold_at = null, admin_hold_reason = null, booking_paused = true
+        where id = $1`,
+      [id, actorId(by)],
+    );
+  });
+  await audit(actorId(by), 'admin.venue_delete', 'venue', id, { name: v.name, ownerId: v.owner_id, keptMoneyRows: v.history });
+  await tellOwner(v.owner_id, {
+    title: `${v.name} was deleted`,
+    body: 'TurfSides deleted this turf. It’s no longer on TurfSides or in your dashboard.',
+    rows: [['Turf', v.name], ...(v.history ? ([['Past bookings and payouts', 'Kept in your money records']] as [string, string][]) : [])],
+    note: 'If you think this was a mistake, reply to this email.',
+  });
+  await invalidateVenue(id);
+  return { ok: true, deleted: v.history ? ('hidden' as const) : ('gone' as const) };
 }

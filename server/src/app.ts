@@ -26,6 +26,7 @@ import QRCode from 'qrcode';
 
 import { ipCeiling } from './lib/ip-ceiling';
 import { qrLinkOk, verifyAccess, verifyAnyPass } from './lib/tokens';
+import { noticesForTests } from './services/admin-notify';
 import { emailsForTests, pdfOf } from './services/booking-emails';
 import { payoutAccountEmailsForTests } from './services/owner-payout-account';
 import * as addons from './services/addons';
@@ -840,7 +841,7 @@ export async function buildApp() {
     return { ok: true };
   });
   if (config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production') {
-    app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests, reports: reviewReports.reportEmailsForTests }));
+    app.get('/v1/test/emails', async () => ({ sent: emailsForTests, partner: [...staffInvitesForTests, ...payoutAccountEmailsForTests], reminders: remindersForTests, reports: reviewReports.reportEmailsForTests, notices: noticesForTests }));
     // Run the every-minute jobs now (reminders), instead of waiting for the schedule.
     app.post('/v1/test/run-jobs', async () => ({ reminders: await sendWalkinReminders() }));
   }

@@ -10,6 +10,7 @@ import { one, q } from '../db';
 import { ApiError } from '../errors';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { taka, tellOwner } from './admin-notify';
 
 const actorId = (by: AdminAuth) => (by.sessionId ? by.adminId : null);
 const num = (v: unknown) => Number(v ?? 0);
@@ -106,6 +107,21 @@ export async function setRule(by: AdminAuth, r: z.infer<typeof ruleInput>) {
     amount: r.kind === 'amount' ? r.amount : undefined,
     note: r.note,
   });
+  // Tell the partner when their own rate (or one turf's) changes. The default rate is announced separately.
+  const what = r.kind === 'percent' ? `${r.percent}% of each booking` : r.kind === 'amount' ? `${taka(r.amount!)} per booking` : 'the TurfSides standard rate';
+  const t = venue ? await one<{ owner_id: string; name: string }>('select owner_id, name from venues where id = $1', [venue]) : null;
+  const to = owner ?? t?.owner_id;
+  if (to)
+    await tellOwner(to, {
+      venueId: venue,
+      title: 'Your TurfSides commission changed',
+      body: `From now on, TurfSides keeps ${what}${t ? ` for ${t.name}` : ''}. Bookings already made keep their old rate.`,
+      rows: [
+        ['Applies to', t ? t.name : 'All your turfs'],
+        ['New commission', what],
+        ...(r.note ? ([['Note', r.note]] as [string, string][]) : []),
+      ],
+    });
   return getRules();
 }
 
@@ -194,6 +210,17 @@ export async function addFee(by: AdminAuth, f: z.infer<typeof feeInput>) {
     [f.ownerId ?? null, f.payer, f.amount, f.paidOn, f.method, f.reference || null, f.note || null, actorId(by)],
   );
   await audit(actorId(by), 'fee.add', 'fee', r!.id, { amount: f.amount, payer: f.payer, ownerId: f.ownerId });
+  await tellOwner(f.ownerId, {
+    title: 'Registration fee received',
+    body: `TurfSides received your registration fee of ${taka(f.amount)}. Thank you.`,
+    subject: `Receipt: registration fee ${taka(f.amount)}`,
+    rows: [
+      ['Amount', taka(f.amount)],
+      ['Paid on', f.paidOn],
+      ['Method', { cash: 'Cash', bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', bank: 'Bank', other: 'Other' }[f.method]],
+      ...(f.reference ? ([['Reference', f.reference]] as [string, string][]) : []),
+    ],
+  });
   return feeItem((await one<FeeRow>(`${FEE_LIST} where f.id = $1`, [r!.id]))!);
 }
 
@@ -201,6 +228,12 @@ export async function voidFee(by: AdminAuth, id: string, reason: string) {
   const r = await one('update registration_fees set voided_at = now(), void_reason = $2 where id = $1 and voided_at is null returning id', [id, reason]);
   if (!r) throw new ApiError('conflict', 'This fee is already removed or doesn’t exist.');
   await audit(actorId(by), 'fee.void', 'fee', id, { reason });
+  const fee = await one<{ owner_id: string | null; amount: number }>('select owner_id, amount from registration_fees where id = $1', [id]);
+  await tellOwner(fee?.owner_id, {
+    title: 'Registration fee entry removed',
+    body: `TurfSides removed a registration fee entry of ${taka(Number(fee?.amount ?? 0))}. Reason: ${reason}`,
+    rows: [['Reason', reason]],
+  });
   return feeItem((await one<FeeRow>(`${FEE_LIST} where f.id = $1`, [id]))!);
 }
 
@@ -227,7 +260,7 @@ export async function overview() {
        (select coalesce(sum(amount), 0) from payouts, d where status = 'paid' and (paid_at at time zone 'Asia/Dhaka')::date >= d.month) payouts_month,
        (select coalesce(sum(amount), 0) from payouts where status = 'paid') payouts_all,
        (select count(*) from venues where status = 'published') turfs_live,
-       (select count(*) from venues where status = 'suspended') turfs_removed,
+       (select count(*) from venues where status = 'suspended' and deleted_at is null) turfs_removed,
        (select count(*) from venues where status not in ('published', 'suspended')) turfs_unpublished,
        (select count(*) from venues) turfs_all,
        (select count(*) from reviews where hidden_at is null) reviews,

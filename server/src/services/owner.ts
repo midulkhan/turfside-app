@@ -23,7 +23,7 @@ const taka = z
   .max(100_000, 'Prices can be at most ৳100,000.');
 
 /** Photos: our own uploads (images.turfsides.com) or the bundled demo pictures. */
-const photo = z.string().refine((u) => /^\/static\/seed\/[a-z0-9-]+\.webp$/.test(u) || (!!config.R2_PUBLIC_URL && u.startsWith(`${config.R2_PUBLIC_URL.replace(/\/+$/, '')}/venues/`)), {
+export const photo = z.string().refine((u) => /^\/static\/seed\/[a-z0-9-]+\.webp$/.test(u) || (!!config.R2_PUBLIC_URL && u.startsWith(`${config.R2_PUBLIC_URL.replace(/\/+$/, '')}/venues/`)), {
   message: 'Photos must be uploaded through TurfSides (images.turfsides.com/venues/…) or a demo photo like /static/seed/venue-arena.webp.',
 });
 
@@ -367,7 +367,7 @@ async function writeDetails(c: import('pg').PoolClient, id: string, v: VenueInpu
  * Coordinates from the owner's Google Maps link, if it carries them (short links are followed).
  * Never fails a save: no point found, or Google too slow, just keeps the coordinates sent.
  */
-async function pointFromMapUrl(url: string | null | undefined, waitMs = 7000) {
+export async function pointFromMapUrl(url: string | null | undefined, waitMs = 7000) {
   if (!url) return null;
   const found = await Promise.race([
     resolveLocation(url).catch(() => null),
@@ -553,7 +553,7 @@ export async function setAdvance(ownerId: string, id: string, b: z.infer<typeof 
 /** Hide a turf from players. Bookings and history are kept. */
 /** The owner's archived (deleted) turfs, newest first: read-only, every record kept. */
 export async function listArchivedVenues(ownerId: string) {
-  return (await q<OwnerRow>(`${OWNER_SELECT} where v.owner_id = $1 and v.status = 'suspended' order by v.archived_at desc nulls last`, [ownerId])).map(shape);
+  return (await q<OwnerRow>(`${OWNER_SELECT} where v.owner_id = $1 and v.status = 'suspended' and v.deleted_at is null order by v.archived_at desc nulls last`, [ownerId])).map(shape);
 }
 
 /** Deletes a draft. A published turf can be unpublished or have its bookings paused, never deleted. */

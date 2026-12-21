@@ -9,6 +9,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { tellPlayer } from './admin-notify';
 
 const actorId = (by: AdminAuth) => (by.sessionId ? by.adminId : null);
 const num = (v: unknown) => Number(v ?? 0);
@@ -182,7 +183,7 @@ export async function closeSquad(by: AdminAuth, id: string, reason: string) {
       ]);
     await say(r.user_id, `TurfSides closed “${r.title}”: ${reason}. Players already in still play.`);
     for (const w of waiting) await say(w.user_id, `“${r.title}” is no longer taking players.`);
-    return r;
+    return { ...r, waiting: waiting.map((w) => w.user_id) };
   });
   if (!res) {
     const now = await one<{ status: string }>('select status from player_requests where id = $1', [id]);
@@ -190,6 +191,14 @@ export async function closeSquad(by: AdminAuth, id: string, reason: string) {
     throw new ApiError('conflict', 'This squad is already closed.');
   }
   await audit(actorId(by), 'squad.close', 'squad', id, { reason });
+  // App notifications were written above; these are the emails.
+  await tellPlayer(res.user_id, {
+    inbox: false,
+    title: 'TurfSides closed your squad',
+    body: `We closed “${res.title}”. Reason: ${reason}. Players already in still play.`,
+    rows: [['Reason', reason]],
+  });
+  for (const u of res.waiting) await tellPlayer(u, { inbox: false, title: 'Squad no longer taking players', body: `“${res.title}” was closed, so your request to join was turned down.` });
   return getSquad(id);
 }
 
