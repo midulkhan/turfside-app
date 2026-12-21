@@ -149,5 +149,22 @@ d('admin turf actions', () => {
     expect(JSON.stringify(archive)).not.toContain(b.id);
     const list = (await call('GET', `/v1/admin/venues?ownerId=${o.id}&state=all`, undefined, boss)).json;
     expect(list.total).toBe(0);
+
+    // A turf its owner removed can be deleted too.
+    const c = (
+      await call(
+        'POST',
+        '/v1/owner/venues',
+        {
+          name: `Draft Arena ${rand()}`, area: 'Banani', city: 'Dhaka', address: 'Road 11, Banani', lat: 23.79, lng: 90.4,
+          formats: ['5-a-side'], schedule: { opens: '07:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 }, pricing: { hourly: 1500 },
+          status: 'draft',
+        },
+        o.token,
+      )
+    ).json;
+    expect((await call('DELETE', `/v1/owner/venues/${c.id}`, undefined, o.token)).status).toBe(200);
+    expect((await call('GET', `/v1/admin/venues/${c.id}`, undefined, boss)).json.state).toBe('removed');
+    expect((await call('POST', `/v1/admin/venues/${c.id}/delete`, { confirm: c.name }, boss)).json.ok).toBe(true);
   });
 });

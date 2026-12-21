@@ -488,7 +488,7 @@ export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
       await c.query(`delete from ${t} where venue_id = $1`, [id]);
     await c.query(
       `update venues set status = 'suspended', archived_at = coalesce(archived_at, now()), deleted_at = now(), deleted_by = $2,
-              admin_hold_at = null, admin_hold_reason = null, booking_paused = true
+              admin_hold_at = null, admin_hold_reason = null, booking_paused = true, closed_with_account = false
         where id = $1`,
       [id, actorId(by)],
     );

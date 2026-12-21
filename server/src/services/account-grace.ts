@@ -52,7 +52,7 @@ export async function restoreOnSignIn(realm: Realm, id: string) {
   if (realm === 'owner') {
     const turfs = await q<{ id: string; name: string }>(
       `update venues set status = 'draft', archived_at = null, closed_with_account = false, needs_review = true, approved_at = null
-        where owner_id = $1 and closed_with_account returning id, name`,
+        where owner_id = $1 and closed_with_account and deleted_at is null returning id, name`,
       [id],
     );
     for (const t of turfs) await invalidateVenue(t.id).catch(() => {});
