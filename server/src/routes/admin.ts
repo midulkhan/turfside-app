@@ -15,6 +15,12 @@
  *   POST /v1/admin/team                               owner: add { name, email, role }
  *   PATCH /v1/admin/team/:id                          owner: { name?, role?, disabled? }
  *   GET  /v1/admin/audit?before&adminId&limit         owner: admin activity, newest first
+ *   GET  /v1/admin/stats                              counts for the overview (players, partners, turfs, bookings, money, refunds, reports)
+ *   GET  /v1/admin/settings · PATCH (owner)            { turfApproval }: new turfs wait for approval before going live
+ *   GET  /v1/admin/venues?state&q&ownerId&page&size   turfs (state: live, waiting, held, draft, removed)
+ *   GET  /v1/admin/venues/:id                         one turf, its owner, bookings and admin history
+ *   POST /v1/admin/venues/:id/approve|hold|release    owner, support: approve; take off the app { reason }; put back
+ *   GET  /v1/admin/owners?q&page&size · /owners/:id   partners (turf owners), their turfs and staff
  *
  * Money (owner, finance):
  *   GET  /v1/admin/finance/summary?from&to            platform totals (sales, commission, refunds, payouts, owed now)
@@ -39,6 +45,7 @@ import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
 import * as payouts from '../services/payouts';
+import * as turfs from '../services/admin-turfs';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -120,6 +127,21 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
       ),
     ),
   );
+
+  // ── Overview, settings ──
+  app.get('/v1/admin/stats', R(), async () => turfs.stats());
+  app.get('/v1/admin/settings', R(), async () => turfs.getSettings());
+  app.patch('/v1/admin/settings', W('owner'), async (req) => turfs.setSettings(req.admin!, parse(turfs.settingsInput, req.body)));
+
+  // ── Turfs and partners (everyone reads; owner and support change) ──
+  const vid = (req: FastifyRequest) => parse(z.object({ id: z.string().min(3).max(40) }), req.params).id;
+  app.get('/v1/admin/venues', R(), async (req) => turfs.listVenues(parse(turfs.venuesQuery, req.query)));
+  app.get('/v1/admin/venues/:id', R(), async (req) => turfs.getVenue(vid(req)));
+  app.post('/v1/admin/venues/:id/approve', W('owner', 'support'), async (req) => turfs.approveVenue(req.admin!, vid(req)));
+  app.post('/v1/admin/venues/:id/hold', W('owner', 'support'), async (req) => turfs.holdVenue(req.admin!, vid(req), parse(turfs.holdInput, req.body).reason));
+  app.post('/v1/admin/venues/:id/release', W('owner', 'support'), async (req) => turfs.releaseVenue(req.admin!, vid(req)));
+  app.get('/v1/admin/owners', R(), async (req) => turfs.listOwners(parse(turfs.ownersQuery, req.query)));
+  app.get('/v1/admin/owners/:id', R(), async (req) => turfs.getOwner(id(req)));
 
   // ── Money (owner, finance) ──
   const M = ['owner', 'finance'] as const;

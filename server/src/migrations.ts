@@ -67,6 +67,7 @@ import m062 from '../db/migrations/062_rls_all.sql';
 import m063 from '../db/migrations/063_staff_access.sql';
 import m064 from '../db/migrations/064_review_reports.sql';
 import m065 from '../db/migrations/065_admins.sql';
+import m066 from '../db/migrations/066_turf_review.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -134,6 +135,7 @@ const MIGRATIONS: [string, string][] = [
   ['063_staff_access', m063],
   ['064_review_reports', m064],
   ['065_admins', m065],
+  ['066_turf_review', m066],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */
