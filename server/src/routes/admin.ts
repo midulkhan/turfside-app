@@ -43,6 +43,10 @@
  *   GET  /v1/admin/earnings?ownerId&status&payoutId   booking-by-booking earnings
  *   GET  /v1/admin/commission                         commission rates (history)
  *   POST /v1/admin/commission                         set a rate { rateBp, ownerId?, effectiveFrom?, note? }
+ *   GET  /v1/admin/commission/rules                   default, partner and turf rules now in force (percent or fixed amount per booking) + history
+ *   POST /v1/admin/commission/rules                   owner: { scope: default|partner|turf, id?, kind: percent|amount|inherit, percent?, amount?, note? }
+ *   GET  /v1/admin/fees?q&ownerId&page&size · POST    registration fees recorded by hand { ownerId?, payer, amount, paidOn, method, reference?, note? }
+ *   POST /v1/admin/fees/:id/void { reason }
  *   GET  /v1/admin/refunds?state&page&size            payments to give back (waiting) and given back (done)
  *   POST /v1/admin/refunds/:paymentId                 { method: bkash | manual, expectedAmount, reference?, note?, confirmStuck? }
  */
@@ -54,6 +58,7 @@ import { z } from 'zod';
 import { config } from '../config';
 import { ApiError } from '../errors';
 import * as adminAuth from '../services/admin-auth';
+import * as money from '../services/admin-money';
 import * as people from '../services/admin-people';
 import * as squads from '../services/admin-squads';
 import type { AdminAuth, AdminRole } from '../services/admin-auth';
@@ -142,7 +147,13 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   );
 
   // ── Overview, settings ──
-  app.get('/v1/admin/stats', R(), async () => turfs.stats());
+  app.get('/v1/admin/stats', R(), async (req) => {
+    const s = await turfs.stats();
+    // Support sees counts, not money.
+    if (req.admin!.role === 'support')
+      return { ...s, paidThisWeek: null, money: { ...s.money, commission: null, paidInApp: null, registrationFees: null, paidToPartners: null } };
+    return s;
+  });
   app.get('/v1/admin/settings', R(), async () => turfs.getSettings());
   app.patch('/v1/admin/settings', W('owner'), async (req) => turfs.setSettings(req.admin!, parse(turfs.settingsInput, req.body)));
 
@@ -170,6 +181,11 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.get('/v1/admin/commission', R(...M), async () => payouts.listRates());
   // Commission changes what every owner earns: owners only.
   app.post('/v1/admin/commission', W('owner'), async (req) => payouts.setRate(parse(payouts.rateInput, req.body), actor(req)));
+  app.get('/v1/admin/commission/rules', R(...M), async () => money.getRules());
+  app.post('/v1/admin/commission/rules', W('owner'), async (req) => money.setRule(req.admin!, parse(money.ruleInput, req.body)));
+  app.get('/v1/admin/fees', R(...M), async (req) => money.listFees(parse(money.feesQuery, req.query)));
+  app.post('/v1/admin/fees', W(...M), async (req) => money.addFee(req.admin!, parse(money.feeInput, req.body)));
+  app.post('/v1/admin/fees/:id/void', W(...M), async (req) => money.voidFee(req.admin!, id(req), parse(people.reasonInput, req.body).reason));
   app.get('/v1/admin/refunds', R(...M), async (req) => people.listRefunds(parse(people.refundsQuery, req.query)));
   app.post('/v1/admin/refunds/:id', W(...M), async (req) => people.refund(req.admin!, id(req), parse(people.refundInput, req.body)));
 

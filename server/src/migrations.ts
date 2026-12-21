@@ -69,6 +69,7 @@ import m064 from '../db/migrations/064_review_reports.sql';
 import m065 from '../db/migrations/065_admins.sql';
 import m066 from '../db/migrations/066_turf_review.sql';
 import m067 from '../db/migrations/067_admin_people_money.sql';
+import m068 from '../db/migrations/068_commission_rules_fees.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -138,6 +139,7 @@ const MIGRATIONS: [string, string][] = [
   ['065_admins', m065],
   ['066_turf_review', m066],
   ['067_admin_people_money', m067],
+  ['068_commission_rules_fees', m068],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

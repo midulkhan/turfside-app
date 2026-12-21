@@ -9,6 +9,7 @@ import { one, q } from '../db';
 import { ApiError } from '../errors';
 
 import { audit, type AdminAuth } from './admin-auth';
+import { overview } from './admin-money';
 import { invalidateVenue, photoUrl } from './venues';
 
 const actorId = (by: AdminAuth) => (by.sessionId ? by.adminId : null);
@@ -75,6 +76,7 @@ export async function stats() {
     reportsOpen: num(r?.reports_open),
     days: days.map((d) => ({ day: d.day, bookings: num(d.bookings), paid: num(d.paid) })),
     settings: await getSettings(),
+    money: await overview(),
   };
 }
 
