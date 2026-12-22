@@ -90,6 +90,10 @@ d('turf links and reference numbers', () => {
     expect(html).toContain(`turfsides://t/${v.shortCode}`);
     expect(html).toContain(v.ref);
     expect(html).toContain('From ৳1,800/hr');
+    // The player app is public on the App Store: a real link, and Safari's own app bar on iPhone.
+    expect(html).toContain('href="https://apps.apple.com/app/id6849754987">Download on the App Store</a>');
+    expect(html).toContain('<meta name="apple-itunes-app" content="app-id=6849754987">');
+    expect(html).not.toContain('App Store · coming soon');
     const missing = await fetch(`${API}/t/ZZZZZZZ`);
     expect(missing.status).toBe(404);
     expect(await missing.text()).toContain('isn’t active');

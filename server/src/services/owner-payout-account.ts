@@ -206,6 +206,7 @@ async function changedEmail(ownerId: string, before: ReturnType<typeof out> | nu
     ],
     note: 'If you didn’t make this change, reply to this email or call TurfSides support straight away.',
     footer: 'You got this because your TurfSides payout account changed.',
+    app: 'owner',
   });
   await sendEmail({ to: o.email, toName: o.name, subject, html, text });
 }

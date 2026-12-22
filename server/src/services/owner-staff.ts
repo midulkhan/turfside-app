@@ -136,7 +136,7 @@ export async function removeStaff(ownerId: string, staffId: string) {
 
 /** Where staff sign in on any phone or computer, and the iPhone app. (Add Google Play once the app is public there.) */
 const SIGN_IN = 'https://partner.turfsides.com/login';
-const APP_STORE = 'https://apps.apple.com/app/id6847484656';
+const APP_STORE = config.PARTNER_IOS_STORE_URL;
 
 /** Test servers: invites that would have gone out. */
 export const staffInvitesForTests: { to: string; subject: string; text: string }[] = [];
@@ -158,9 +158,9 @@ async function inviteEmail(to: string, name: string, boss: string, access: Staff
       ['You can', can[0]!.toUpperCase() + can.slice(1)],
     ],
     button: { href: SIGN_IN, label: 'Sign in' },
-    link: { href: APP_STORE, label: 'Get the iPhone app' },
     note: 'Use this email to sign in. We’ll send you a 6-digit code, so there’s no password to remember.',
     footer: `You got this because ${boss} added you on TurfSides Partner.`,
+    app: 'owner',
   });
   await sendEmail({ to, toName: name, subject, html, text });
 }

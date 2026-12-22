@@ -198,8 +198,17 @@ const C = { ink: '#161B1D', dim: '#5C6468', faint: '#8A9196', line: '#E6E8E2', b
 const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "'Playfair Display',Georgia,'Times New Roman',serif";
 
+/** Which app the email points to: the player's or the turf owner's. */
+export type AppKind = 'player' | 'owner';
+const APPS = {
+  player: { label: 'Get TurfSides for iPhone', href: config.IOS_STORE_URL },
+  owner: { label: 'Get TurfSides Partner for iPhone', href: config.PARTNER_IOS_STORE_URL },
+} as const;
+/** The app link for the plain-text version. */
+export const appLine = (app: AppKind) => `${APPS[app].label}: ${APPS[app].href}`;
+
 /** The card's dark header with the TurfSides logo, like the verification email. */
-function shell(o: { preheader: string; body: string; footer: string }) {
+function shell(o: { preheader: string; body: string; footer: string; app: AppKind }) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
@@ -218,7 +227,7 @@ function shell(o: { preheader: string; body: string; footer: string }) {
 <tr><td class="hd" style="background:${C.ink};padding:24px 28px;border-radius:27px 27px 0 0"><img src="${img('email-wordmark.png')}" width="171" height="32" alt="TurfSides" style="display:block;border:0;outline:none;height:32px;width:171px;color:#FFFFFF;font-size:22px;font-weight:800"></td></tr>
 ${o.body}
 </table></td></tr>
-<tr><td class="px" style="padding:22px 28px 0;font-size:12px;line-height:18px;color:${C.faint};text-align:center">${o.footer}<br>TurfSides · Book a turf. Find your squad.</td></tr>
+<tr><td class="px" style="padding:22px 28px 0;font-size:12px;line-height:18px;color:${C.faint};text-align:center"><a href="${esc(APPS[o.app].href)}" style="color:${C.limeText};font-size:14px;font-weight:600;text-decoration:none">${APPS[o.app].label} →</a><br><br>${o.footer}<br>TurfSides · Book a turf. Find your squad.</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -274,6 +283,8 @@ export function brandEmail(o: {
   link?: { href: string; label: string };
   note?: string;
   footer: string;
+  /** Whose app the footer links to. */
+  app: AppKind;
 }) {
   const details = o.rows?.length
     ? `<tr><td class="px" style="padding:22px 28px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows(o.rows.map(([l, v]) => [esc(l), esc(v).replace(/\n/g, '<br>')]))}</table></td></tr>`
@@ -286,6 +297,7 @@ export function brandEmail(o: {
   return shell({
     preheader: o.preheader,
     footer: esc(o.footer),
+    app: o.app,
     body: `${headline(esc(o.title), esc(o.sub))}${details}${cta}${link}${note}<tr><td style="padding:0 0 30px"></td></tr>`,
   });
 }
@@ -308,6 +320,7 @@ export function reminderEmail(t: { name: string; code: string; day: string; star
     button: { href: t.url, label: 'View your ticket' },
     note: 'Show the QR code on your ticket at the gate.',
     footer: `You got this because ${t.venue.name} booked you a game on TurfSides.`,
+    app: 'player',
   });
   return { subject, html };
 }
@@ -379,6 +392,7 @@ ${ticketLinks(m.tickets)}
     footer: walkin
       ? `You’re getting this because ${esc(v.name)} booked a session for you with this email address.`
       : `You’re getting this because you booked on TurfSides with this email address.`,
+    app: 'player',
   });
 
   const links = m.tickets.filter((x) => x.url).map((x) => `Ticket ${x.code}: ${x.url}`);
@@ -402,6 +416,7 @@ ${ticketLinks(m.tickets)}
       : 'At the turf, show your entry pass in the TurfSides app at the front desk.',
     '',
     'Thank you for using TurfSides. Have a great game!',
+    appLine('player'),
   ].join('\n');
 
   return { subject, html, text };
@@ -465,6 +480,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     preheader: `${m.player.name} booked ${longDay(t0.day)}, ${timeRange(t0.start, t0.end)}. Paid ${taka(m.paid)}${m.due ? `, ${taka(m.due)} to collect at the turf` : ''}.`,
     body,
     footer: `Sent to ${esc(first(ownerName))} as the owner of ${esc(v.name)}.`,
+    app: 'owner',
   });
 
   const text = [
@@ -484,6 +500,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     ...(m.note ? [`Customer note: ${m.note}`] : []),
     '',
     'Thank you for hosting on TurfSides.',
+    appLine('owner'),
   ].join('\n');
 
   return { subject, html, text };
@@ -601,6 +618,7 @@ export async function sendCancelEmail(bookingIds: string[], opts: { by: 'turf' |
       button: { href: `${config.SITE_URL.replace(/\/+$/, '')}/`, label: 'Find another slot' },
       note,
       footer: walkin && !t0.userId ? `You got this because ${v.name} booked you a game on TurfSides.` : 'You got this because you booked a game on TurfSides.',
+      app: 'player',
     });
     const out = {
       to,

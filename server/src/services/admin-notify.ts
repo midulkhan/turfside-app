@@ -12,7 +12,7 @@ import { one, q } from '../db';
 import { sendEmail } from '../lib/email';
 import { kickPush } from '../lib/push';
 
-import { brandEmail } from './booking-emails';
+import { appLine, brandEmail } from './booking-emails';
 
 const PARTNER_WEB = 'https://partner.turfsides.com';
 
@@ -49,6 +49,7 @@ function mail(who: 'owner' | 'player', to: string, name: string | null, n: Notic
     ...(button ? ['', `${button.label}: ${button.href}`] : []),
     '',
     'Questions? Reply to this email.',
+    appLine(who),
     'TurfSides',
   ].join('\n');
   if (config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production') {
@@ -64,6 +65,7 @@ function mail(who: 'owner' | 'player', to: string, name: string | null, n: Notic
     button: button ?? undefined,
     note: n.note ?? 'Questions? Reply to this email and the TurfSides team will help.',
     footer: who === 'owner' ? 'You got this because you have a turf on TurfSides.' : 'You got this because you have a TurfSides account.',
+    app: who,
   });
   void sendEmail({ to, toName: name ?? undefined, subject, html, text }).catch((e) => console.error(`[notice] email to ${who} failed: ${(e as Error).message}`));
 }

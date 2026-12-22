@@ -102,12 +102,12 @@ export const fromLabel = (p: ReturnType<typeof startingPrice>) =>
 export function openInApp(code: string, note: string) {
   const scheme = config.APP_SCHEME;
   const android = config.ANDROID_STORE_URL ?? null;
-  const ios = config.IOS_STORE_URL ?? null;
+  const ios = config.IOS_STORE_URL;
   const deep = `${scheme}://t/${code}`;
   const intent = `intent://t/${code}#Intent;scheme=${scheme};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=app.turfsides;S.browser_fallback_url=${encodeURIComponent(android ?? PLAY)};end`;
   const stores = [
     android ? `<a class="store" href="${esc(android)}">Get it on Google Play</a>` : `<span class="store off">Google Play · coming soon</span>`,
-    ios ? `<a class="store" href="${esc(ios)}">Download on the App Store</a>` : `<span class="store off">App Store · coming soon</span>`,
+    `<a class="store" href="${esc(ios)}">Download on the App Store</a>`,
   ].join('');
   return `<a class="btn" id="open" href="${esc(deep)}" data-intent="${esc(intent)}">Open in the TurfSides app</a>
     <p class="note" id="note">${esc(note)}</p>
@@ -175,6 +175,9 @@ export function turfPage(v: (Row & { from: string }) | null, code: string) {
   };
 }
 
+/** Safari on iPhone shows its own "open / get the app" bar for this App Store id. */
+const iosAppId = config.IOS_STORE_URL.match(/id(\d+)/)?.[1];
+
 export function shell(o: { title: string; og: { title: string; description: string; image: string; url: string; imageAlt?: string; card?: boolean }; body: string }) {
   // The generated card is a 1200×630 JPEG; saying so lets apps lay out the big preview straight away.
   const card = o.og.card
@@ -193,7 +196,7 @@ ${card}
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(o.og.title)}">
 <meta name="twitter:description" content="${esc(o.og.description)}"><meta name="twitter:image" content="${esc(o.og.image)}">
 <meta property="og:locale" content="en_US"><meta name="robots" content="noindex">
-<meta name="theme-color" content="#F3F3EF">
+<meta name="theme-color" content="#F3F3EF">${iosAppId ? `\n<meta name="apple-itunes-app" content="app-id=${iosAppId}">` : ''}
 <style>
   *{box-sizing:border-box} body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#F3F3EF;
   font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#161B1D;-webkit-font-smoothing:antialiased}

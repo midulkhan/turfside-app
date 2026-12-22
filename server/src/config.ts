@@ -23,9 +23,12 @@ const schema = z.object({
    * "https://app.turfsides.com" while the website still answers there. SITE_URL and its www. twin are always allowed.
    */
   WEB_ORIGINS: z.string().default(''),
-  /** Store pages for the share-link page. Unset = shown as "coming soon". */
+  /** Store pages of the player app (share-link pages, emails). Unset = shown as "coming soon" / left out. */
   ANDROID_STORE_URL: z.string().url().optional(),
-  IOS_STORE_URL: z.string().url().optional(),
+  /** Public on the App Store since 21 Dec 2026. */
+  IOS_STORE_URL: z.string().url().default('https://apps.apple.com/app/id6849754987'),
+  /** The TurfSides Partner app (emails to turf owners and staff). */
+  PARTNER_IOS_STORE_URL: z.string().url().default('https://apps.apple.com/app/id6847484656'),
   CORS_ORIGINS: z.string().default('https://turfsides.com,https://www.turfsides.com'),
   TRUST_PROXY: bool.default(true),
 
