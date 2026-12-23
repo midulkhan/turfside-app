@@ -163,7 +163,8 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   }, []);
   return (
     <View style={{ flex: 1, backgroundColor: '#f4f5f0', paddingTop: 64, paddingHorizontal: 20 }}>
-      <Text style={{ fontSize: 22, fontWeight: '700', color: '#12171a' }}>Something went wrong</Text>
+      <Text style={{ fontSize: 22, fontWeight: '700', color: '#12171a' }}>The app didn’t open</Text>
+      <Text style={{ marginTop: 8, fontSize: 15, color: '#12171a' }}>Your bookings and money are safe. Try again, or update the app if it keeps happening.</Text>
       <ScrollView style={{ marginTop: 16, maxHeight: 360, flexGrow: 0 }}>
         <Text selectable style={{ fontSize: 12, color: '#12171a' }}>
           {String(error?.message ?? error)}

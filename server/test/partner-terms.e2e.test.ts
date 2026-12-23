@@ -138,6 +138,14 @@ d('partner terms', () => {
     // A partner told about it in their inbox.
     const inbox = (await call('GET', '/v1/owner/notifications', undefined, o.token)).json;
     expect(JSON.stringify(inbox)).toMatch(/Your TurfSides terms changed/);
+
+    // Partner apps up to 1.0.1 crash on the 'turfsides' kind: they get one they know. Everyone else gets the real one.
+    const kindFor = async (headers: Record<string, string>) =>
+      ((await call('GET', '/v1/owner/notifications', undefined, o.token, headers)).json.items as Json[]).find((i) => /terms changed/.test(i.title + i.body))?.kind;
+    const app = { 'X-Device': encodeURIComponent('TurfSides Partner · iPhone 16 Pro') };
+    expect(await kindFor(app)).toBe('tournament');
+    expect(await kindFor({ ...app, 'X-Inbox': '2' })).toBe('turfsides');
+    expect(await kindFor({ 'X-Device': encodeURIComponent('TurfSides Owner · Web') })).toBe('turfsides');
   });
 
   it('defaults are platform-wide; only owner and finance change them', async () => {

@@ -1,6 +1,7 @@
 import { Children, createContext, useContext, type ReactNode } from 'react';
 import { useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { PageGuard } from '@/ui/page-guard';
 import { useTheme } from '@/ui/theme';
 
 /** From this width the app uses its tablet layout (every iPad full screen; never a phone held upright). */
@@ -106,11 +107,11 @@ const OWN_LAYOUT = new Set(['(tabs)', 'sign-in', 'sign-up']);
 type LayoutProps = { route: { name: string }; children: ReactNode };
 export const stackPage = ({ route, children }: LayoutProps) => (
   <Page name={route.name} max={OWN_LAYOUT.has(route.name) ? undefined : ROOMY_PAGES.has(route.name) ? ROOMY : NARROW}>
-    {children}
+    <PageGuard leave={!OWN_LAYOUT.has(route.name)}>{children}</PageGuard>
   </Page>
 );
 export const tabPage = ({ route, children }: LayoutProps) => (
   <Page name={route.name} max={ROOMY}>
-    {children}
+    <PageGuard leave={route.name !== 'index'}>{children}</PageGuard>
   </Page>
 );

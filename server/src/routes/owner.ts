@@ -239,7 +239,13 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   });
 
   // Inbox
-  app.get('/v1/owner/notifications', owner, async (req) => dash.notifications(me(req), 40, self(req)));
+  app.get('/v1/owner/notifications', owner, async (req) => {
+    const inbox = await dash.notifications(me(req), 40, self(req));
+    // Partner app versions up to 1.0.1 crash on a kind they don't know. Newer ones send x-inbox: 2;
+    // the older ones get TurfSides' notices as 'tournament' (labelled "Team"), which they can show.
+    const oldApp = /^TurfSides(%20| )Partner/i.test(String(req.headers['x-device'] ?? '')) && !req.headers['x-inbox'];
+    return oldApp ? { ...inbox, items: inbox.items.map((i) => (i.kind === 'turfsides' ? { ...i, kind: 'tournament' } : i)) } : inbox;
+  });
   app.post('/v1/owner/notifications/seen', write, async (req) => dash.markNotificationsSeen(self(req)));
 
   // Public: a turf's upcoming tournaments (players; the app can show them later).

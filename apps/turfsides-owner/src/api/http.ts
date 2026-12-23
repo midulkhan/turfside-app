@@ -71,7 +71,8 @@ async function send<T>(method: string, path: string, o: Options): Promise<T> {
   const url = new URL(API_URL + path);
   Object.entries(o.query ?? {}).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && url.searchParams.set(k, String(v)));
 
-  const headers: Record<string, string> = { Accept: 'application/json', 'X-Device': DEVICE };
+  // X-Inbox 2: this version can show every kind of notification (older ones crashed on new kinds).
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-Device': DEVICE, 'X-Inbox': '2' };
   if (o.body !== undefined) headers['Content-Type'] = 'application/json';
   if (o.idempotencyKey) headers['Idempotency-Key'] = o.idempotencyKey;
   if (o.auth !== false) {

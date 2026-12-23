@@ -51,7 +51,7 @@ export default function Notifications() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Notifications" subtitle="Bookings, cancellations, reviews and team entries" right={unread ? <Badge label={`${unread} new`} tone="orange" /> : undefined} />
+      <Header title="Notifications" subtitle="Bookings, reviews and messages from TurfSides" right={unread ? <Badge label={`${unread} new`} tone="orange" /> : undefined} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 8 }}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
@@ -61,7 +61,7 @@ export default function Notifications() {
         ) : q.error && !q.data ? (
           <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
         ) : groups.length === 0 ? (
-          <Empty title="Nothing new" body="New app bookings, cancellations, reviews and team entries from the last 30 days show here." />
+          <Empty title="Nothing new" body="New app bookings, cancellations, reviews, team entries and messages from TurfSides show here for 30 days." />
         ) : (
           groups.map((g) => (
             <View key={g.title} style={{ gap: 8 }}>
