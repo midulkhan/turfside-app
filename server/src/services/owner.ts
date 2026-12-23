@@ -374,7 +374,7 @@ export async function pointFromMapUrl(url: string | null | undefined, waitMs = 7
     resolveLocation(url).catch(() => null),
     new Promise<null>((r) => setTimeout(() => r(null), waitMs)),
   ]);
-  return found && 'lat' in found ? { lat: found.lat, lng: found.lng } : null;
+  return found && 'lat' in found ? { lat: found.lat, lng: found.lng, exact: !found.approx } : null;
 }
 
 /**
@@ -394,7 +394,7 @@ export async function createVenue(ownerId: string, v: VenueInput) {
   await assertMayPublish(ownerId, v);
   const sports = sportsToSave(v) ?? ['football'];
   const point = await pointFromMapUrl(v.mapUrl);
-  if (point) v = { ...v, ...point };
+  if (point) v = { ...v, lat: point.lat, lng: point.lng };
   else if (v.mapUrl) console.warn(`[geo] new turf "${v.name}": no point read from its link yet; will retry in the background`);
   const id = await tx(async (c) => {
     const count = (await c.query<{ n: number }>("select count(*)::int n from venues where owner_id = $1 and status <> 'suspended'", [ownerId])).rows[0].n;
@@ -408,7 +408,7 @@ export async function createVenue(ownerId: string, v: VenueInput) {
     if (v.status === 'published') await c.query('update venues set first_published_at = now() where id = $1', [vid]);
     await c.query('insert into pitches (venue_id) values ($1)', [vid]);
     await writeDetails(c, vid, v);
-    if (point) await c.query("update venues set location_source = 'link' where id = $1", [vid]);
+    if (point?.exact) await c.query("update venues set location_source = 'link' where id = $1", [vid]);
     return vid;
   });
   await invalidateVenue(id);
@@ -432,8 +432,8 @@ export async function updateVenue(ownerId: string, id: string, v: VenueInput) {
     if (v.mapUrl && (changed || cur?.location_source !== 'link')) {
       const point = await pointFromMapUrl(v.mapUrl);
       if (point) {
-        v = { ...v, ...point };
-        source = 'link';
+        v = { ...v, lat: point.lat, lng: point.lng };
+        source = point.exact ? 'link' : null; // not exact: the background job asks Google again
       } else if (changed) source = null;
     } else if (changed) source = null; // link removed
   }
@@ -480,12 +480,11 @@ export async function relocateFromLinks(limit = 10) {
       const point = await pointFromMapUrl(r.map_url, 25_000); // no one is waiting: give Google time
       if (!point) continue;
       // Only if the link is still the same one (the owner may have changed it meanwhile).
-      const done = await q("update venues set lat = $2, lng = $3, location_source = 'link' where id = $1 and map_url = $4 returning id", [
-        r.id,
-        point.lat,
-        point.lng,
-        r.map_url,
-      ]);
+      const done = await q(
+        `update venues set lat = $2, lng = $3, location_source = case when $5::boolean then 'link' end
+          where id = $1 and map_url = $4 and ($5::boolean or abs(lat - $2) > 0.0001 or abs(lng - $3) > 0.0001) returning id`,
+        [r.id, point.lat, point.lng, r.map_url, point.exact],
+      );
       if (done.length) {
         fixed++;
         await invalidateVenue(r.id);

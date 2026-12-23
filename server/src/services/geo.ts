@@ -6,7 +6,8 @@
  */
 import { ApiError } from '../errors';
 
-export type Point = { lat: number; lng: number; name?: string };
+/** `approx`: worked out from the place's ID alone (usually within a few metres), because Google didn't answer. */
+export type Point = { lat: number; lng: number; name?: string; approx?: true };
 
 const NUM = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
 const ok = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
@@ -79,13 +80,15 @@ export function isGoogleMapsHost(host: string) {
   );
 }
 
-/** Coordinates inside a Google place page (static-map preview, canonical link, or app state). */
+/**
+ * Coordinates inside a Google place page. Never its `center=` or `/@` view: when Google doesn't
+ * place the link itself, that is the middle of the map for whoever is asking (our server, in the
+ * US), which once put a Dhaka turf in Oregon.
+ */
 export function coordsFromHtml(html: string): Point | null {
   const tries = [
-    new RegExp(String.raw`center=${NUM}(?:%2C|,)${NUM}`),
     new RegExp(String.raw`markers=${NUM}(?:%2C|,)${NUM}`),
     new RegExp(String.raw`!3d${NUM}!4d${NUM}`),
-    new RegExp(String.raw`/@${NUM},${NUM},`),
     new RegExp(String.raw`\[null,null,${NUM},${NUM}\]`),
   ];
   for (const re of tries) {
@@ -94,6 +97,48 @@ export function coordsFromHtml(html: string): Point | null {
     if (p) return p;
   }
   return null;
+}
+
+/** Google's ID of the place a link opens: ftid=0xCELL:0xCID, !1s0xCELL:0xCID, or cid=N. */
+export function placeIdFromMapsUrl(raw: string): { cell: bigint; cid: bigint } | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  const hex = /^(0x[0-9a-f]{1,16}):(0x[0-9a-f]{1,16})$/i;
+  const m = hex.exec(u.searchParams.get('ftid') ?? '') ?? hex.exec(/!1s(0x[0-9a-f]+(?::|%3A)0x[0-9a-f]+)/i.exec(u.pathname + u.search)?.[1]?.replace(/%3A/i, ':') ?? '');
+  if (m) return { cell: BigInt(m[1]!), cid: BigInt(m[2]!) };
+  const cid = u.searchParams.get('cid');
+  return cid && /^\d{5,20}$/.test(cid) ? { cell: 0n, cid: BigInt(cid) } : null;
+}
+
+/** The first half of a place's ID is an S2 cell (a tiny square on the globe): its position. */
+export function pointFromCell(cell: bigint): Point | null {
+  const face = Number(cell >> 61n);
+  if (cell < 1n << 32n || face > 5) return null; // 0x0 and other placeholders
+  const IJ = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]];
+  const TURN = [1, 0, 0, 3];
+  let turn = face & 1;
+  let i = 0;
+  let j = 0;
+  for (let k = 0; k < 30; k++) {
+    const pos = Number((cell >> BigInt(59 - 2 * k)) & 3n);
+    const ij = IJ[turn]![pos]!;
+    i = i * 2 + (ij >> 1);
+    j = j * 2 + (ij & 1);
+    turn ^= TURN[pos]!;
+  }
+  const flat = (n: number) => {
+    const s = (n + 0.5) / 2 ** 30;
+    return s >= 0.5 ? (4 * s * s - 1) / 3 : (1 - 4 * (1 - s) * (1 - s)) / 3;
+  };
+  const u = flat(i);
+  const v = flat(j);
+  const [x, y, z] = [[1, u, v], [-u, 1, v], [-u, -v, 1], [-1, -v, -u], [v, -1, -u], [v, u, -1]][face] as [number, number, number];
+  const deg = 180 / Math.PI;
+  return pt(Math.atan2(z, Math.hypot(x, y)) * deg, Math.atan2(y, x) * deg);
 }
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
@@ -111,6 +156,25 @@ async function get(url: string, mode: 'plain' | 'browser') {
       ? { Accept: '*/*', 'Accept-Language': 'en' }
       : { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en', Cookie: 'CONSENT=YES+1' };
   return fetch(url, { redirect: 'manual', headers, signal: AbortSignal.timeout(6000) }).catch(() => null);
+}
+/** The exact pin of a place, from the small map Google makes for embedding it in websites. */
+async function pinOf(cid: bigint): Promise<Point | null> {
+  let url = new URL(`https://www.google.com/maps?cid=${cid}&output=embed`);
+  for (let hop = 0; hop < 3; hop++) {
+    const r = await get(url.toString(), 'plain');
+    if (isRedirect(r)) {
+      const next = URL.parse(r!.headers.get('location')!, url);
+      if (!next || !isGoogleMapsHost(next.hostname)) return null;
+      url = next;
+      continue;
+    }
+    if (!r?.ok) return null;
+    // …:0x<cid>","<name>, <address>",[lat,lng]
+    const html = (await r.text().catch(() => '')).slice(0, 500_000);
+    const m = new RegExp(String.raw`0x${cid.toString(16)}\\?",\\?"(?:[^"\\]|\\[^"])*\\?",\[${NUM},${NUM}\]`, 'i').exec(html);
+    return m ? pt(Number(m[1]), Number(m[2])) : null;
+  }
+  return null;
 }
 const isRedirect = (r: Response | null) => !!r && r.status >= 300 && r.status < 400 && !!r.headers.get('location');
 
@@ -189,6 +253,15 @@ export async function resolveLocation(input: string): Promise<Resolved> {
     const found = coordsFromMapsUrl(url.toString());
     if (found) return { ...found, name: found.name ?? named?.name };
     named = queryFromMapsUrl(url.toString()) ?? named;
+    // Shares from the phone app carry the place's ID instead of its coordinates.
+    const place = placeIdFromMapsUrl(url.toString());
+    if (place) {
+      const pin = await pinOf(place.cid);
+      if (pin) return { ...pin, name: named?.name };
+      const near = pointFromCell(place.cell);
+      if (near) return { ...near, name: named?.name, approx: true };
+      trace.push('place ID without a point');
+    }
     // Consent / interstitial pages carry the real URL in ?continue=.
     const cont = url.searchParams.get('continue');
     if (cont) {

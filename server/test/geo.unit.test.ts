@@ -1,7 +1,7 @@
 /** Owner map picker: reading exact points out of Google Maps links and pasted coordinates. */
 import { describe, expect, it } from 'vitest';
 
-import { coordsFromHtml, coordsFromMapsUrl, coordsFromText, isGoogleMapsHost, resolveLocation } from '../src/services/geo';
+import { coordsFromHtml, coordsFromMapsUrl, coordsFromText, isGoogleMapsHost, placeIdFromMapsUrl, pointFromCell, resolveLocation } from '../src/services/geo';
 
 describe('coordinates from pasted text', () => {
   it('reads decimal, degree and DMS forms', () => {
@@ -37,8 +37,34 @@ describe('coordinates from Google Maps URLs', () => {
     expect(coordsFromMapsUrl('https://www.google.com/maps?q=KickOff+Turf')).toBeNull();
   });
   it('reads coordinates from a place page', () => {
-    expect(coordsFromHtml('<meta content="https://maps.google.com/maps/api/staticmap?center=23.8458%2C90.2577&amp;zoom=15">')).toEqual({ lat: 23.8458, lng: 90.2577 });
+    expect(coordsFromHtml('<a href="/maps/place/X/data=!3d23.8458!4d90.2577">')).toEqual({ lat: 23.8458, lng: 90.2577 });
     expect(coordsFromHtml('...[null,null,23.8458,90.2577]...')).toEqual({ lat: 23.8458, lng: 90.2577 });
+  });
+});
+
+describe('the map page’s own centre is never the turf', () => {
+  it('ignores center= and /@ (where the asking server is)', () => {
+    expect(coordsFromHtml('<meta content="https://maps.google.com/maps/api/staticmap?center=44.242365%2C-119.809302&amp;zoom=11"> /@44.242365,-119.809302,11z')).toBeNull();
+  });
+});
+
+describe('Google’s place ID', () => {
+  const near = (p: { lat: number; lng: number } | null, lat: number, lng: number) => {
+    expect(p!.lat).toBeCloseTo(lat, 3);
+    expect(p!.lng).toBeCloseTo(lng, 3);
+  };
+  it('is read from ftid=, !1s and cid=', () => {
+    const want = { cell: 0x3755c0d4b2853ba7n, cid: 0xe8a58c0087a77244n };
+    expect(placeIdFromMapsUrl('https://maps.google.com/?q=X&ftid=0x3755c0d4b2853ba7:0xe8a58c0087a77244')).toEqual(want);
+    expect(placeIdFromMapsUrl('https://www.google.com/maps/place/X/data=!4m2!3m1!1s0x3755c0d4b2853ba7:0xe8a58c0087a77244')).toEqual(want);
+    expect(placeIdFromMapsUrl('https://maps.google.com/?cid=16763959121860325956')).toEqual({ cell: 0n, cid: want.cid });
+    expect(placeIdFromMapsUrl('https://maps.google.com/?q=Savar')).toBeNull();
+  });
+  it('says where the place is, without asking Google', () => {
+    near(pointFromCell(0x3755f95541d71fcdn), 24.0473132, 90.0736823); // Baratia Playground
+    near(pointFromCell(0x3755c0d4b2853ba7n), 23.8053088, 90.3746083); // BRTA Mirpur
+    expect(pointFromCell(0n)).toBeNull();
+    expect(pointFromCell(1n)).toBeNull();
   });
 });
 
@@ -79,6 +105,32 @@ describe('links shared from the Google Maps phone app', () => {
     });
     try {
       expect(await resolveLocation('https://maps.app.goo.gl/YTRojxSy8butnuB4A')).toEqual({ query: 'KickOff Turf Savar, Bank Colony Rd, Savar', name: 'KickOff Turf Savar' });
+    } finally {
+      restore();
+    }
+  });
+
+  const SHARE = 'https://maps.google.com?q=BRTA,+Dhaka+Metro+Circle-1,+Dhaka+420178&ftid=0x3755c0d4b2853ba7:0xe8a58c0087a77244&entry=gps';
+  it('a link with a place ID gives the pin of that place, not the middle of the page Google shows our server', async () => {
+    route({
+      'https://maps.app.goo.gl/': { status: 302, location: SHARE },
+      'https://www.google.com/maps?cid=16763959121860325956&output=embed': { status: 302, location: 'https://www.google.com/maps/embed?origin=mfe&pb=x' },
+      'https://www.google.com/maps/embed': { status: 200, body: '[["0x3755c0d4b2853ba7:0xe8a58c0087a77244","BRTA, Dhaka Metro Circle-1, Dhaka 420178",[23.8053088,90.37460829999999],"1676"]]' },
+      'https://maps.google.com': { status: 200, body: 'staticmap?center=44.242365%2C-119.809302&amp;zoom=11' },
+    });
+    try {
+      expect(await resolveLocation('https://maps.app.goo.gl/6Yi2soqYFvNgGNTG9?g_st=ic')).toEqual({ lat: 23.805309, lng: 90.374608, name: 'BRTA' });
+    } finally {
+      restore();
+    }
+  });
+
+  it('Google not answering for the pin: worked out from the ID, and marked as not exact', async () => {
+    route({ 'https://maps.app.goo.gl/': { status: 302, location: SHARE } });
+    try {
+      const r = await resolveLocation('https://maps.app.goo.gl/x');
+      expect(r).toMatchObject({ name: 'BRTA', approx: true });
+      expect((r as { lat: number }).lat).toBeCloseTo(23.8053, 3);
     } finally {
       restore();
     }

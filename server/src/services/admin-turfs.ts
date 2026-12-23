@@ -420,12 +420,12 @@ export async function editVenue(by: AdminAuth, id: string, e: z.infer<typeof edi
               cancellation_policy = coalesce($12, cancellation_policy),
               map_url = case when $13::boolean then $14 else map_url end,
               lat = coalesce($15, lat), lng = coalesce($16, lng),
-              location_source = case when $15::float8 is not null then 'link' when $13::boolean and $14::text is distinct from map_url then null else location_source end
+              location_source = case when $17::boolean then 'link' when $15::float8 is not null then null when $13::boolean and $14::text is distinct from map_url then null else location_source end
         where id = $1`,
       [
         id, e.name ?? null, e.area ?? null, e.city ?? null, e.address ?? null, e.about ?? null,
         e.sports ? [...new Set(e.sports)] : null, e.formats ?? null, e.floodlit ?? null, e.amenities ?? null, e.rules ?? null,
-        e.cancellationPolicy ?? null, e.mapUrl !== undefined, e.mapUrl ?? null, point?.lat ?? null, point?.lng ?? null,
+        e.cancellationPolicy ?? null, e.mapUrl !== undefined, e.mapUrl ?? null, point?.lat ?? null, point?.lng ?? null, point?.exact ?? false,
       ],
     );
     if (e.hourly != null) await c.query('update venue_pricing set standard_hourly = $2 where venue_id = $1', [id, e.hourly * 100]);

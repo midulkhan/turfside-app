@@ -16,6 +16,7 @@ export function Basics({ d, up, err, at, section, mapRequired }: EditorProps & {
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string | null>(null);
   const [resolved, setResolved] = useState<string | null>(null);
+  const [place, setPlace] = useState<string | null>(null); // what Google calls it, so a wrong link is noticed
   const [first] = useState(d.mapUrl);
 
   // A Google Maps link → the turf's exact point (350 ms after typing stops), as on "Add a turf".
@@ -35,6 +36,7 @@ export function Basics({ d, up, err, at, section, mapRequired }: EditorProps & {
             const lng = r.lng;
             up(() => ({ lat, lng }));
             setResolved(link);
+            setPlace(r.name ?? null);
           } else setLocError('Google didn’t give the exact pin for this link. Open the place in Google Maps, tap Share, and copy that link.');
         })
         .catch((e: Error) => alive && setLocError(e.message))
@@ -81,8 +83,8 @@ export function Basics({ d, up, err, at, section, mapRequired }: EditorProps & {
         {showPoint ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: c.limeSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 }}>
             <MapPin size={13} color={c.limeText} />
-            <T size={12} weight="medium" color={c.limeText} tabular>
-              {locating ? 'Getting location…' : `${d.lat?.toFixed(5)}, ${d.lng?.toFixed(5)}`}
+            <T size={12} weight="medium" color={c.limeText} tabular style={{ flexShrink: 1 }}>
+              {locating ? 'Getting location…' : `${resolved === link && place ? `${place} · ` : ''}${d.lat?.toFixed(5)}, ${d.lng?.toFixed(5)}`}
             </T>
           </View>
         ) : null}
