@@ -80,7 +80,7 @@ export function Prices({ d, up, err, at, section }: EditorProps) {
             </View>
           );
         })}
-        <Problems items={d.bands.length ? bandProblems(d).filter((p) => tried || !/use 24-hour|Enter a price/.test(p)) : []} />
+        <Problems items={d.bands.length ? bandProblems(d).filter((p) => tried || !/pick a start and an end|Enter a price/.test(p)) : []} />
         {d.bands.length < 24 ? (
           <AddButton label="Add time price" onPress={() => up((x) => ({ bands: [...x.bands, { id: uid('b'), from: '19:30', to: '21:30', price: x.standard, days: [] }] }))} />
         ) : null}

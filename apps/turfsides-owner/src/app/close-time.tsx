@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAddBlock } from '@/api/queries';
@@ -13,6 +13,7 @@ import { DayCalendar } from '@/ui/ends';
 import { useLeaveGuard } from '@/ui/leave-guard';
 import { TurfPicker } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
+import { timeText, TimeField } from '@/ui/time-field';
 
 const KINDS: { key: BlockKind; label: string }[] = [
   { key: 'closed', label: 'Closed' },
@@ -50,8 +51,14 @@ export default function CloseTime() {
       : span === 'many' && daysBetween(from, to) > 91
         ? 'Close at most 92 days at a time.'
         : whole === 'times' && (!isTime(start) || !isTime(end))
-          ? 'Enter times as HH:MM, like 18:00.'
-          : null;
+          ? 'Pick both times.'
+          : whole === 'times' && start === end
+            ? 'Pick an end time different from the start.'
+            : null;
+  // What the button will close, in words.
+  const what = `${span === 'many' && isDay(to) && to >= from ? `${shortDay(from)} – ${shortDay(to)}` : shortDay(from)}, ${
+    whole === 'whole' ? 'the whole day' : `${timeText(start)} – ${timeText(end)}${end < start ? ' (next day)' : ''}`
+  }`;
 
   const form = JSON.stringify([span, from, to, whole, start, end, kind, reason.trim()]);
   const [opened] = useState(form);
@@ -70,7 +77,14 @@ export default function CloseTime() {
         kind,
         reason: reason.trim() || undefined,
       },
-      { onSuccess: () => leave(goBack), onError: (e) => setError(e.message) },
+      {
+        onSuccess: () =>
+          leave(() => {
+            goBack();
+            Alert.alert('Time closed', `${what}. Players can’t book it. To open it again, tap it on the day or go to Closures.`);
+          }),
+        onError: (e) => setError(e.message),
+      },
     );
   };
 
@@ -108,10 +122,10 @@ export default function CloseTime() {
         ) : (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Field label="From" value={start} onChangeText={setStart} placeholder="18:00" keyboardType="numbers-and-punctuation" />
+              <TimeField label="From" value={start} onChange={setStart} />
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="To" value={end} onChangeText={setEnd} placeholder="19:00" keyboardType="numbers-and-punctuation" hint="24-hour, e.g. 01:00 for after midnight" />
+              <TimeField label="To" value={end} onChange={setEnd} hint={end < start ? 'After midnight, the next day' : undefined} />
             </View>
           </View>
         )}
@@ -129,6 +143,11 @@ export default function CloseTime() {
             </T>
           </Card>
         ) : null}
+        {problem ? null : (
+          <T size={13} color={c.dim}>
+            Closes {what}.
+          </T>
+        )}
         <Button label="Close this time" loading={add.isPending} onPress={save} />
       </ScrollView>
     </KeyboardScreen>

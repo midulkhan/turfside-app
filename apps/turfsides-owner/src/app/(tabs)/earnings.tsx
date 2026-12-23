@@ -74,7 +74,7 @@ export default function EarningsScreen() {
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1, gap: 2 }}>
             <T size={12.5} color={c.dim}>
-              Next payout · tonight at 12:00 AM
+              Next payout{filterId ? ', all turfs' : ''} · tonight at 12:00 AM
             </T>
             <T size={22} weight="bold">
               {q.data ? fromPoisha(q.data.balance.nextPayout) : '—'}
@@ -135,10 +135,13 @@ export default function EarningsScreen() {
             }
           />
         </Rows>
+        <T size={12} color={c.dim}>
+          Walk-ins count here on the day you added them. Home and Reports count them on the day they play.
+        </T>
 
         <Card style={{ paddingVertical: 6 }}>
           <T size={12} weight="semibold" color={c.dim} style={{ letterSpacing: 0.7, marginTop: 8, marginBottom: 2 }}>
-            IN THE NEXT PAYOUT
+            {filterId ? 'IN THE NEXT PAYOUT · ALL TURFS' : 'IN THE NEXT PAYOUT'}
           </T>
           {pending.isPending ? (
             <Loading />

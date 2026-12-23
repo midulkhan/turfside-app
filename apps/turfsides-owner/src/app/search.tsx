@@ -6,27 +6,37 @@ import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as api from '@/api/client';
-import { useIsStaff, useTournaments } from '@/api/queries';
+import { useIsOwner, useIsStaff, useTournaments } from '@/api/queries';
 import { useVenue } from '@/api/venue';
-import { Empty, ErrorNote, Loading, T } from '@/ui/kit';
+import { Empty, ErrorNote, goBack, Loading, T } from '@/ui/kit';
 import { BookingRow } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
 
 /** Pages you can jump to, found by name or by related words (like the website's search). */
-/** owner: true = owner only (staff can't use it, so Search doesn't offer it to them). */
-const PAGES: { label: string; href: Href; words: string; owner?: boolean }[] = [
-  { label: 'Add a turf', href: { pathname: '/turf/[id]', params: { id: 'new' } }, words: 'new turf listing create', owner: true },
-  { label: 'Turfs, sessions & prices', href: '/turfs', words: 'turf prices sessions photos facilities rules edit', owner: true },
-  { label: 'New tournament', href: '/tournament/edit', words: 'tournament cup league create', owner: true },
-  { label: 'Closures', href: '/closures', words: 'close closed maintenance holiday block', owner: true },
-  { label: 'Close time', href: '/close-time', words: 'close closed block maintenance', owner: true },
-  { label: 'Walk-in booking', href: '/walkin', words: 'walk-in phone booking counter' },
+/** The most used first. `owner`: not for limited staff. `only`: the owner themselves, not full-access staff. */
+const PAGES: { label: string; href: Href; words: string; owner?: boolean; only?: boolean }[] = [
+  { label: 'Walk-in booking', href: '/walkin', words: 'walk-in phone booking counter add new' },
+  { label: 'Scan ticket', href: '/scan', words: 'scan qr ticket check in camera gate' },
   { label: 'Day sheet', href: '/today', words: 'schedule today day sheet sessions' },
+  { label: 'Bookings', href: '/bookings', words: 'bookings upcoming list export csv' },
+  { label: 'Earnings', href: '/earnings', words: 'earnings money income fee', owner: true },
   { label: 'Payout history', href: '/payouts', words: 'payouts money earnings paid', owner: true },
+  { label: 'Payout account', href: '/payout-account', words: 'payout account bkash nagad bank money', only: true },
+  { label: 'Close time', href: '/close-time', words: 'close closed block maintenance', owner: true },
+  { label: 'Closures', href: '/closures', words: 'close closed maintenance holiday block', owner: true },
+  { label: 'Customers', href: '/customers', words: 'customers regulars people notes phone', owner: true },
+  { label: 'Turfs, sessions & prices', href: '/turfs', words: 'turf prices sessions photos facilities rules edit', owner: true },
+  { label: 'Add a turf', href: { pathname: '/turf/[id]', params: { id: 'new' } }, words: 'new turf listing create', owner: true },
+  { label: 'Discounts', href: '/promos', words: 'discounts offers promo codes sale', owner: true },
+  { label: 'Extras', href: '/addons', words: 'extras addons bibs ball water', owner: true },
+  { label: 'Tournaments', href: '/tournaments', words: 'tournament cup league teams', owner: true },
+  { label: 'New tournament', href: '/tournament/edit', words: 'tournament cup league create', owner: true },
+  { label: 'Reports', href: '/reports', words: 'reports stats daily summary numbers', owner: true },
+  { label: 'Staff', href: '/staff', words: 'staff team people access', only: true },
   { label: 'Reviews', href: '/reviews', words: 'reviews rating stars' },
   { label: 'Notifications', href: '/notifications', words: 'notifications inbox alerts' },
-  { label: 'Profile & security', href: '/profile', words: 'profile security phone photo devices account sign in' },
-  { label: 'Settings', href: '/settings', words: 'settings dark mode appearance theme' },
+  { label: 'Profile & security', href: '/profile', words: 'profile security phone photo devices account sign in delete' },
+  { label: 'Settings', href: '/settings', words: 'settings dark mode appearance theme reminders' },
 ];
 
 export default function Search() {
@@ -35,7 +45,8 @@ export default function Search() {
   const { venues, filterId } = useVenue();
   const tours = useTournaments();
   const staff = useIsStaff();
-  const mine = useMemo(() => PAGES.filter((p) => !(staff && p.owner)), [staff]);
+  const isOwner = useIsOwner();
+  const mine = useMemo(() => PAGES.filter((p) => !(staff && p.owner) && !(p.only && !isOwner)), [staff, isOwner]);
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -55,7 +66,7 @@ export default function Search() {
     [venues, lc, staff],
   );
   const cups = useMemo(() => (lc ? (tours.data ?? []).filter((t) => t.title.toLowerCase().includes(lc)) : []), [tours.data, lc]);
-  const pages = useMemo(() => (lc ? mine.filter((p) => `${p.label} ${p.words}`.toLowerCase().includes(lc)) : mine.slice(0, 6)), [lc, mine]);
+  const pages = useMemo(() => (lc ? mine.filter((p) => `${p.label} ${p.words}`.toLowerCase().includes(lc)) : mine), [lc, mine]);
   const nothing = q.length >= 2 && !bookings.isPending && !bookings.data?.items.length && !turfs.length && !cups.length && !pages.length;
 
   return (
@@ -64,7 +75,7 @@ export default function Search() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back"
-          onPress={() => router.back()}
+          onPress={goBack}
           style={{ width: 40, height: 44, justifyContent: 'center' }}>
           <ChevronLeft size={24} color={c.text} />
         </Pressable>

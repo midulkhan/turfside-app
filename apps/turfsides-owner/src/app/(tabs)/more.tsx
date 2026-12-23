@@ -175,6 +175,12 @@ function TurfCard({ v }: { v: Venue }) {
   const [notice, setNotice] = useState(PRESETS[0]!);
   const [custom, setCustom] = useState('');
   const accepting = !v.bookingPaused;
+  const [copied, setCopied] = useState(false);
+  const copyLink = () =>
+    void Clipboard.setStringAsync(v.shareUrl!).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    });
 
   const set = (paused: boolean, text?: string) =>
     pause.mutate(
@@ -192,12 +198,18 @@ function TurfCard({ v }: { v: Venue }) {
           <Pressable
             accessibilityRole="button"
             accessibilityHint="Copies the share link"
-            onPress={() => v.shareUrl && void Clipboard.setStringAsync(v.shareUrl)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 28 }}>
-            <T size={13} color={c.dim}>
+            disabled={!v.shareUrl}
+            onPress={copyLink}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 }}>
+            <T size={13} color={c.dim} style={{ flexShrink: 1 }}>
               {[v.ref, v.shareUrl?.replace(/^https?:\/\//, '')].filter(Boolean).join(' · ')}
             </T>
-            {v.shareUrl ? <Copy size={13} color={c.dim} /> : null}
+            {v.shareUrl ? <Copy size={14} color={copied ? c.limeText : c.dim} /> : null}
+            {copied ? (
+              <T size={13} weight="semibold" color={c.limeText}>
+                Link copied
+              </T>
+            ) : null}
           </Pressable>
         ) : null}
       </View>

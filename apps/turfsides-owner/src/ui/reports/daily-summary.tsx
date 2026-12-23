@@ -68,7 +68,7 @@ export function DailySummary() {
         <Arrow dir="right" disabled={offset >= 0} onPress={() => setOffset((o) => Math.min(0, o + 1))} />
       </View>
 
-      {sum.error ? (
+      {sum.error && !s ? (
         <ErrorNote error={sum.error} onRetry={() => void sum.refetch()} />
       ) : !s ? (
         <Loading />

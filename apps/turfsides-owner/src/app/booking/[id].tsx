@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Copy, ExternalLink, Mail, Phone } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 
@@ -20,7 +20,7 @@ import { ApiError, type Booking } from '@/api/types';
 import { localPhone } from '@/lib/customers';
 import { newIdempotencyKey } from '@/lib/ids';
 import { dhakaDateTime, taka } from '@/lib/format';
-import { Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, T } from '@/ui/kit';
+import { Badge, Button, Card, ErrorNote, Field, Header, KeyboardScreen, Loading, Sheet, T } from '@/ui/kit';
 import { statusLabel, statusTone, TimesList } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -57,6 +57,7 @@ export default function BookingDetail() {
   /** The key for a collection whose answer hasn't come back, and what it asked for. */
   const collectKey = useRef<{ key: string; ask: string } | null>(null);
   const staff = useIsStaff();
+  const page = useRef<ScrollViewInstance>(null);
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState('');
   const [msg, setMsg] = useState<{ tone: 'lime' | 'orange'; text: string } | null>(null);
@@ -74,8 +75,13 @@ export default function BookingDetail() {
   const app = b.source !== 'walkin';
   const partial = app && b.payment?.mode === 'partial' && b.payment.dueAtVenue > 0;
   const canCheckIn = b.status === 'confirmed' || b.status === 'completed';
-  const done = (text: string) => setMsg({ tone: 'lime', text });
-  const fail = (e: Error) => setMsg({ tone: 'orange', text: e.message });
+  // The answer shows near the top, and most buttons are further down: go up to it.
+  const say = (tone: 'lime' | 'orange', text: string) => {
+    setMsg({ tone, text });
+    page.current?.scrollTo({ y: 0, animated: true });
+  };
+  const done = (text: string) => say('lime', text);
+  const fail = (e: Error) => say('orange', e.message);
   const collectNow = (a: { amount?: number; due?: number }, ok: (r: Booking) => void) => {
     // A retry of the same collection keeps its key; a different amount is a new collection (the
     // balance it sends then stops it if the first one did go through).
@@ -98,9 +104,11 @@ export default function BookingDetail() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Booking details" />
       <ScrollView
+        ref={page}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 28, gap: 14 }}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}>
         <View style={{ gap: 6 }}>
@@ -280,7 +288,9 @@ export default function BookingDetail() {
             <T size={12} color={c.dim} align="center">
               {app
                 ? 'The player shows this QR from their ticket. Scan it to check them in.'
-                : 'This QR is on the ticket we emailed the customer.'}
+                : b.customer.email
+                  ? 'This QR is on the ticket we emailed the customer.'
+                  : 'No email for this customer. Send them the ticket link instead.'}
             </T>
             {t.data ? (
               <View style={{ flexDirection: 'row', gap: 8, alignSelf: 'stretch' }}>
@@ -298,7 +308,10 @@ export default function BookingDetail() {
                   label={copied ? 'Copied' : 'Copy link'}
                   icon={(fg) => <Copy size={16} color={fg} />}
                   style={{ flex: 1 }}
-                  onPress={() => void Clipboard.setStringAsync(t.data!.url).then(() => setCopied(true))}
+                  onPress={() => void Clipboard.setStringAsync(t.data!.url).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2500);
+                  })}
                 />
               </View>
             ) : null}
@@ -314,8 +327,8 @@ export default function BookingDetail() {
               ) : (
                 <T size={12} color={c.dim} align="center">
                   {staff
-                    ? 'No email for this customer, so the ticket can’t be emailed. Ask the owner to add it.'
-                    : 'Tap Edit below to add the customer’s email, then send them the ticket.'}
+                    ? 'To email it instead, ask the owner to add their email.'
+                    : 'To email it instead, tap Edit below and add their email.'}
                 </T>
               )
             ) : null}
@@ -400,7 +413,7 @@ export default function BookingDetail() {
           />
         </View>
       </Sheet>
-    </View>
+    </KeyboardScreen>
   );
 }
 
@@ -450,7 +463,7 @@ function IconButton({ label, onPress, children }: { label: string; onPress: () =
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+      style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
       {children}
     </Pressable>
   );

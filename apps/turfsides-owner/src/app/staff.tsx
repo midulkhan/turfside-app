@@ -99,9 +99,9 @@ export default function Staff() {
           />
         </Card>
 
-        {list.isLoading ? (
+        {list.isPending ? (
           <Loading />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
         ) : list.data?.length ? (
           <Card style={{ gap: 14 }}>

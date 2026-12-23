@@ -30,7 +30,7 @@ export default function Reviews() {
         {venues.length > 1 ? <TurfPicker /> : null}
         {q.isPending ? (
           <Loading />
-        ) : q.error ? (
+        ) : q.error && !q.data ? (
           <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
         ) : (
           <>

@@ -37,9 +37,10 @@ export function useWide() {
   return usePageWidth() >= WIDE;
 }
 
-/** Session tickets across: 2 on a phone, 3 or 4 on a tablet. */
+/** Session tickets across: 2 on a phone (1 when it's very narrow, or times get cut off), 3 or 4 on a tablet. */
 export function useTicketGrid(): number {
   const width = usePageWidth();
+  if (width < 350) return 1;
   if (width < WIDE) return 2;
   return width < ROOMY ? 3 : 4;
 }

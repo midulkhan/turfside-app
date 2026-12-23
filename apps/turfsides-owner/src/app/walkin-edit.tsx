@@ -3,9 +3,9 @@ import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useBooking, useDaySheet, useEditWalkin } from '@/api/queries';
+import { useBooking, useConfig, useDaySheet, useEditWalkin } from '@/api/queries';
 import type { Booking } from '@/api/types';
-import { addDays, clock, dayNum, shortDay, taka, todayDhaka, validBdPhone, validEmail, weekdayShort } from '@/lib/format';
+import { addDays, clock, dayNum, onCalendar, shortDay, taka, todayDhaka, validBdPhone, validEmail, weekdayShort } from '@/lib/format';
 import { Button, Card, ErrorNote, Field, goBack, Header, Loading, T, KeyboardScreen } from '@/ui/kit';
 import { useLeaveGuard } from '@/ui/leave-guard';
 import { useTheme } from '@/ui/theme';
@@ -51,12 +51,13 @@ function Form({ b }: { b: Booking }) {
       ),
     [sheet.data, b.id, b.day, day],
   );
-  // Today and the next three weeks; a booking already in the past keeps its own day at the front.
+  const horizon = useConfig().data?.horizonDays ?? 60;
+  // Every day that can be booked; a booking already in the past keeps its own day at the front.
   const days = useMemo(() => {
     const today = todayDhaka();
-    const ahead = Array.from({ length: 21 }, (_, i) => addDays(today, i));
+    const ahead = Array.from({ length: horizon + 1 }, (_, i) => addDays(today, i));
     return b.day < today ? [b.day, ...ahead] : ahead;
-  }, [b.day]);
+  }, [b.day, horizon]);
   // Open the day strip at the booking's day (two days of context before it).
   const strip = useRef<ScrollViewInstance>(null);
   const placed = useRef(false);
@@ -67,30 +68,36 @@ function Form({ b }: { b: Booking }) {
     if (i > 0) strip.current?.scrollTo({ x: Math.max(0, i - 2) * 54, animated: false });
   };
 
-  const amountNum = Number(amount.replace(/[, ]/g, ''));
+  // Emptied isn't zero: ask for the amount.
+  const amountNum = amount.trim() === '' ? NaN : Number(amount.replace(/[, ]/g, ''));
+  const mail = email.trim();
   const problem =
     name.trim().length < 2
       ? 'Enter the customer’s name.'
       : !validBdPhone(phone)
         ? 'Enter a Bangladesh mobile number, like 01712345678.'
-        : !validEmail(email.trim())
-          ? 'Enter the customer’s email. Their ticket goes there.'
-          : !Number.isFinite(amountNum) || amountNum < 0
-            ? 'Enter the amount in taka.'
-            : null;
+        : mail && !validEmail(mail)
+          ? 'Check the customer’s email.'
+          : !mail && b.customer.email
+            ? 'The email can be changed, but not removed.'
+            : !Number.isFinite(amountNum) || amountNum < 0
+              ? 'Enter the amount in taka.'
+              : start < 0
+                ? `Pick a time on ${shortDay(day)}, or go back to ${shortDay(b.day)}.`
+                : null;
 
   // Only what changed; moving sends day and start together.
   const body: Parameters<typeof edit.mutate>[0]['body'] = {};
   if (name.trim() !== b.customer.name) body.guestName = name.trim();
   if (phone.trim() !== (b.customer.phone ?? '')) body.guestPhone = phone.trim();
   if (email.trim() !== (b.customer.email ?? '')) body.guestEmail = email.trim();
-  if (amountNum !== b.amount) body.amount = amountNum;
+  if (Number.isFinite(amountNum) && amountNum !== b.amount) body.amount = amountNum;
   if (note.trim() !== (b.note ?? '')) body.note = note.trim();
   if (day !== b.day || start !== b.start) {
     body.day = day;
     body.start = start;
   }
-  const changed = Object.keys(body).length > 0;
+  const changed = Object.keys(body).length > 0 || amount.trim() !== String(b.amount);
   const leave = useLeaveGuard(changed && !edit.isPending, { title: 'Discard changes?', message: 'You have changes that aren’t saved.' });
 
   const save = () => {
@@ -102,11 +109,11 @@ function Form({ b }: { b: Booking }) {
 
   return (
     <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title="Edit walk-in" subtitle={`${b.code} · ${shortDay(b.day)}, ${clock(b.start)}`} />
+      <Header title="Edit walk-in" subtitle={`${b.code} · ${shortDay(onCalendar(b).day)}, ${clock(b.start)}`} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24, gap: 14 }} keyboardShouldPersistTaps="handled">
         <Field label="Customer name" value={name} onChangeText={setName} autoCapitalize="words" />
         <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
-        <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Their ticket (QR code) is emailed here." />
+        <Field label={b.customer.email ? 'Email' : 'Email (optional)'} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" hint="Their ticket (QR code) is emailed here." />
         <Field label="Amount charged" value={amount} onChangeText={setAmount} keyboardType="number-pad" hint={several ? 'For the whole ticket (every time on it). This is what counts in your revenue.' : 'This is what counts in your revenue.'} />
         <Field label="Note" value={note} onChangeText={setNote} placeholder="Visible only to you" maxLength={300} />
 
@@ -211,7 +218,7 @@ function Form({ b }: { b: Booking }) {
       </ScrollView>
       <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.card }}>
         <Button kind="outline" label="Cancel" style={{ flex: 1 }} onPress={goBack} />
-        <Button label="Save changes" style={{ flex: 1 }} loading={edit.isPending} disabled={start < 0} onPress={save} />
+        <Button label="Save changes" style={{ flex: 1 }} loading={edit.isPending} onPress={save} />
       </View>
     </KeyboardScreen>
   );

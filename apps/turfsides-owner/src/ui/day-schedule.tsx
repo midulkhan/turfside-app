@@ -1,12 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
-import { Lock, Plus } from 'lucide-react-native';
+import { Lock, Plus, ScanLine } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, useWindowDimensions, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDaySheet, useIsStaff } from '@/api/queries';
 import { useVenue } from '@/api/venue';
-import { addDays, longDay, todayDhaka } from '@/lib/format';
+import { addDays, longDay } from '@/lib/format';
 import { Button, Empty, ErrorNote, Loading, T } from '@/ui/kit';
 import { AppHeader, LiveChip, MoneySplit } from '@/ui/parts';
 import { WeekStrip } from '@/ui/week-strip';
@@ -15,13 +15,14 @@ import { SessionTimeline, useSessionActions } from '@/ui/session-row';
 import { setQuickDay } from '@/ui/quick-actions';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
+import { useToday } from '@/lib/use-today';
 
 /**
  * The day sheet of one turf (design: "Today"): the light header with the day's numbers, Walk-in
  * and Close time, a sticky day strip, then every session. `lead` replaces the turf pill in the
  * header (the Schedule page's back button + turf); `footer` goes under the sessions.
- * `quickActions`: Home, where the owner's + in the tab bar has Walk-in and Close time instead of
- * the buttons (it opens them on the day shown here). Staff have no +, so they get Walk-in here.
+ * `quickActions`: Home, with Walk-in and Scan ticket as buttons; the owner's + in the tab bar has the
+ * rest and opens them on the day shown here.
  */
 export function DaySchedule({
   lead,
@@ -38,13 +39,18 @@ export function DaySchedule({
 }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const today = todayDhaka();
+  const today = useToday();
   const [day, setDay] = useState(initialDay && /^\d{4}-\d{2}-\d{2}$/.test(initialDay) ? initialDay : today);
-  const { venue } = useVenue();
+  // Left open past midnight: a page on Today moves to the new day.
+  const [lastToday, setLastToday] = useState(today);
+  if (lastToday !== today) {
+    setLastToday(today);
+    if (day === lastToday) setDay(today);
+  }
+  const { venue, venues } = useVenue();
   const q = useDaySheet(venue?.id, day);
   const pull = usePullToRefresh(() => (onRefresh?.(), q.refetch()));
   const staff = useIsStaff();
-  const buttons = !quickActions || staff;
   useFocusEffect(
     useCallback(() => {
       if (!quickActions) return;
@@ -84,7 +90,8 @@ export function DaySchedule({
 
   const { closeOne, reopenNow } = useSessionActions(day);
 
-  const openCount = sheet?.sessions.filter((s) => s.status === 'available' && !s.past).length ?? 0;
+  // The side menu (tablets) has its own Walk-in and Scan.
+  const row = !(side && (quickActions || staff));
   // A hold running out writes nothing (no realtime event): reload the day when the earliest one ends.
   const nextHoldEnd =
     sheet?.sessions.reduce<number | null>(
@@ -102,7 +109,8 @@ export function DaySchedule({
       inset={false}
       lead={lead}
       allTurfs={false}
-      eyebrow={longDay(day)}
+      // On a tablet the menu can say "All turfs"; a day sheet is always one turf's, so name it.
+      eyebrow={side && venue && venues.length > 1 ? `${longDay(day)} · ${venue.name}` : longDay(day)}
       title={
         day === today
           ? 'Today'
@@ -126,7 +134,7 @@ export function DaySchedule({
         ref={listRef}
         style={{ flex: 1 }}
         // The day strip: 3rd child, or 2nd when the button row is left out (the owner's Home).
-        stickyHeaderIndices={[buttons ? 2 : 1]}
+        stickyHeaderIndices={[row ? 2 : 1]}
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={c.dim} />}>
         <View>
@@ -139,38 +147,37 @@ export function DaySchedule({
           )}
         </View>
 
-        {/* Staff can add walk-ins but not close time (owner only). The side menu has its own Walk-in button. */}
-        {!buttons || (side && (quickActions || staff)) ? null : quickActions || staff ? (
+        {/* The everyday jobs, one tap from here. Staff can't close time (owner only) and have Scan in the tab bar. */}
+        {row ? (
           <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
             <Button
               small
               label="Walk-in"
-              icon={(fg) => <Plus size={15} color={fg} />}
-              style={{ flex: 1, minHeight: 36 }}
-              disabled={!openCount}
-              onPress={() => router.push({ pathname: '/walkin', params: { day } })}
+              icon={(fg) => <Plus size={16} color={fg} />}
+              style={{ flex: 1, minHeight: 46 }}
+              onPress={() => router.push({ pathname: '/walkin', params: { day: day < today ? today : day } })}
             />
+            {staff ? null : quickActions ? (
+              <Button
+                small
+                kind="outline"
+                label="Scan ticket"
+                icon={(fg) => <ScanLine size={16} color={fg} />}
+                style={{ flex: 1, minHeight: 46 }}
+                onPress={() => router.navigate('/scan')}
+              />
+            ) : (
+              <Button
+                small
+                kind="outline"
+                label="Close time"
+                icon={(fg) => <Lock size={15} color={fg} />}
+                style={{ flex: 1, minHeight: 46 }}
+                onPress={() => router.push({ pathname: '/close-time', params: { day: day < today ? today : day } })}
+              />
+            )}
           </View>
-        ) : (
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
-            <Button
-              small
-              label="Walk-in"
-              icon={(fg) => <Plus size={15} color={fg} />}
-              style={{ flex: 1, minHeight: 36 }}
-              disabled={!openCount}
-              onPress={() => router.push({ pathname: '/walkin', params: { day } })}
-            />
-            <Button
-              small
-              kind="outline"
-              label="Close time"
-              icon={<Lock size={14} color={c.text} />}
-              style={{ flex: 1, minHeight: 36 }}
-              onPress={() => router.push({ pathname: '/close-time', params: { day } })}
-            />
-          </View>
-        )}
+        ) : null}
 
         {/* Sticky: stays at the top while the sessions scroll under it. */}
         <View onLayout={(e) => (stripH.current = e.nativeEvent.layout.height)}>

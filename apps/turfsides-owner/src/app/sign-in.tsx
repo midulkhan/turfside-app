@@ -119,7 +119,7 @@ export default function SignIn() {
             <IconTile>
               <Mail size={22} color={icon} />
             </IconTile>
-            <AuthTitle title="Welcome back" sub="Enter your email. We’ll send you a 6-digit code to sign in." />
+            <AuthTitle title="Welcome back" sub="Enter your email. We’ll send you a 6-digit code to sign in." />
             <View style={{ gap: 12 }}>
               {notice ? <ErrorText error={notice} /> : null}
               <AuthInput

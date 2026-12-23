@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import * as api from '@/api/client';
+import { validBdPhone } from '@/lib/format';
 import { useSession } from '@/api/session';
 import { ApiError } from '@/api/types';
 import {
@@ -83,7 +84,7 @@ export default function SignUp() {
     if (step === 'details') {
       if (form.name.trim().length < 2) return fail(new Error('Enter your name.'));
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return fail(new Error('Enter a valid email address.'));
-      if (form.phone.replace(/\D/g, '').length < 10) return fail(new Error('Enter your mobile number.'));
+      if (!validBdPhone(form.phone)) return fail(new Error('Enter a Bangladesh mobile number, like 01712345678.'));
       setBusy(true);
       try {
         const r = await startSignup();

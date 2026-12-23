@@ -90,7 +90,7 @@ export default function Walkin() {
     sessions: count === 0 ? 'Pick at least one open session.' : null,
     name: name.trim().length < 2 ? 'Enter the customer’s name.' : null,
     phone: !validBdPhone(phone) ? 'Enter a Bangladesh mobile number, like 01712345678.' : null,
-    email: !validEmail(email) ? 'Enter their email so we can send the ticket.' : null,
+    email: email.trim() && !validEmail(email) ? 'Check the email, or leave it empty.' : null,
     amount: !Number.isFinite(amountNum) || amountNum < 0 ? 'Enter an amount in taka.' : null,
     paid:
       paidNum != null && (!Number.isFinite(paidNum) || paidNum < 0 || paidNum > (Number.isFinite(amountNum) ? amountNum : 0))
@@ -116,6 +116,17 @@ export default function Walkin() {
   };
 
   const toggle = (start: number) => {
+    // Say why a tap does nothing at the limits.
+    const had = picks[day] ?? [];
+    setError(
+      had.includes(start)
+        ? null
+        : had.length >= 8
+          ? 'Up to 8 sessions a day on one booking.'
+          : !had.length && pickDays.length >= MAX_DAYS
+            ? `Up to ${MAX_DAYS} dates on one booking.`
+            : null,
+    );
     setPicks((p) => {
       const had = p[day] ?? [];
       const next = had.includes(start) ? had.filter((x) => x !== start) : had.length >= 8 ? had : [...had, start];
@@ -156,7 +167,7 @@ export default function Walkin() {
           moreDays: rest.length ? rest : undefined,
           guestName: name.trim(),
           guestPhone: phone.trim(),
-          guestEmail: email.trim(),
+          guestEmail: email.trim() || undefined,
           amount: custom ? amountNum : undefined, // left out = the listed price
           note: note.trim() || undefined,
           repeatWeeks: weeks > 1 ? weeks : undefined,
@@ -309,14 +320,14 @@ export default function Walkin() {
               }}>
               <Field
                 inputRef={emailInput}
-                label="Email"
+                label="Email (optional)"
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoComplete="email"
                 placeholder="name@example.com"
-                hint="Their ticket (QR code) is emailed here."
+                hint="We email them the ticket. No email? Share the ticket link after booking."
                 error={tried ? problems.email : null}
               />
             </View>
@@ -369,7 +380,7 @@ export default function Walkin() {
                 ) : null}
               </View>
               <T size={12} color={c.dim}>
-                Tell the customer you’re saving their name and phone for this booking. If this phone or email has a TurfSides account, the booking shows in their app too.
+                Tell the customer you’re saving their name and phone for this booking. If this email has a TurfSides account, the booking shows in their app too.
               </T>
             </View>
             {many ? null : (
@@ -466,7 +477,7 @@ export default function Walkin() {
         {step === 'times' ? (
               <Button label="Continue" disabled={loadingPicks} onPress={next} style={{ minHeight: 52, paddingHorizontal: 32 }} />
             ) : (
-              <Button label="Book & email ticket" loading={create.isPending} disabled={loadingPicks} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
+              <Button label={email.trim() ? 'Book & email ticket' : 'Book now'} loading={create.isPending} disabled={loadingPicks} onPress={submit} style={{ minHeight: 52, paddingHorizontal: 22 }} />
             )}
           </View>
         </KeyboardScreen>
@@ -501,11 +512,12 @@ export default function Walkin() {
       const copy = async (b: Booking) => {
         await Clipboard.setStringAsync(await linkOf(b));
         setCopied(b.id);
+        setTimeout(() => setCopied(null), 2500);
       };
 
       return (
         <View style={{ flex: 1, backgroundColor: c.bg }}>
-          <Header title="Booked" subtitle="The ticket is on its way to their email" onBack={goBack} />
+          <Header title="Booked" subtitle={bookings[0]?.customer.email ? 'The ticket is on its way to their email' : 'Share the ticket link with the customer'} onBack={goBack} />
           <ScrollView contentContainerStyle={{ padding: 20, gap: 10, paddingBottom: insets.bottom + 24 }}>
             {bookings.map((b) => (
               <Card key={b.id} style={{ gap: 10 }}>

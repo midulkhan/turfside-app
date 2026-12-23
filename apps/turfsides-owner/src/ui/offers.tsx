@@ -58,7 +58,7 @@ export function OffersTab({ onNew }: { onNew: () => void }) {
       </T>
       {list.isPending ? (
         <Loading />
-      ) : list.error ? (
+      ) : list.error && !list.data ? (
         <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
       ) : list.data.items.length ? (
         list.data.items.map((o) => <OfferCard key={o.id} o={o} />)
@@ -135,6 +135,7 @@ function OfferCard({ o }: { o: Offer }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Switch
             value={o.active}
+            disabled={update.isPending}
             onValueChange={(active) => update.mutate({ id: o.id, active }, { onError: (e) => Alert.alert('Couldn’t do that', e.message) })}
             accessibilityLabel={`Turn ${o.name} ${o.active ? 'off' : 'on'}`}
           />
@@ -318,7 +319,7 @@ export function NewOffer({ visible, onClose }: { visible: boolean; onClose: () =
             </View>
             <T size={12} color={timesOk ? c.dim : c.danger}>
               {timesOk
-                ? 'Sessions that start in this window get it. 24-hour time, e.g. 07:00 to 12:00, or 23:00 to 02:00 past midnight.'
+                ? 'Sessions that start in this window get it. It can run past midnight, like 11:00 PM to 2:00 AM.'
                 : 'Use two different times.'}
             </T>
           </View>

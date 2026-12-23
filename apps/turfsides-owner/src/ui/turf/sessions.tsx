@@ -52,14 +52,13 @@ export function Sessions(props: EditorProps) {
                   Opens
                 </T>
                 <TimeInput label="Opens" value={d.opens} onChange={(opens) => up(() => ({ opens }))} error={badTime(d.opens, !!err('opens'))} />
-                {isTime(d.opens) ? <Note text={clock(toMin(d.opens))} /> : null}
               </View>
               <View style={{ flex: 1, gap: 6 }}>
                 <T size={13} weight="medium" color={c.dim}>
                   Closes
                 </T>
                 <TimeInput label="Closes" value={d.closes} onChange={(closes) => up(() => ({ closes }))} error={badTime(d.closes, !!err('closes'))} />
-                {isTime(d.closes) ? <Note text={`${clock(toMin(d.closes))}${isTime(d.opens) && toMin(d.closes) <= toMin(d.opens) ? ' (next day)' : ''}`} /> : null}
+                {isTime(d.closes) && isTime(d.opens) && toMin(d.closes) <= toMin(d.opens) ? <Note text="The next day" /> : null}
               </View>
             </View>
           </Group>

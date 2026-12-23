@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { CalendarPlus, Mail, MessageCircle, Phone } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Linking, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ShowMore } from '@/ui/show-more';
@@ -9,7 +9,8 @@ import { useBookingsPaged, useCustomer, useSetCustomerNote } from '@/api/queries
 import type { CustomerTag } from '@/api/types';
 import { CUSTOMER_TAGS, localPhone } from '@/lib/customers';
 import { clock, initials, shortDay, taka } from '@/lib/format';
-import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, T } from '@/ui/kit';
+import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, KeyboardScreen, Loading, T } from '@/ui/kit';
+import { useLeaveGuard } from '@/ui/leave-guard';
 import { BookingRow } from '@/ui/parts';
 import { useTheme } from '@/ui/theme';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
@@ -28,6 +29,8 @@ export default function CustomerDetail() {
   // What the owner is typing; null = showing what's saved.
   const [draft, setDraft] = useState<{ note: string; tag: CustomerTag | null } | null>(null);
   const [saved, setSaved] = useState(false);
+  const unsaved = !!x && !!draft && (draft.note.trim() !== x.note || draft.tag !== x.tag);
+  useLeaveGuard(unsaved && !save.isPending, { title: 'Discard your note?', message: 'You have changes that aren’t saved.' });
 
   if (!x) {
     return (
@@ -53,7 +56,7 @@ export default function CustomerDetail() {
   ];
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding">
+    <KeyboardScreen style={{ flex: 1, backgroundColor: c.bg }}>
       <Header title="Customer" />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 28, gap: 12 }}
@@ -146,7 +149,7 @@ export default function CustomerDetail() {
                   accessibilityState={{ checked: on }}
                   onPress={() => edit({ tag: on ? null : k })}
                   style={{
-                    minHeight: 36,
+                    minHeight: 40,
                     paddingHorizontal: 14,
                     borderRadius: 999,
                     borderWidth: 1,
@@ -196,7 +199,7 @@ export default function CustomerDetail() {
         <T size={16} weight="semibold" style={{ marginTop: 4 }}>
           Bookings
         </T>
-        {bookings.isLoading ? (
+        {bookings.isPending ? (
           <Loading />
         ) : bookings.error && !bookings.data ? (
           <ErrorNote error={bookings.error} onRetry={() => void bookings.refetch()} />
@@ -213,6 +216,6 @@ export default function CustomerDetail() {
           </T>
         )}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

@@ -106,7 +106,7 @@ function Navigator({ onReady }: { onReady: () => void }) {
             {stack}
           </View>
         </View>
-        <PushManager />
+        {Platform.OS === 'web' ? null : <PushManager />}
       </LiveProvider>
     </VenueProvider>
   ) : (

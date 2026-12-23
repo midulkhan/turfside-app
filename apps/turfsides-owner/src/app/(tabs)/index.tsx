@@ -60,6 +60,8 @@ export default function Home() {
         </View>
         {latest.isPending ? (
           <Loading />
+        ) : latest.error && !latest.data ? (
+          <ErrorNote error={latest.error} onRetry={() => void latest.refetch()} />
         ) : latest.data?.items.length ? (
           // One card, rows with hairlines (like a bank's transaction list).
           <Card style={{ padding: 0, borderRadius: 20, overflow: 'hidden' }}>

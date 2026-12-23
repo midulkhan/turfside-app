@@ -13,6 +13,8 @@ export const queryClient = new QueryClient({
       // Retry once on network errors, never on 4xx.
       retry: (count, e) => e instanceof ApiError && e.code === 'network' && count < 1,
       refetchOnReconnect: true,
+      // Ask even when the phone says it's offline: the page then says so, instead of loading for ever.
+      networkMode: 'always',
     },
     mutations: { retry: 0, networkMode: 'always' },
   },
@@ -45,6 +47,10 @@ if (Platform.OS !== 'web') {
   AppState.addEventListener('change', (s) => focusManager.setFocused(s === 'active'));
   onlineManager.setEventListener((setOnline) => {
     const sub = Network.addNetworkStateListener((s) => setOnline(s.isConnected !== false));
+    // The listener only hears changes: an app opened with no connection has to ask once.
+    Network.getNetworkStateAsync()
+      .then((s) => setOnline(s.isConnected !== false))
+      .catch(() => {});
     return () => sub.remove();
   });
 }

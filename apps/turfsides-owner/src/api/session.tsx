@@ -34,7 +34,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async (why?: string) => {
     changes.current += 1;
-    api.logout().catch(() => {});
+    // Before the tokens go: the server ends this session and stops its notifications only for a request
+    // that carries the token. A slow or missing connection never holds up signing out.
+    await Promise.race([api.logout().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
     await tokens.clear();
     await clearCache();
     setUserState(null);

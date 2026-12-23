@@ -68,7 +68,7 @@ export default function Promos() {
             </T>
             {list.isPending ? (
               <Loading />
-            ) : list.error ? (
+            ) : list.error && !list.data ? (
               <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
             ) : list.data.items.length ? (
               list.data.items.map((p) => <PromoCard key={p.id} p={p} />)

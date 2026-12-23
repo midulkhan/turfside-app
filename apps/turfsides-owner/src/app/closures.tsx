@@ -42,7 +42,7 @@ export default function Closures() {
         <Button label="Close time" icon={(fg) => <Plus size={18} color={fg} />} onPress={() => router.push('/close-time')} />
         {q.isPending ? (
           <Loading />
-        ) : q.error ? (
+        ) : q.error && !q.data ? (
           <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
         ) : !list?.length ? (
           <Empty title="No closures coming up" body="Close time for maintenance, events or holidays, and players can’t book it." />

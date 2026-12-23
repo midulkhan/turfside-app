@@ -6,7 +6,7 @@ import { Alert, Pressable, View, type ViewInstance } from 'react-native';
 
 import { useRemoveBlock } from '@/api/queries';
 import type { DaySession } from '@/api/types';
-import { clock, longDay, period, taka, timeRange, toHHMM, weekdayShort } from '@/lib/format';
+import { addDays, clock, longDay, period, taka, timeRange, toHHMM, todayDhaka, weekdayShort } from '@/lib/format';
 import { lengthLabel } from '@/lib/pricing';
 import { ActionSheet, T } from '@/ui/kit';
 import { payLine } from '@/ui/parts';
@@ -186,7 +186,7 @@ export function SessionRow({
         accessibilityLabel={`Close ${clock(s.start)}`}
         hitSlop={6}
         onPress={() => onClose(s)}
-        style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
+        style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' }}>
         <Lock size={15} color={c.dim} />
       </Pressable>
     </View>
@@ -207,8 +207,9 @@ function HoldLeft({ until }: { until: number }) {
 
 // ── Tickets: the player app's slot design (time · tear line · status), for the owner ─────────────
 
-type Part = 'morning' | 'afternoon' | 'evening' | 'night';
+type Part = 'early' | 'morning' | 'afternoon' | 'evening' | 'night';
 const PARTS: { key: Part; label: string; Icon: typeof Sun }[] = [
+  { key: 'early', label: 'Early', Icon: Moon },
   { key: 'morning', label: 'Morning', Icon: Sunrise },
   { key: 'afternoon', label: 'Afternoon', Icon: Sun },
   { key: 'evening', label: 'Evening', Icon: Sunset },
@@ -216,12 +217,17 @@ const PARTS: { key: Part; label: string; Icon: typeof Sun }[] = [
 ];
 /** Same split as the player app: Morning 6–12 · Afternoon 12–5 PM · Evening 5–9 PM · Night 9 PM–6 AM. */
 function partOf(start: number): Part {
+  // Before 6 AM on this date itself (last night's late session): first on the page. The turf's own late
+  // sessions run past 1440 and stay at the end, under Night.
+  if (start < 6 * 60) return 'early';
   const m = ((start % 1440) + 1440) % 1440;
   if (m < 6 * 60 || m >= 21 * 60) return 'night';
   if (m < 12 * 60) return 'morning';
   if (m < 17 * 60) return 'afternoon';
   return 'evening';
 }
+/** "Last night", or "Late Wed" on another day's sheet. */
+const lateLabel = (bookedFor?: string | null) => (!bookedFor ? 'Early' : bookedFor === addDays(todayDhaka(), -1) ? 'Last night' : `Late ${weekdayShort(bookedFor)}`);
 const spaced = (s: number, e: number) => timeRange(s, e).replace('–', ' – ');
 
 /** One session as a ticket. Tap: open → add a walk-in or close it; booked → the booking; closed → open again. */
@@ -250,6 +256,7 @@ export function SessionTicket({ s, onPick, readOnly }: { s: DaySession; onPick: 
     closed: { fill: c.chip, stroke: c.line, fg: c.dim, sub: c.dim, dash: c.dash },
     past: { fill: c.muted, stroke: c.line, fg: c.subtle, sub: c.subtle, dash: c.dash },
   }[kind];
+  const due = !b ? 0 : walkin ? (b.balance?.due ?? 0) : b.payment?.mode === 'partial' ? b.payment.dueAtVenue : 0;
   const range = spaced(s.start, s.end);
   const size = range.length <= 15 ? 13.5 : range.length <= 17 ? 12.5 : 11.5;
 
@@ -263,6 +270,19 @@ export function SessionTicket({ s, onPick, readOnly }: { s: DaySession; onPick: 
       <T size={13} weight="semibold" color={tone.sub} numberOfLines={1}>
         {taka(s.price)} · Open
       </T>
+    ) : booked && !readOnly ? (
+      // Who's coming, and what to collect from them: what the owner needs at the gate.
+      <View style={{ alignItems: 'center', maxWidth: '100%' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
+          {s.status === 'checked_in' ? <CircleCheck size={12} color={c.limeText} /> : walkin ? <Store size={12} color={tone.sub} /> : null}
+          <T size={13} weight="semibold" color={c.text} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {b!.customer.name}
+          </T>
+        </View>
+        <T size={12} weight={due ? 'semibold' : 'regular'} color={due ? c.orange : tone.sub} numberOfLines={1}>
+          {due ? `${taka(due)} due` : s.status === 'checked_in' ? 'Checked in' : walkin ? 'Walk-in' : b!.source === 'web' ? 'Website' : 'App'}
+        </T>
+      </View>
     ) : kind === 'app' || kind === 'walkin' ? (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
         {walkin ? <Store size={12} color={tone.sub} /> : <CircleCheck size={12} color={tone.sub} />}
@@ -289,7 +309,7 @@ export function SessionTicket({ s, onPick, readOnly }: { s: DaySession; onPick: 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${range}, ${kind === 'open' ? `open, ${taka(s.price)}` : booked ? `booked by ${b!.customer.name}` : kind === 'closed' ? 'closed' : kind === 'held' ? 'being paid' : 'not booked'}`}
+      accessibilityLabel={`${range}, ${kind === 'open' ? `open, ${taka(s.price)}` : booked ? `booked by ${b!.customer.name}${due ? `, ${taka(due)} due` : ''}` : kind === 'closed' ? 'closed' : kind === 'held' ? 'being paid' : 'not booked'}`}
       disabled={readOnly || kind === 'past' || kind === 'held'}
       onPress={press}
       style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.97 : 1 }], opacity: s.past && booked ? 0.75 : 1 })}>
@@ -399,7 +419,7 @@ export function SessionTimeline({
   const closed = picked?.status === 'blocked';
   const reason = picked?.block ? (KIND[picked.block.tournamentId ? 'tournament' : picked.block.kind] ?? 'Closed') : 'Closed';
   const groups = !grouped
-    ? [{ ...PARTS[0]!, items: sessions.map((s, i) => ({ s, i })) }]
+    ? [{ ...PARTS[1]!, items: sessions.map((s, i) => ({ s, i })) }]
     : PARTS.map((p) => ({ ...p, items: sessions.map((s, i) => ({ s, i })).filter(({ s }) => partOf(s.start) === p.key) })).filter(
         (g) => g.items.length,
       );
@@ -424,7 +444,7 @@ export function SessionTimeline({
                 <View style={{ alignItems: 'center', gap: 4, paddingVertical: 8, backgroundColor: c.bg }}>
                   <g.Icon size={20} color={now ? c.limeText : c.text} strokeWidth={1.6} />
                   <T size={11.5} color={now ? c.limeText : c.dim} weight={now ? 'semibold' : 'regular'} numberOfLines={1}>
-                    {g.label}
+                    {g.key === 'early' ? lateLabel(g.items.find(({ s }) => s.bookedFor)?.s.bookedFor) : g.label}
                   </T>
                 </View>
               </View>

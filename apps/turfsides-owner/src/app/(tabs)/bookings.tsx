@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, X } from 'lucide-react-native';
+import { ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,10 +9,12 @@ import { useBookings, useIsStaff, useStats } from '@/api/queries';
 import type { Booking, BookingFilter } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { shareCsv } from '@/lib/csv';
-import { addDays, clock, dayNum, daysBetween, monthRange, monthShort, rangeLabel, relDay, shortDay, taka, todayDhaka, weekdayShort, weekStart, yearOf } from '@/lib/format';
+import { prefs } from '@/lib/storage';
+import { addDays, clock, dayNum, daysBetween, monthRange, monthShort, onCalendar, rangeLabel, relDay, shortDay, taka, weekdayShort, weekStart, yearOf } from '@/lib/format';
 import { RangeCalendar } from '@/ui/calendar';
 import { PeriodStrip, type StripItem } from '@/ui/period-strip';
 import { Button, Empty, ErrorNote, Loading, Segments, SideSheet, T } from '@/ui/kit';
+import { useToday } from '@/lib/use-today';
 import { useWide } from '@/ui/page';
 import { AppHeader, BookingRow, SummaryCard, sourceLabel } from '@/ui/parts';
 import { font, useTheme } from '@/ui/theme';
@@ -87,11 +89,14 @@ function stripItems(p: Period, today: string): { items: StripItem[]; width: numb
   return null;
 }
 
-// The newest booking (the one made last) is always on top, older ones below it.
-function filterFor(p: Period, range: Range): BookingFilter {
-  if (p === 'upcoming') return { status: 'upcoming', sort: 'created_desc' };
-  if (p === 'all') return { sort: 'created_desc' };
-  return { from: range.from, to: range.to, sort: 'created_desc' };
+/** 'new': the booking made last on top. 'time': in the order they're played, under a heading per day. */
+type Order = 'new' | 'time';
+const ORDER_KEY = 'ts.owner.bookings.order';
+function filterFor(p: Period, range: Range, order: Order): BookingFilter {
+  const sort = order === 'new' ? 'created_desc' : p === 'upcoming' || p === 'today' ? 'day_asc' : 'day_desc';
+  if (p === 'upcoming') return { status: 'upcoming', sort };
+  if (p === 'all') return { sort };
+  return { from: range.from, to: range.to, sort };
 }
 
 export default function Bookings() {
@@ -99,10 +104,25 @@ export default function Bookings() {
   const insets = useSafeAreaInsets();
   const wide = useWide();
   const { filterId, selected, venues } = useVenue();
-  const today = todayDhaka();
+  const today = useToday();
   // Applied filters, and the copy the filter sheet edits until "Show bookings".
   const [applied, setApplied] = useState<Filters>({ period: 'upcoming', status: 'all', source: 'all', range: startRange('today', today) });
   const { period, status, source, range } = applied;
+  // Left open past midnight: a list that starts or ends at today moves on with it.
+  const [lastToday, setLastToday] = useState(today);
+  if (lastToday !== today) {
+    setLastToday(today);
+    if (keyOf(range) === keyOf(startRange(period, lastToday))) setApplied({ ...applied, range: startRange(period, today) });
+  }
+  const [order, setOrder] = useState<Order>('new');
+  useEffect(() => {
+    prefs.get(ORDER_KEY).then((v) => v === 'time' && setOrder('time')).catch(() => {});
+  }, []);
+  const flipOrder = () => {
+    const next = order === 'new' ? 'time' : 'new';
+    setOrder(next);
+    void prefs.set(ORDER_KEY, next).catch(() => {});
+  };
   const [open, setOpen] = useState(false);
   // The pull-to-refresh spinner only for a pull, not every time a filter or search reloads the list.
   const [pulling, setPulling] = useState(false);
@@ -131,7 +151,7 @@ export default function Bookings() {
     return () => clearTimeout(t);
   }, [text]);
 
-  const base = filterFor(period, range);
+  const base = filterFor(period, range, order);
   // A status choice narrows the period's list (Upcoming already means "not played yet").
   // With Upcoming, another status (Checked in, Cancelled…) keeps to today on, not every past one.
   const narrowed = period === 'upcoming' && status !== 'all' && status !== 'upcoming' ? { from: today } : {};
@@ -147,10 +167,17 @@ export default function Bookings() {
 
   const total = list.data?.pages[0]?.total ?? 0;
   const sections = useMemo(() => {
+    const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+    // Newest first jumps between days, so each row carries its own day instead of a heading.
+    if (order === 'new') return items.length ? [{ day: '', title: '', data: items }] : [];
     const by = new Map<string, Booking[]>();
-    for (const b of list.data?.pages.flatMap((p) => p.items) ?? []) by.set(b.day, [...(by.get(b.day) ?? []), b]);
+    // The calendar day it's played: Friday's 1:00 AM session is on Saturday, like in the booking itself.
+    for (const b of items) {
+      const d = onCalendar(b).day;
+      by.set(d, [...(by.get(d) ?? []), b]);
+    }
     return [...by.entries()].map(([day, data]) => ({ day, title: relDay(day, today) === shortDay(day) ? shortDay(day) : `${relDay(day, today)} · ${shortDay(day)}`, data }));
-  }, [list.data, today]);
+  }, [list.data, today, order]);
 
   // "Export page (CSV)": the bookings loaded so far, same columns as the website.
   const exportCsv = () => {
@@ -323,7 +350,18 @@ export default function Bookings() {
             {venues.length > 1 ? ` · ${selected === 'all' ? 'all turfs' : (venues.find((v) => v.id === selected)?.name ?? '')}` : ''}
             {list.isFetching && !list.isPending ? ' · updating…' : ''}
           </T>
-          <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" hitSlop={6} onPress={exportCsv} disabled={!total} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 32, opacity: total ? 1 : 0.4 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Order: ${order === 'new' ? 'newest booking first' : 'by play time'}. Change`}
+            hitSlop={4}
+            onPress={flipOrder}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 40 }}>
+            <ArrowUpDown size={15} color={c.text} />
+            <T size={12} weight="semibold">
+              {order === 'new' ? 'Newest first' : 'By play time'}
+            </T>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" hitSlop={6} onPress={exportCsv} disabled={!total} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 40, marginLeft: 6, opacity: total ? 1 : 0.4 }}>
             <Download size={15} color={c.dim} />
             <T size={12} weight="semibold" color={c.dim}>
               Export
@@ -357,14 +395,14 @@ export default function Bookings() {
             }}
           />
         }
-        renderSectionHeader={({ section }) => (
+        renderSectionHeader={({ section }) => !section.title ? <View style={{ height: 8 }} /> : (
           <T size={13} weight="semibold" color={c.dim} style={{ marginTop: 14, marginBottom: 8, marginHorizontal: 16 }}>
             {section.title}
           </T>
         )}
         renderItem={({ item }) => (
           <View style={{ marginBottom: 8, marginHorizontal: 16 }}>
-            <BookingRow b={item} showVenue={selected === 'all' && venues.length > 1} />
+            <BookingRow b={item} showDay={order === 'new'} showVenue={selected === 'all' && venues.length > 1} />
           </View>
         )}
         ListEmptyComponent={

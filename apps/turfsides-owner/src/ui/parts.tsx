@@ -9,10 +9,11 @@ import type { Booking, BookingStatus, EarningEntry } from '@/api/types';
 import { useVenue } from '@/api/venue';
 import { fromPoisha, onCalendar, relDay, shortDay, taka, takaShort, timeRange, timesLabel } from '@/lib/format';
 import { lengthLabel } from '@/lib/pricing';
+import { useOnline } from '@/lib/use-online';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Card, goBack, Sheet, T } from './kit';
+import { Card, goBack, OfflineNote, Sheet, T } from './kit';
 import { BellButton, SearchButton } from '@/ui/header-buttons';
 import { useSide } from '@/ui/page';
 import { useTheme } from './theme';
@@ -121,12 +122,14 @@ export function TurfPicker({ onDark, allowAll = true, label, big, pill }: { onDa
 /** "● Live" (socket joined), "Connecting", or "Auto-refresh" (polling every 20 s). */
 export function LiveChip({ onDark }: { onDark?: boolean }) {
   const { c } = useTheme();
-  const state = useLive();
+  const online = useOnline();
+  const live = useLive();
+  const state = online ? live : 'offline';
   const color = state === 'live' ? (onDark ? c.lime : c.limeText) : onDark ? c.heroDim : c.dim;
-  const label = state === 'live' ? 'Live' : state === 'connecting' ? 'Connecting' : 'Auto-refresh';
+  const label = state === 'live' ? 'Live' : state === 'connecting' ? 'Connecting' : state === 'offline' ? 'Offline' : 'Auto-refresh';
   return (
     <View
-      accessibilityLabel={state === 'live' ? 'Live: bookings from the app appear here instantly' : state === 'polling' ? 'Refreshing every 20 seconds' : 'Connecting to live updates'}
+      accessibilityLabel={state === 'live' ? 'Live: bookings from the app appear here instantly' : state === 'polling' ? 'Refreshing every 20 seconds' : state === 'offline' ? 'No internet connection' : 'Connecting to live updates'}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: onDark ? c.heroRaised : c.chip, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 }}
     >
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />
@@ -289,6 +292,7 @@ export function AppHeader({
   const insets = useSafeAreaInsets();
   const side = useSide() && !lead; // the turf switcher is in the side menu: title and buttons share a row
   return (
+    <>
     <View style={{ paddingTop: (inset ? insets.top : 0) + (side ? 14 : 8), paddingHorizontal: 16, paddingBottom: 12, gap: 16 }}>
       {side ? null : (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -313,6 +317,8 @@ export function AppHeader({
         {side ? <BellButton /> : null}
       </View>
     </View>
+    <OfflineNote />
+    </>
   );
 }
 
@@ -366,7 +372,9 @@ export function MoneySplit({ sheet, label = 'today' }: { sheet?: import('@/api/t
   let walkN = 0;
   for (const s of sheet?.sessions ?? []) {
     const b = s.booking;
-    if (!b || seen.has(b.id) || !(s.status === 'booked' || s.status === 'checked_in')) continue;
+    // Last night's session that ran past midnight is on this sheet too, but its money is yesterday's
+    // (the server's total leaves it out).
+    if (!b || s.bookedFor || seen.has(b.id) || !(s.status === 'booked' || s.status === 'checked_in')) continue;
     seen.add(b.id);
     if (b.source === 'walkin') {
       walk += b.amount;
@@ -383,9 +391,9 @@ export function MoneySplit({ sheet, label = 'today' }: { sheet?: import('@/api/t
   const appLen = sum ? (app / sum) * C : 0;
   const walkLen = sum ? (walk / sum) * C : 0;
   const rows = [
-    { key: 'app', label: 'App', n: appN, value: taka(app), color: appColor, ring: false },
-    { key: 'walk', label: 'Walk-in', n: walkN, value: taka(walk), color: c.lime, ring: false },
-    { key: 'open', label: 'Open', n: null, value: String(sheet?.summary.available ?? 0), color: c.card, ring: true },
+    { key: 'app', label: 'App', n: sheet ? appN : null, value: sheet ? taka(app) : '–', color: appColor, ring: false },
+    { key: 'walk', label: 'Walk-in', n: sheet ? walkN : null, value: sheet ? taka(walk) : '–', color: c.lime, ring: false },
+    { key: 'open', label: 'Open', n: null, value: sheet ? String(sheet.summary.available) : '–', color: c.card, ring: true },
     ...(sheet?.summary.blocked ? [{ key: 'closed', label: 'Closed', n: null, value: String(sheet.summary.blocked), color: c.bar, ring: false }] : []),
   ];
   return (

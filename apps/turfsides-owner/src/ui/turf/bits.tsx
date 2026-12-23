@@ -1,11 +1,12 @@
 import { Plus, Trash2 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 
 import type { Weekday } from '@/api/types';
-import { DAY_SHORT, WEEKDAYS, normalizeTime, type Draft, type FieldKey, type Section } from '@/lib/pricing';
+import { DAY_SHORT, WEEKDAYS, type Draft, type FieldKey, type Section } from '@/lib/pricing';
 import { Card, T } from '@/ui/kit';
 import { font, useTheme } from '@/ui/theme';
+import { TimeField } from '@/ui/time-field';
 
 
 /** One editor section: a card with its title and help line. */
@@ -131,39 +132,9 @@ export function Input({ error, bare, style, ...rest }: TextInputProps & { error?
   );
 }
 
-/** "HH:MM" text field: tidies "6" → "06:00" and "1930" → "19:30" when you leave it. */
-export function TimeInput({
-  value,
-  onChange,
-  error,
-  label,
-  style,
-  bare,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  error?: boolean;
-  label: string;
-  style?: StyleProp<TextStyle>;
-  bare?: boolean;
-}) {
-  return (
-    <Input
-      bare={bare}
-      accessibilityLabel={label}
-      value={value}
-      onChangeText={onChange}
-      onBlur={() => {
-        const n = normalizeTime(value);
-        if (n !== value) onChange(n);
-      }}
-      placeholder="HH:MM"
-      keyboardType="numbers-and-punctuation"
-      maxLength={5}
-      error={error}
-      style={[{ textAlign: 'center', minWidth: bare ? 0 : 72, fontVariant: ['tabular-nums'] }, style]}
-    />
-  );
+/** A time in an editor row, picked by tapping (the label is written beside it). */
+export function TimeInput({ value, onChange, error, label, style, bare }: { value: string; onChange: (v: string) => void; error?: boolean; label: string; style?: StyleProp<ViewStyle>; bare?: boolean }) {
+  return <TimeField hideLabel bare={bare} label={label} value={value} onChange={onChange} error={error} style={style} />;
 }
 
 /** Taka input with a ৳ prefix. */
@@ -223,7 +194,7 @@ export function RemoveButton({ label, onPress }: { label: string; onPress: () =>
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
-      style={({ pressed }) => ({ width: 32, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.5 : 1 })}
+      style={({ pressed }) => ({ width: 36, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.5 : 1 })}
     >
       <Trash2 size={19} color={c.danger} />
     </Pressable>
@@ -299,7 +270,7 @@ export type EditorProps = {
 
 // ── Time range + price row: [ 06:00 – 07:00 | ৳ price ] 🗑 ─────────────────────
 // The three fields share one bordered strip; the trash icon sits outside it.
-const RANGE_TIME = 60;
+const RANGE_TIME = 66;
 const RANGE_DASH = 14;
 const RANGE_TRASH = 36;
 
@@ -358,11 +329,11 @@ export function RangePriceRow({
           overflow: 'hidden',
         }}
       >
-        <TimeInput bare label={labels.start} value={start} onChange={(v) => onChange({ start: v })} style={{ width: RANGE_TIME, height: 44 }} />
+        <TimeInput bare label={labels.start} value={start} onChange={(v) => onChange({ start: v })} style={{ width: RANGE_TIME }} />
         <T size={14} color={c.subtle} style={{ width: RANGE_DASH, textAlign: 'center' }}>
           –
         </T>
-        <TimeInput bare label={labels.end} value={end} onChange={(v) => onChange({ end: v })} style={{ width: RANGE_TIME, height: 44 }} />
+        <TimeInput bare label={labels.end} value={end} onChange={(v) => onChange({ end: v })} style={{ width: RANGE_TIME }} />
         <View style={{ width: 1, alignSelf: 'stretch', marginVertical: 10, backgroundColor: c.line }} />
         <T size={15} color={c.dim} style={{ paddingLeft: 12, paddingRight: 4 }}>
           ৳

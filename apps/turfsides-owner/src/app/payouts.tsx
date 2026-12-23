@@ -75,7 +75,7 @@ export default function Payouts() {
         {tab === 'next' ? (
           pending.isPending ? (
             <Loading />
-          ) : pending.error ? (
+          ) : pending.error && !pending.data ? (
             <ErrorNote error={pending.error} onRetry={() => void pending.refetch()} />
           ) : pending.data?.items.length ? (
             <>
@@ -91,7 +91,7 @@ export default function Payouts() {
           )
         ) : paid.isPending ? (
           <Loading />
-        ) : paid.error ? (
+        ) : paid.error && !paid.data ? (
           <ErrorNote error={paid.error} onRetry={() => void paid.refetch()} />
         ) : paid.data?.items.length ? (
           paid.data.items

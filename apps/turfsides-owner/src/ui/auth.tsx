@@ -350,7 +350,7 @@ export function CodeInput({ value, onChange, onComplete, invalid, disabled }: { 
   const shake = useShake(invalid);
   return (
     <Animated.View style={[{ alignItems: 'center' }, shake]}>
-      <Pressable accessibilityLabel="6-digit code" onPress={() => ref.current?.focus()} style={{ flexDirection: 'row', gap: 8 }}>
+      <Pressable accessibilityLabel="6-digit code" onPress={() => ref.current?.focus()} style={{ flexDirection: 'row', gap: 8, width: '100%', maxWidth: 328 }}>
         {Array.from({ length: 6 }, (_, i) => {
           const ch = value[i];
           const active = focus && (i === value.length || (i === 5 && value.length === 6));
@@ -358,7 +358,7 @@ export function CodeInput({ value, onChange, onComplete, invalid, disabled }: { 
             <View
               key={i}
               style={{
-                width: 48,
+                flex: 1, // 48 wide, less on a small phone
                 height: 48,
                 borderRadius: 8,
                 borderWidth: active ? 2 : 1,

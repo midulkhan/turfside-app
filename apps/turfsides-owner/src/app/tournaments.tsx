@@ -51,7 +51,7 @@ export default function Tournaments() {
         </T>
         {q.isPending ? (
           <Loading />
-        ) : q.error ? (
+        ) : q.error && !q.data ? (
           <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
         ) : list.length === 0 ? (
           <Empty

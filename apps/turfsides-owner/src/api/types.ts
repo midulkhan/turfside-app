@@ -284,7 +284,8 @@ export type Tournament = Omit<TournamentInput, 'venueId'> & {
 
 export type OwnerNotification = {
   id: string;
-  kind: 'booking' | 'cancel' | 'review' | 'tournament';
+  /** 'turfsides': a notice from TurfSides itself (a turf approved or edited). Newer servers can add more. */
+  kind: 'booking' | 'cancel' | 'review' | 'tournament' | 'turfsides';
   at: string;
   venue: { id: string; name: string };
   title: string;

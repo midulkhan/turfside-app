@@ -2,8 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect } from 'expo-router';
-import { CircleAlert, ClipboardPaste, ScanLine } from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { CircleAlert, ClipboardPaste, Flashlight, ScanLine, Search } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,7 @@ type Result =
   | { state: 'checking'; token: string; local: PassTicket | null }
   | { state: 'ready'; token: string; local: PassTicket | null; booking: PassBooking; ok: boolean; early?: string }
   | { state: 'admitted'; token: string; local: PassTicket | null; booking: PassBooking }
-  | { state: 'error'; token: string; local: PassTicket | null; message: string };
+  | { state: 'error'; token: string; local: PassTicket | null; message: string; retry?: boolean };
 
 const errorText = (e: unknown) =>
   e instanceof ApiError
@@ -33,6 +33,9 @@ const errorText = (e: unknown) =>
         ? 'This ticket is for a turf that isn’t yours.'
         : e.message // conflict: the server says why (already used, cancelled, over)
     : 'Couldn’t check this ticket. Try again.';
+
+/** Worth asking again: the answer never came (no connection), rather than a no. */
+const canRetry = (e: unknown) => !(e instanceof ApiError) || e.code === 'network' || e.code === 'internal' || e.code === 'rate_limited';
 
 /** Scan a player's ticket QR at the gate: show it at once, confirm with the server, then admit. */
 export default function Scan() {
@@ -44,13 +47,14 @@ export default function Scan() {
   const [focused, setFocused] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
+  const [torch, setTorch] = useState(false);
   const last = useRef<{ data: string; at: number } | null>(null);
 
   // Only one camera preview may run at a time: unmount it whenever this tab isn't in front.
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      return () => setFocused(false);
+      return () => (setFocused(false), setTorch(false));
     }, []),
   );
 
@@ -65,7 +69,7 @@ export default function Scan() {
       setResult({ state: 'ready', token, local, booking: r.booking, ok: r.ok, early: r.early?.message });
     } catch (e) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-      setResult({ state: 'error', token, local, message: errorText(e) });
+      setResult({ state: 'error', token, local, message: errorText(e), retry: canRetry(e) });
     }
   }, []);
 
@@ -87,7 +91,7 @@ export default function Scan() {
       setResult({ state: 'admitted', token: result.token, local: result.local, booking: r.booking });
       void qc.invalidateQueries({ queryKey: ['live'] });
     } catch (e) {
-      setResult({ state: 'error', token: result.token, local: result.local, message: errorText(e) });
+      setResult({ state: 'error', token: result.token, local: result.local, message: errorText(e), retry: canRetry(e) });
     } finally {
       setBusy(false);
     }
@@ -108,7 +112,7 @@ export default function Scan() {
       <AppHeader eyebrow="Point at the QR on the player’s ticket" title="Scan ticket" allTurfs={false} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24, gap: 12 }}>
         {result ? (
-          <ResultCard r={result} busy={busy} onAdmit={admit} onNext={next} venueName={(id) => venues.find((v) => v.id === id)?.name} />
+          <ResultCard r={result} busy={busy} onAdmit={admit} onNext={next} onRetry={() => void check(result.token)} venueName={(id) => venues.find((v) => v.id === id)?.name} />
         ) : !perm ? (
           <Loading />
         ) : !perm.granted ? (
@@ -131,6 +135,7 @@ export default function Scan() {
               <CameraView
                 style={{ flex: 1 }}
                 facing="back"
+                enableTorch={torch}
                 barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                 onBarcodeScanned={result ? undefined : onScanned}
               />
@@ -151,6 +156,20 @@ export default function Scan() {
           </View>
         )}
         {!result ? (
+          <View style={{ flexDirection: 'row', gap: 8, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
+            {perm?.granted ? (
+              <Button
+                kind="outline"
+                label={torch ? 'Light off' : 'Light on'}
+                icon={(fg) => <Flashlight size={16} color={fg} />}
+                onPress={() => setTorch((x) => !x)}
+              />
+            ) : null}
+            {/* A dead phone or a cracked screen: the booking can be found and checked in by hand. */}
+            <Button kind="outline" label="Find by name or phone" icon={(fg) => <Search size={16} color={fg} />} style={{ flex: 1 }} onPress={() => router.push('/search')} />
+          </View>
+        ) : null}
+        {!result ? (
           <Button
             kind="ghost"
             label="Paste the QR text instead"
@@ -168,12 +187,14 @@ function ResultCard({
   busy,
   onAdmit,
   onNext,
+  onRetry,
   venueName,
 }: {
   r: Result;
   busy: boolean;
   onAdmit: () => void;
   onNext: () => void;
+  onRetry: () => void;
   venueName: (id: string) => string | undefined;
 }) {
   const { c } = useTheme();
@@ -257,8 +278,9 @@ function ResultCard({
       {r.state === 'ready' && r.ok ? (
         <Button kind="lime" label="Confirm check-in" loading={busy} onPress={onAdmit} style={{ minHeight: 54 }} />
       ) : null}
+      {r.state === 'error' && r.retry ? <Button kind="lime" label="Try again" onPress={onRetry} style={{ minHeight: 54 }} /> : null}
       {r.state !== 'checking' ? (
-        <Button kind={r.state === 'ready' && r.ok ? 'outline' : 'primary'} label="Scan next ticket" onPress={onNext} />
+        <Button kind={(r.state === 'error' && r.retry) || (r.state === 'ready' && r.ok) ? 'outline' : 'primary'} label="Scan next ticket" onPress={onNext} />
       ) : (
         <Loading />
       )}

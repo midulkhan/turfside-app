@@ -76,7 +76,7 @@ export default function Addons() {
 
         {!venue ? null : list.isPending ? (
           <Loading />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ErrorNote error={list.error} onRetry={() => void list.refetch()} />
         ) : list.data.items.length ? (
           <Card style={{ gap: 14 }}>

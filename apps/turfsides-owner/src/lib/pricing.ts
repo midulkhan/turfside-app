@@ -31,15 +31,6 @@ export const fromMin = (m: number) => {
   const x = ((m % 1440) + 1440) % 1440;
   return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
 };
-/** Loose typing → "HH:MM" ("6" → "06:00", "630" → "06:30", "6:3" stays as typed). */
-export function normalizeTime(raw: string) {
-  const s = raw.trim().replace(/\./g, ':');
-  let m = /^(\d{1,2})$/.exec(s);
-  if (m) return Number(m[1]) < 24 ? `${m[1]!.padStart(2, '0')}:00` : raw;
-  m = /^(\d{1,2}):?(\d{2})$/.exec(s);
-  if (m) return `${m[1]!.padStart(2, '0')}:${m[2]}`;
-  return raw;
-}
 /** Minutes after the turf day's midnight: a time earlier than opening is after midnight. */
 const dayMin = (t: string, open: number) => (toMin(t) < open ? toMin(t) + 1440 : toMin(t));
 /** "6:00 AM – 11:00 PM" */
@@ -528,7 +519,7 @@ export function setProblems(d: Draft): string[] {
     }
     if (x.slots.length > 48) out.push(`${label}: At most 48 sessions.`);
     const bad = x.slots.filter((s) => !isTime(s.start) || !isTime(s.end));
-    if (bad.length) out.push(`${label}: Use 24-hour times like "06:00" or "23:30".`);
+    if (bad.length) out.push(`${label}: Pick a start and an end time.`);
     for (const s of x.slots) {
       const p = priceProblem(s.price, false);
       if (p) out.push(`${label} ${s.start}–${s.end}: ${p}`);
@@ -562,7 +553,7 @@ export function bandProblems(d: Draft): string[] {
   const rows: { from: number; to: number; days: Weekday[] }[] = [];
   for (const b of d.bands) {
     if (!isTime(b.from) || !isTime(b.to)) {
-      out.push('Time-of-day prices: use 24-hour times like "19:30".');
+      out.push('Time-of-day prices: pick a start and an end time.');
       continue;
     }
     const p = priceProblem(b.price);
@@ -618,8 +609,8 @@ export function checkDraft(d: Draft, isNew: boolean): Problems {
 
   // Sessions
   if (d.mode === 'fixed') {
-    if (!isTime(d.opens)) p.opens = 'Use 24-hour time like "06:00".';
-    if (!isTime(d.closes)) p.closes = 'Use 24-hour time like "23:00".';
+    if (!isTime(d.opens)) p.opens = 'Pick the opening time.';
+    if (!isTime(d.closes)) p.closes = 'Pick the closing time.';
     const len = sessionMinutes(d);
     const brk = Number(d.breakMin);
     if (!Number.isInteger(len) || len < 30 || len > 240) p.length = 'A session is 30 to 240 minutes.';
@@ -632,7 +623,7 @@ export function checkDraft(d: Draft, isNew: boolean): Problems {
     }
     // Saved sets are checked by the API too; they're only sent when they're valid (see toInput).
   } else {
-    if (!isTime(d.opens)) p.opens = 'Use 24-hour time like "06:00".';
+    if (!isTime(d.opens)) p.opens = 'Pick the opening time.';
     const sp = setProblems(d);
     if (sp.length) p.sets = sp[0];
   }

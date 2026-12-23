@@ -17,6 +17,9 @@ import { Avatar, Badge, Button, Card, ErrorNote, Field, Header, Loading, Sheet, 
 import { confirmDelete } from '@/ui/confirm';
 import { useTheme } from '@/ui/theme';
 
+/** A turf's status in the owner's words. */
+const STATUS: Record<string, string> = { published: 'Live', draft: 'Draft', pending: 'In review', suspended: 'Paused' };
+
 /** Profile & security, like the website's profile page: photo, details, mobile number, signed-in devices, turfs. No password: sign-in is by emailed code. */
 export default function Profile() {
   const { c } = useTheme();
@@ -113,14 +116,14 @@ export default function Profile() {
     onMutate: () => setDelError(null),
     onSuccess: () => {
       closeDel();
-      void signOut('Your account has been deleted.');
+      void signOut(member ? 'Your account is closed. Changed your mind? Sign in again within 90 days to get it back.' : 'Your account is closed and your turfs are off TurfSides. Changed your mind? Sign in again within 90 days to get them back.');
     },
     onError: (e) => setDelError(e.message),
   });
   // No popup first: the sheet says what happens, and nothing is deleted without the emailed code.
   const deleteWarning = member
-    ? 'Your account and its details are erased, and you leave the team you work for. This can’t be undone.'
-    : 'Your account and its details are erased, your turfs are taken off TurfSides, and your staff lose access. Past bookings and payouts stay in our records. This can’t be undone.';
+    ? 'You leave the team you work for and are signed out at once. Your account and its details are erased after 90 days. Sign in before then to keep it.'
+    : 'Your turfs come off TurfSides at once, walk-ins still to come are cancelled, and you and your staff are signed out. Your account and its details are erased after 90 days. Sign in before then to get it back; your turfs are then checked again before they go live. Past bookings and payouts stay in our records.';
 
   const signOutOne = useMutation({ mutationFn: api.signOutDevice, onSuccess: () => qc.invalidateQueries({ queryKey: qk.devices }), onError: fail });
   const signOutOthers = useMutation({
@@ -257,7 +260,7 @@ export default function Profile() {
                     {v.area}
                   </T>
                 </View>
-                <Badge label={v.status === 'published' ? 'Live' : v.status} tone={v.status === 'published' ? 'success' : v.status === 'draft' ? 'warning' : 'neutral'} />
+                <Badge label={STATUS[v.status] ?? v.status} tone={v.status === 'published' ? 'success' : v.status === 'draft' ? 'warning' : 'neutral'} />
                 <ChevronRight size={18} color={c.dim} />
               </Pressable>
             ))}
@@ -286,7 +289,7 @@ export default function Profile() {
           </>
         ) : (
           <>
-            <T color={c.dim}>Enter the 6-digit code we sent to {delSent.email}. Your account is deleted straight away.</T>
+            <T color={c.dim}>Enter the 6-digit code we sent to {delSent.email}. Your account closes straight away.</T>
             {delSent.devCode ? <T color={c.dim}>Test code: {delSent.devCode}</T> : null}
             <Field label="Code" value={delCode} onChangeText={(t) => setDelCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus />
             <Button kind="danger" label="Delete my account" loading={delVerify.isPending} disabled={delCode.length !== 6} onPress={() => delVerify.mutate()} />

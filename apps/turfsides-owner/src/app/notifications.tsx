@@ -15,13 +15,17 @@ const KIND = {
   cancel: { label: 'Cancelled', tone: 'danger' },
   review: { label: 'Review', tone: 'info' },
   tournament: { label: 'Team', tone: 'orange' },
+  turfsides: { label: 'TurfSides', tone: 'neutral' },
 } as const;
+/** A kind this version doesn't know yet (the server adds them) shows as a TurfSides notice. */
+const kindOf = (k: string) => KIND[k as keyof typeof KIND] ?? KIND.turfsides;
 
 function open(n: OwnerNotification, staff: boolean) {
   if ((n.kind === 'booking' || n.kind === 'cancel') && n.ref) router.push({ pathname: '/booking/[id]', params: { id: n.ref } });
   else if (n.kind === 'review') router.push('/reviews');
   // Tournaments are the owner's to manage (staff can't open them).
   else if (n.kind === 'tournament' && !staff) router.push('/tournaments');
+  else if (n.kind === 'turfsides' && !staff) router.push('/turfs');
 }
 
 export default function Notifications() {
@@ -69,7 +73,7 @@ export default function Notifications() {
                   <Card style={{ gap: 6 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {n.unread ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.orangeDot }} /> : null}
-                      <Badge label={KIND[n.kind].label} tone={KIND[n.kind].tone} />
+                      <Badge label={kindOf(n.kind).label} tone={kindOf(n.kind).tone} />
                       <T size={12} color={c.dim} style={{ marginLeft: 'auto' }}>
                         {ago(n.at)}
                       </T>

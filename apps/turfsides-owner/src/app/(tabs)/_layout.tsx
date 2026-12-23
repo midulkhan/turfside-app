@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { ChartColumn, Contact, House, List, ScanLine, WalletCards } from 'lucide-react-native';
 import type { ComponentProps } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCanManage, useInbox, useIsStaff } from '@/api/queries';
@@ -38,6 +38,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const owner = useCanManage(); // the + button, where other staff have Scan
   const wide = useWide(); // room for every tab's name
   const bar = useBar();
+  const tiny = useWindowDimensions().width < 350; // no room for a name: icons only
   const side = useSide();
   const press = (key: string, focused: boolean) => {
     const e = emitter.emit({ type: 'tabPress', target: key, canPreventDefault: true });
@@ -98,7 +99,7 @@ function TabBar({ state, emitter, navigateToTab }: BarProps) {
                     </View>
                   ) : null}
                 </View>
-                {focused || wide ? (
+                {(focused && !tiny) || wide ? (
                   <T size={13} weight="semibold" color={focused ? c.onLime : '#aab3b7'} numberOfLines={1} style={{ flexShrink: 1 }}>
                     {tab.label}
                   </T>

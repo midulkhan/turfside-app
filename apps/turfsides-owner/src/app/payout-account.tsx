@@ -34,7 +34,7 @@ export default function PayoutAccountScreen() {
       </View>
     );
   }
-  if (q.error) {
+  if (q.error && !q.data) {
     return (
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <Header title="Payout account" />
@@ -224,7 +224,7 @@ function Form({ saved }: { saved: PayoutAccount | null }) {
                 onPress={() =>
                   Alert.alert(`Remove ${payoutAccountShort(saved)}?`, 'We hold your payouts until you add an account again.', [
                     { text: 'Keep it', style: 'cancel' },
-                    { text: 'Remove', style: 'destructive', onPress: () => remove.mutate(undefined, { onSuccess: () => goBack() }) },
+                    { text: 'Remove', style: 'destructive', onPress: () => remove.mutate(undefined, { onSuccess: () => goBack(), onError: (e) => Alert.alert('Couldn’t remove it', e.message) }) },
                   ])
                 }
               />

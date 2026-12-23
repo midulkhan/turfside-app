@@ -33,6 +33,8 @@ import Animated, { Easing, SlideInDown, SlideInRight } from 'react-native-reanim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BellButton, SearchButton } from './header-buttons';
+import { useOnline } from '@/lib/use-online';
+
 import { useTopOfMenu } from './page';
 import { font, useTheme } from './theme';
 
@@ -280,12 +282,28 @@ export function KeyboardScreen({ children, style }: { children: ReactNode; style
   );
 }
 
+/** Under every page title while the phone has no connection, so old numbers are never taken for new ones. */
+export function OfflineNote({ inset = 16 }: { inset?: number }) {
+  const { c } = useTheme();
+  if (useOnline()) return null;
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{ marginHorizontal: inset, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: c.orangeLine, backgroundColor: c.orangeSoft }}>
+      <T size={13} weight="medium" color={c.orange}>
+        No internet. What you see may be out of date.
+      </T>
+    </View>
+  );
+}
+
 /** Title bar for pushed screens: back arrow, title, optional right-hand action. */
 export function Header({ title, subtitle, right, onBack }: { title: string; subtitle?: string; right?: ReactNode; onBack?: () => void }) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const top = useTopOfMenu() && !onBack;
   return (
+    <>
     <View
       style={{ paddingTop: insets.top + (top ? 14 : 8), paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       {top ? null : (
@@ -323,6 +341,8 @@ export function Header({ title, subtitle, right, onBack }: { title: string; subt
       {top ? <SearchButton /> : null}
       {top ? <BellButton /> : null}
     </View>
+    <OfflineNote />
+    </>
   );
 }
 
@@ -385,7 +405,7 @@ export function TabBar<K extends string>({ items, value, onChange }: { items: { 
             onPress={() => onChange(it.key)}
             style={{
               flex: 1,
-              minHeight: 38,
+              minHeight: 42,
               borderRadius: 10,
               backgroundColor: on ? c.card : 'transparent',
               alignItems: 'center',
@@ -469,7 +489,7 @@ export function Segments<K extends string>({
             accessibilityState={{ selected: on }}
             onPress={() => onChange(it.key)}
             style={{
-              minHeight: 36,
+              minHeight: 40,
               paddingHorizontal: 14,
               borderRadius: 999,
               justifyContent: 'center',

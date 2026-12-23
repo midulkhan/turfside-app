@@ -95,7 +95,7 @@ export function RangeCalendar({
                 onPress={() => tap(d)}
                 style={{ alignSelf: 'center', width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: end ? strong : 'transparent', borderWidth: d === today && !end ? 1 : 0, borderColor: c.line }}
               >
-                <T size={14} weight={end || d === today ? 'semibold' : 'regular'} color={end ? onStrong : out ? c.muted : c.text}>
+                <T size={14} weight={end || d === today ? 'semibold' : 'regular'} color={end ? onStrong : out ? c.subtle : c.text} style={out ? { opacity: 0.6 } : undefined}>
                   {String(Number(d.slice(8)))}
                 </T>
               </Pressable>

@@ -169,7 +169,8 @@ export const createWalkin = (
     moreDays?: { day: string; starts: number[] }[];
     guestName: string;
     guestPhone: string;
-    guestEmail: string;
+    /** Left out: no ticket email; the ticket link can still be shared. */
+    guestEmail?: string;
     amount?: number;
     note?: string;
     repeatWeeks?: number;

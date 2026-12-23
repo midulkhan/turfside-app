@@ -85,7 +85,7 @@ export default function Customers() {
         </View>
         <Segments items={SORTS} value={sort} onChange={setSort} />
       </View>
-      {list.isLoading ? (
+      {list.isPending ? (
         <Loading />
       ) : list.error && !list.data ? (
         <View style={{ padding: 16 }}>

@@ -15,6 +15,7 @@ import { Switch } from '@/ui/switch';
 import { CoverPhoto } from '@/ui/tournament/cover-photo';
 import { DEFAULT_TERMS, isDay, isTime, STATUS, STATUS_ORDER, tournamentHref } from '@/ui/tournament/meta';
 import { useTheme } from '@/ui/theme';
+import { TimeField } from '@/ui/time-field';
 
 type Form = {
   title: string;
@@ -104,8 +105,8 @@ function check(f: Form) {
   const endsOn = f.endsOn || f.startsOn;
   if (!isDay(endsOn)) e.endsOn = 'Pick the last day on the calendar.';
   else if (isDay(f.startsOn) && endsOn < f.startsOn) e.endsOn = 'The last day must be on or after the first day.';
-  if (!isTime(f.startTime)) e.startTime = 'Use 24-hour time like 15:00.';
-  if (!isTime(f.endTime)) e.endTime = 'Use 24-hour time like 22:00.';
+  if (!isTime(f.startTime)) e.startTime = 'Pick the time it starts.';
+  if (!isTime(f.endTime)) e.endTime = 'Pick the time it ends.';
   else if (isTime(f.startTime) && f.endTime === f.startTime) e.endTime = 'It must end at a different time than it starts.';
   const reg = f.registrationCloses.trim();
   if (reg && !isDay(reg)) e.registrationCloses = 'Pick the day registration closes.';
@@ -186,7 +187,7 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
     setTried(true);
     setApiError(null);
     if (Object.keys(errors).length) {
-      setApiError('Some fields need fixing. Check the ones marked in red.');
+      setApiError(`Not saved yet. ${Object.values(errors)[0]}`);
       return;
     }
     setPending(mode);
@@ -291,30 +292,10 @@ function TournamentForm({ existing, defaultVenueId }: { existing?: Tournament; d
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <View style={{ flex: 1 }}>
-                <Field
-                  label="Starts at"
-                  value={f.startTime}
-                  onChangeText={(v) => set('startTime', v.trim())}
-                  placeholder="HH:MM"
-                  maxLength={5}
-                  keyboardType="numbers-and-punctuation"
-                  autoCorrect={false}
-                  hint="24-hour"
-                  error={err('startTime')}
-                />
+                <TimeField label="Starts at" value={f.startTime} onChange={(v) => set('startTime', v)} error={err('startTime')} />
               </View>
               <View style={{ flex: 1 }}>
-                <Field
-                  label="Ends at"
-                  value={f.endTime}
-                  onChangeText={(v) => set('endTime', v.trim())}
-                  placeholder="HH:MM"
-                  maxLength={5}
-                  keyboardType="numbers-and-punctuation"
-                  autoCorrect={false}
-                  hint="24-hour"
-                  error={err('endTime')}
-                />
+                <TimeField label="Ends at" value={f.endTime} onChange={(v) => set('endTime', v)} error={err('endTime')} />
               </View>
             </View>
             <View style={{ gap: 8 }}>
