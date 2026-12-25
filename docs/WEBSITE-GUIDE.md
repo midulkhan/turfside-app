@@ -138,6 +138,22 @@ These were decided by the owner. The website must behave exactly the same as the
 - **Phone numbers**: shared only with explicit consent, only between host and confirmed members, never
   between players. Each side may share a different number for that game. Never display a number the API didn't return.
 
+### 3.4.1 Opponent requests without a booking (open challenges)
+- A signed-in captain can ask for an opponent **before booking**: a turf, a day (today to 6 days ahead), a time
+  range (when the team is free: at least an hour, starting on that day, **not tied to the turf's sessions**),
+  match size (any of 5-a-side to 11-a-side, the host's choice), level, team name, who pays the turf (**50/50** or
+  **the host pays it all**) and phone consent. The "last kick-off" is an hour before the range ends and must be
+  at least an hour away when opening. Up to 3 live requests per person, one per turf per day.
+- Teams challenge (team name, size up to half the squad, level, phone consent) and can take it back. The host
+  accepts **one** team: every other waiting team is declined and told; the two captains see each other's number.
+- **Public list**: shown until 30 minutes before the last kick-off, or until the host accepts a team or cancels.
+  It always stays in the host's and the teams' own lists (`mine`, `answered`), past ones included.
+- The host then books any session at that turf that **starts inside the range** (normal checkout) and links it
+  (`POST /v1/challenges/:id/booking`). It becomes a normal opponent game (§3.4) with that team confirmed.
+- Not booked by the last kick-off → `expired` (the reconcile job), host and accepted team told. The accepted team
+  pulling out before booking reopens the request (if there's still time). The host can cancel until it's booked.
+- Nothing is paid in the app: the other team pays its share (half) to the host at the turf, or nothing.
+
 ### 3.5 Other rules
 - Reviews: one per player per turf, only after playing; final (no edit/delete).
 - **Players have no passwords.** Sign-in and sign-up are an emailed 6-digit code (see §7). The phone
@@ -244,6 +260,15 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   joiner: `POST /v1/matches/:id/join` (players: spots, position, level, phone consent; opponents: team name,
   team size, level), `DELETE /v1/matches/:id/join` to leave; lists: `/v1/matches/joined`, `/v1/matches/mine`.
 - Member status `paid` means **confirmed** (historical name). `shareUrl` on each request = its share link.
+- Open challenges (§3.4.1): `GET /v1/challenges?day&lat&lng&nearby&cursor&limit` (public list, soonest first),
+  `GET /v1/challenges/:id` (`status` open|matched|booked|cancelled|expired, `open`, `closesAt`, `my`
+  owner|none|pending|accepted|declined|withdrawn, `sessions` in the range, `opponent`, `matchId` once booked),
+  `POST /v1/challenges` (`venueId, day, from, to` minutes after the day's midnight, `format, level, teamName,
+  opponentPercent` 50|0, `sharePhone`, `contactPhone?`), host: `GET /:id/answers`,
+  `POST /:id/answers/:userId/accept|decline`, `DELETE /:id` (cancel), `POST /:id/booking {bookingId}` → `{ challenge,
+  matchId }`; teams: `POST /:id/answer {teamName, teamSize, level, sharePhone, contactPhone?}`, `DELETE /:id/answer`;
+  lists: `GET /v1/challenges/mine`, `GET /v1/challenges/answered`. Notifications carry `challengeId` (no `matchId`,
+  so older apps open the list); once booked the team gets `match_accepted` with the game's `matchId`.
 
 ### 5.8 Account
 - Players (passwordless): `POST /v1/auth/email/start {email}` → `{ticket, email (masked), expiresIn, resendIn}`

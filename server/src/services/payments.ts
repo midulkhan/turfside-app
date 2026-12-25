@@ -6,6 +6,7 @@ import { randomToken } from '../lib/crypto';
 import { advanceOf, payNow } from '../lib/partial';
 
 import { HOLDING, expireUnpaid } from './matches';
+import { expireChallenges } from './challenges';
 import { refreshDays } from './venues';
 import { sendBookingEmails } from './booking-emails';
 
@@ -523,5 +524,6 @@ export async function reconcile() {
   }
   const released = (await one<{ n: number }>('select release_expired_holds() n'))?.n ?? 0;
   const spots = await expireUnpaid();
-  return { checked: pending.length, settled, releasedHolds: released, releasedSpots: spots };
+  const requests = await expireChallenges();
+  return { checked: pending.length, settled, releasedHolds: released, releasedSpots: spots, expiredRequests: requests };
 }

@@ -49,6 +49,7 @@ import * as bookings from './services/bookings';
 import { blockToAdmit, ticketSlots, timesOf, tooEarly } from './services/ticket-groups';
 import * as owner from './services/owner';
 import * as matches from './services/matches';
+import * as challenges from './services/challenges';
 import * as reviews from './services/reviews';
 import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
@@ -1004,6 +1005,76 @@ export async function buildApp() {
     const { returnUrl } = parse(z.object({ returnUrl: z.string().max(300).optional() }), req.body ?? {});
     return payments.startSharePayment(req.user!.userId, matchId(req), idem(req) ?? '', returnUrl);
   });
+
+  // ── Find an opponent without a booking (open challenges) ─────────────────
+  // A host asks for an opponent with a turf, a day and a time range, then books once a team is
+  // accepted and links the booking, which turns it into a normal opponent game (see services/challenges).
+  const challengeId = (req: FastifyRequest) => parse(z.object({ id: z.string().uuid() }), req.params).id;
+  const rangeMin = z.number().int().min(0).max(2880);
+  app.get('/v1/challenges', { preHandler: requireUser }, async (req) => {
+    const p = parse(
+      z.object({
+        lat: z.coerce.number().min(-90).max(90).optional(),
+        lng: z.coerce.number().min(-180).max(180).optional(),
+        nearby: z.enum(['true', 'false']).optional(),
+        day: z.string().refine(isDayKey, 'Invalid date.').optional(),
+        cursor: z.coerce.number().int().min(0).max(10_000).optional(),
+        limit: z.coerce.number().int().min(1).max(20).optional(),
+      }),
+      req.query,
+    );
+    return challenges.feed(req.user!.userId, { ...p, nearby: p.nearby === 'true' });
+  });
+  app.get('/v1/challenges/mine', { preHandler: requireUser }, async (req) => challenges.mine(req.user!.userId));
+  app.get('/v1/challenges/answered', { preHandler: requireUser }, async (req) => challenges.answered(req.user!.userId));
+  app.get('/v1/challenges/:id', { preHandler: requireUser }, async (req) => challenges.get(req.user!.userId, challengeId(req)));
+  app.get('/v1/challenges/:id/answers', { preHandler: requireUser }, async (req) => challenges.answers(req.user!.userId, challengeId(req)));
+  app.post('/v1/challenges', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
+    challenges.open(
+      req.user!.userId,
+      parse(
+        z.object({
+          venueId: z.string().min(1).max(64),
+          day: z.string().refine(isDayKey, 'Invalid date.'),
+          from: rangeMin,
+          to: rangeMin,
+          format: z.string().max(20).optional(),
+          level,
+          teamName: z.string().trim().min(2, 'Give your team a name.').max(40),
+          // 50 = the other team pays half the turf, 0 = the host pays it all.
+          opponentPercent: z.union([z.literal(50), z.literal(0)]).default(50),
+          sharePhone,
+          contactPhone: phone10.optional(),
+        }),
+        req.body,
+      ),
+    ),
+  );
+  app.post('/v1/challenges/:id/answer', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
+    challenges.challenge(
+      req.user!.userId,
+      challengeId(req),
+      parse(
+        z.object({
+          teamName: z.string().trim().min(2, 'Give your team a name.').max(40),
+          teamSize: z.number().int().min(1).max(15),
+          level: level.default('casual'),
+          sharePhone,
+          contactPhone: phone10.optional(),
+        }),
+        req.body ?? {},
+      ),
+    ),
+  );
+  app.delete('/v1/challenges/:id/answer', { preHandler: requireUser }, async (req) => challenges.withdraw(req.user!.userId, challengeId(req)));
+  app.post('/v1/challenges/:id/answers/:userId/:decision', { preHandler: requireUser }, async (req) => {
+    const { userId, decision } = parse(z.object({ id: z.string().uuid(), userId: z.string().uuid(), decision: z.enum(['accept', 'decline']) }), req.params);
+    return challenges.decide(req.user!.userId, challengeId(req), userId, decision === 'accept');
+  });
+  app.delete('/v1/challenges/:id', { preHandler: requireUser }, async (req) => challenges.cancel(req.user!.userId, challengeId(req)));
+  app.post('/v1/challenges/:id/booking', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
+    challenges.link(req.user!.userId, challengeId(req), parse(z.object({ bookingId: z.string().uuid() }), req.body ?? {}).bookingId),
+  );
 
   // ── Holds & checkout ──────────────────────────────────────────────────────
   app.post('/v1/holds', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {

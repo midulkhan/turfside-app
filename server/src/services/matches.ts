@@ -51,7 +51,7 @@ export const squadSize = (format: string) => {
 };
 const fairShare = (total: number, players: number) => Math.ceil(total / players / 100) * 100;
 /** The opponent team's part of the booking (rounded up to the taka). */
-const teamShare = (total: number, percent: number) => Math.ceil((total * percent) / 100 / 100) * 100;
+export const teamShare = (total: number, percent: number) => Math.ceil((total * percent) / 100 / 100) * 100;
 
 type Row = {
   id: string;
@@ -349,7 +349,7 @@ export async function joined(userId: string) {
  * The whole ticket behind one of your bookings, as a squad sees it: its first live slot (where the
  * post lives), every live slot, the full price and how many game times (blocks) it has.
  */
-async function squadTicket(userId: string, bookingId: string) {
+export async function squadTicket(userId: string, bookingId: string) {
   const own = await one<{ id: string }>(
     "select id from bookings where id = $1 and user_id = $2 and status in ('confirmed', 'checked_in')",
     [bookingId, userId],

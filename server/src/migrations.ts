@@ -79,6 +79,7 @@ import m074 from '../db/migrations/074_partner_terms.sql';
 import m075 from '../db/migrations/075_commission_presets.sql';
 import m076 from '../db/migrations/076_turf_terms.sql';
 import m077 from '../db/migrations/077_relocate_wrong_pins.sql';
+import m078 from '../db/migrations/078_open_challenges.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -158,6 +159,7 @@ const MIGRATIONS: [string, string][] = [
   ['075_commission_presets', m075],
   ['076_turf_terms', m076],
   ['077_relocate_wrong_pins', m077],
+  ['078_open_challenges', m078],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

@@ -122,6 +122,7 @@ can't be deleted from the dashboard (support closes them; they own turfs and boo
 | Venues | `/v1/venues/explore`, `/:id`, `/:id/slots` (**live, never cached**), `/:id/reviews`, `/:id/reviews/mine` |
 | Booking | `/v1/holds` (hold slots) → `/v1/payments` (bKash) → `/v1/bookings/:id`; `cancel` |
 | Squads | `/v1/matches` feed, create, `/:id`, `join`, `pay`, `manage`, accept/decline, `joined`, `mine` |
+| Open challenges | `/v1/challenges` feed, open, `/:id`, `/:id/answers`, `answer` (challenge / take back), `answers/:userId/accept|decline`, cancel, `/:id/booking` (link a booking → opponent game), `mine`, `answered` |
 | Passes | `/v1/passes/verify`, `/v1/passes/check-in` (QR entry pass at the turf) |
 | Owner | `/v1/owner/venues` list/get/create/update/delete (+ optional `slots`, `priceBands`); `/v1/owner/venues/:id/day` (day sheet, live), `/:id/blocks`; `/v1/owner/stats`, `/calendar`; `/v1/owner/bookings` list/get, `POST` (walk-in), `/:id/cancel`, `/:id/check-in`; `/v1/owner/blocks` create/delete; `/v1/owner/reviews`; `/v1/owner/tournaments` CRUD + `/:id/teams`; `/v1/owner/notifications`, `/seen` (guard: `requireOwner`, every query scoped to the owner's turfs) |
 | Tournaments (public) | `/v1/venues/:id/tournaments` (published, upcoming; for the player app later) |
@@ -137,7 +138,7 @@ with user-readable messages.
 
 `users · sessions · owners · owner_sessions · otp_codes · venues · venue_photos · venue_schedule · venue_pricing · pitches ·
 venue_blocks · bookings · payments · ledger_entries · idempotency_keys · saved_venues · reviews ·
-notifications · player_requests · player_request_members · audit_log · user_places · slot_updates ·
+notifications · player_requests · player_request_members · open_challenges · open_challenge_answers · audit_log · user_places · slot_updates ·
 orders · match_updates · push_tokens · tournaments · tournament_teams · owner_inbox`
 
 Key facts:
@@ -157,6 +158,9 @@ Key facts:
 - `slot_updates(venue_id, day)` is touched (by triggers) whenever availability changes, including
   squads. The app listens via Supabase Realtime and refetches from the API.
 - Squads: `player_requests` (a host's open spots on a booking) + `player_request_members`.
+- Open challenges (migration 078): `open_challenges` (an opponent request with a turf, a day and a time range, no
+  booking yet) + `open_challenge_answers`. Linking the host's booking turns one into a normal opponent
+  `player_requests` row with the accepted team as a confirmed member (`opponent_percent` 50, or 0 = the host pays).
   Phone numbers are shared only with explicit consent (`phone_consent_at`), only after payment,
   only host ⇄ paid player — players never see each other. Each side may share a different number
   for that squad (`contact_phone`).
