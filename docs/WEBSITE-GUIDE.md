@@ -355,6 +355,11 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   `CORS_ORIGINS` env var on cPanel. Never use `*`.
 - Content Security Policy: allow `api.turfsides.com`, the R2 photo host, the Supabase realtime host, bKash
   pages (navigation only) and the map tiles you use. No inline scripts except Next's nonce'd ones.
+- Analytics (Dec 2026): Google Tag Manager `GTM-KS4QXLR3` loads on the live site only (lib/analytics.ts);
+  GA4 (`G-PD2FQPHWWV`) is a tag inside the container. CSP allows `www.googletagmanager.com` (script, connect,
+  frame) and `*.google-analytics.com`, `*.analytics.google.com` (connect). Add new marketing tags in Tag Manager,
+  not in code, and update the Privacy Policy before adding any new one. Search Console (`https://turfsides.com/`)
+  is verified by `public/google68beb8858b256996.html`: never delete it.
 - Sign-in is two screens: email → code. Keep the `ticket` **in memory only** (never in the URL, storage or
   logs). Show the server's messages as they are ("That code isn’t right. 3 tries left.", "No account found").
   The server does every check (10-min expiry, single use, 5 tries per code, 10 wrong per inbox per day,
