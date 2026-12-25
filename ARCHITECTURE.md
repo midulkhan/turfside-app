@@ -122,6 +122,7 @@ can't be deleted from the dashboard (support closes them; they own turfs and boo
 | Venues | `/v1/venues/explore`, `/:id`, `/:id/slots` (**live, never cached**), `/:id/reviews`, `/:id/reviews/mine` |
 | Booking | `/v1/holds` (hold slots) → `/v1/payments` (bKash) → `/v1/bookings/:id`; `cancel` |
 | Squads | `/v1/matches` feed, create, `/:id`, `join`, `pay`, `manage`, accept/decline, `joined`, `mine` |
+| Early partners | `POST /v1/partners/interest` (website lock page sign-up → emailed to `PARTNER_SIGNUP_EMAIL`, nothing stored) |
 | Open challenges | `/v1/challenges` feed, open, `/:id`, `/:id/answers`, `answer` (challenge / take back), `answers/:userId/accept|decline`, cancel, `/:id/booking` (link a booking → opponent game), `mine`, `answered` |
 | Passes | `/v1/passes/verify`, `/v1/passes/check-in` (QR entry pass at the turf) |
 | Owner | `/v1/owner/venues` list/get/create/update/delete (+ optional `slots`, `priceBands`); `/v1/owner/venues/:id/day` (day sheet, live), `/:id/blocks`; `/v1/owner/stats`, `/calendar`; `/v1/owner/bookings` list/get, `POST` (walk-in), `/:id/cancel`, `/:id/check-in`; `/v1/owner/blocks` create/delete; `/v1/owner/reviews`; `/v1/owner/tournaments` CRUD + `/:id/teams`; `/v1/owner/notifications`, `/seen` (guard: `requireOwner`, every query scoped to the owner's turfs) |

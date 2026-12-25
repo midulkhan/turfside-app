@@ -50,6 +50,7 @@ import { blockToAdmit, ticketSlots, timesOf, tooEarly } from './services/ticket-
 import * as owner from './services/owner';
 import * as matches from './services/matches';
 import * as challenges from './services/challenges';
+import { partnerInterest } from './services/partner-interest';
 import * as reviews from './services/reviews';
 import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
@@ -1005,6 +1006,21 @@ export async function buildApp() {
     const { returnUrl } = parse(z.object({ returnUrl: z.string().max(300).optional() }), req.body ?? {});
     return payments.startSharePayment(req.user!.userId, matchId(req), idem(req) ?? '', returnUrl);
   });
+
+  // ── Early partner sign-ups (the website's lock page) ──────────────────────
+  // No account needed: emails the turf name and phone to the team. Strictly limited per address.
+  app.post('/v1/partners/interest', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (req) =>
+    partnerInterest(
+      parse(
+        z.object({
+          turfName: z.string().trim().min(2, 'Enter your turf name.').max(80),
+          phone: phone10,
+          page: z.string().max(300).optional(),
+        }),
+        req.body,
+      ),
+    ),
+  );
 
   // ── Find an opponent without a booking (open challenges) ─────────────────
   // A host asks for an opponent with a turf, a day and a time range, then books once a team is

@@ -262,6 +262,9 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   joiner: `POST /v1/matches/:id/join` (players: spots, position, level, phone consent; opponents: team name,
   team size, level), `DELETE /v1/matches/:id/join` to leave; lists: `/v1/matches/joined`, `/v1/matches/mine`.
 - Member status `paid` means **confirmed** (historical name). `shareUrl` on each request = its share link.
+- Early partner sign-ups (the lock page, no account): `POST /v1/partners/interest {turfName, phone, page?}` → `{ ok }`;
+  emails the team (`PARTNER_SIGNUP_EMAIL`, default mnrkhn15@gmail.com) with the API's mail sender. 5 per 10 minutes
+  per address; 503 `not_configured` when email isn't set up. Nothing is stored.
 - Open challenges (§3.4.1): `GET /v1/challenges?day&lat&lng&nearby&cursor&limit` (public list, soonest first),
   `GET /v1/challenges/:id` (`status` open|matched|booked|cancelled|expired, `open`, `closesAt`, `my`
   owner|none|pending|accepted|declined|withdrawn, `sport`, `sessions` in the range, `opponent`, `matchId` once booked),
