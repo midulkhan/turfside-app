@@ -387,6 +387,88 @@ d('find an opponent without a booking', () => {
   });
 });
 
+d('open challenges: sports', () => {
+  it('the host picks one of the turf’s sports and a size made for it; the game keeps the sport', async () => {
+    // An owner's turf for cricket and badminton (published at once, 7 AM – 11 PM, 60-minute sessions).
+    const ophone = phone();
+    const os = await call('POST', '/v1/owner/auth/signup/start', {
+      name: 'Owner Rafiq',
+      phone: ophone,
+      email: `o${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}@test.turfsides.dev`,
+      password: 'owner pass 123',
+      role: 'owner',
+    });
+    const owner = (await call('POST', '/v1/owner/auth/signup/verify', { phone: ophone, code: os.json.devCode })).json;
+    const venue = await call(
+      'POST',
+      '/v1/owner/venues',
+      {
+        name: 'Shuttle & Bat Arena',
+        area: 'Uttara',
+        city: 'Dhaka',
+        address: 'Sector 7, Uttara',
+        lat: 23.87,
+        lng: 90.39,
+        formats: ['5-a-side'],
+        sports: ['cricket', 'badminton'],
+        schedule: { opens: '07:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 },
+        pricing: { hourly: 1200, specialDates: {} },
+      },
+      owner.accessToken,
+    );
+    expect(venue.status, JSON.stringify(venue.json)).toBe(200);
+    const SV = venue.json.id as string;
+    const [h, t] = await Promise.all([newUser('Host Sakib'), newUser('Captain Tamim')]);
+    const day = dayIn(3);
+    const base = { venueId: SV, day, from: 1080, to: 1260, level: 'regular', teamName: 'Uttara Smashers', sharePhone: true };
+    const open = (body: Json) => call('POST', '/v1/challenges', body, h.token);
+
+    // Not a sport this turf takes (and older apps that send none mean football), not a sport at all,
+    // or a size that isn't made for the sport: refused, saying which field.
+    for (const body of [
+      base,
+      { ...base, sport: 'football', format: '5-a-side' },
+      { ...base, sport: 'tennis' },
+      { ...base, sport: 'cricket', format: '5-a-side' },
+      { ...base, sport: 'badminton', format: '3-a-side' },
+    ]) {
+      const r = await open(body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await open({ ...base, sport: 'football', format: '5-a-side' })).json.error.field).toBe('sport');
+    expect((await open({ ...base, sport: 'cricket', format: '5-a-side' })).json.error.field).toBe('format');
+
+    // Football turfs: football, as before (no sport sent).
+    const fb = await call('POST', '/v1/challenges', { ...base, venueId: V, day: dayIn(2), teamName: 'Old App FC' }, t.token);
+    expect(fb.status, JSON.stringify(fb.json)).toBe(200);
+    expect(fb.json).toMatchObject({ sport: 'football', format: '5-a-side' });
+    expect((await call('DELETE', `/v1/challenges/${fb.json.id}`, undefined, t.token)).status).toBe(200);
+
+    // Badminton singles: a 2-player game, one player a side.
+    const r = await open({ ...base, sport: 'badminton', format: '1-a-side' });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json).toMatchObject({ sport: 'badminton', format: '1-a-side', playersTotal: 2, teamSizeMax: 1 });
+    expect((await call('GET', `/v1/challenges/${r.json.id}`, undefined, t.token)).json.sport).toBe('badminton');
+    expect((await call('POST', `/v1/challenges/${r.json.id}/answer`, { ...team, teamSize: 2, teamName: 'Tamim' }, t.token)).status).toBe(
+      400,
+    );
+    expect((await call('POST', `/v1/challenges/${r.json.id}/answer`, { ...team, teamSize: 1, teamName: 'Tamim' }, t.token)).status).toBe(
+      200,
+    );
+    expect((await call('POST', `/v1/challenges/${r.json.id}/answers/${t.id}/accept`, undefined, h.token)).status).toBe(200);
+    const bk = await book(h.token, SV, day, (s) => s.find((x) => x.start >= 1080 && x.start < 1260));
+    const l = await call('POST', `/v1/challenges/${r.json.id}/booking`, { bookingId: bk.bookingId }, h.token);
+    expect(l.status, JSON.stringify(l.json)).toBe(200);
+    const g = (await call('GET', `/v1/matches/${l.json.matchId}`, undefined, t.token)).json;
+    expect(g).toMatchObject({ sport: 'badminton', format: '1-a-side', my: 'paid' });
+
+    // Cricket: its own sizes.
+    const cr = await open({ ...base, day: dayIn(4), sport: 'cricket', format: '8-a-side' });
+    expect(cr.status, JSON.stringify(cr.json)).toBe(200);
+    expect(cr.json).toMatchObject({ sport: 'cricket', format: '8-a-side', playersTotal: 16 });
+  });
+});
+
 // The time rules, made true by moving a request's day in the database (needs DATABASE_URL).
 const dt = API && process.env.DATABASE_URL ? describe : describe.skip;
 dt('open challenges over time', () => {

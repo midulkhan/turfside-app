@@ -161,6 +161,8 @@ Key facts:
 - Open challenges (migration 078): `open_challenges` (an opponent request with a turf, a day and a time range, no
   booking yet) + `open_challenge_answers`. Linking the host's booking turns one into a normal opponent
   `player_requests` row with the accepted team as a confirmed member (`opponent_percent` 50, or 0 = the host pays).
+  Migration 079: both carry `sport` (football | cricket | badminton, default football); a request's sport is one
+  of the turf's sports and its size is one made for that sport. Games (`/v1/matches`) return `sport`.
   Phone numbers are shared only with explicit consent (`phone_consent_at`), only after payment,
   only host ⇄ paid player — players never see each other. Each side may share a different number
   for that squad (`contact_phone`).

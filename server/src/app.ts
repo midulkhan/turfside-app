@@ -1038,6 +1038,7 @@ export async function buildApp() {
           day: z.string().refine(isDayKey, 'Invalid date.'),
           from: rangeMin,
           to: rangeMin,
+          sport: z.enum(['football', 'cricket', 'badminton']).optional(),
           format: z.string().max(20).optional(),
           level,
           teamName: z.string().trim().min(2, 'Give your team a name.').max(40),

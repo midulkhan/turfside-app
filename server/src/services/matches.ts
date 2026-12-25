@@ -58,6 +58,7 @@ type Row = {
   user_id: string;
   title: string;
   level: Level;
+  sport: string;
   format: string;
   players_total: number;
   spots_total: number;
@@ -89,7 +90,7 @@ type Row = {
 
 /** Shared select: a match with its live counts and the viewer's own status ($1 = viewer id or null). */
 const SELECT = `
-  select r.id, r.user_id, r.title, r.level, r.format, r.players_total, r.spots_total, r.share, r.status, r.booking_id,
+  select r.id, r.user_id, r.title, r.level, r.sport, r.format, r.players_total, r.spots_total, r.share, r.status, r.booking_id,
          b.venue_id, b.day::text, b.start_min,
          -- A squad covers its whole ticket (one game time): it ends with the ticket's last slot.
          coalesce((select max(x.end_min) from bookings x where x.order_id = b.order_id and x.day = b.day
@@ -132,6 +133,8 @@ async function shape(r: Row, viewerId: string | null) {
     id: r.id,
     title: r.title,
     level: r.level,
+    /** football | cricket | badminton (football for games posted from a booking). */
+    sport: r.sport,
     format: r.format,
     status: r.status,
     venue: {

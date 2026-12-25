@@ -7,7 +7,7 @@ import { publicUrl, storageEnabled } from '../lib/storage';
 import { addDays, dhakaToday, instant, isDayKey, sessionsFor } from '../lib/time';
 
 import { squadSize, squadTicket, teamShare, type Level } from './matches';
-import { getVenueRow, getVenueRowExact, photoUrl, slotRules, type VenueRow } from './venues';
+import { getVenueRow, getVenueRowExact, photoUrl, slotRules, venueSports, type VenueRow } from './venues';
 
 /**
  * Find an opponent without a booking ("open challenges").
@@ -43,8 +43,21 @@ const avatar = (key: string | null) => (key && storageEnabled() ? publicUrl(key)
 const lastDay = () => addDays(dhakaToday(), Math.min(DAYS_AHEAD, config.BOOKING_HORIZON_DAYS));
 const kickoffOf = (r: { day: string; last_start_min: number }) => instant(r.day, r.last_start_min).getTime();
 
-/** Match sizes a host can ask for. */
-export const CHALLENGE_FORMATS = ['5-a-side', '6-a-side', '7-a-side', '8-a-side', '9-a-side', '10-a-side', '11-a-side'];
+export const CHALLENGE_SPORTS = ['football', 'cricket', 'badminton'] as const;
+export type Sport = (typeof CHALLENGE_SPORTS)[number];
+/** Match sizes a host can ask for, per sport (badminton: 1-a-side = singles, 2-a-side = doubles). */
+export const SPORT_FORMATS: Record<Sport, string[]> = {
+  football: ['5-a-side', '6-a-side', '7-a-side', '8-a-side', '9-a-side', '10-a-side', '11-a-side'],
+  cricket: ['6-a-side', '7-a-side', '8-a-side', '11-a-side'],
+  badminton: ['1-a-side', '2-a-side'],
+};
+/** Football sizes (kept for older callers). */
+export const CHALLENGE_FORMATS = SPORT_FORMATS.football;
+const SIZE_HELP: Record<Sport, string> = {
+  football: 'Choose a match size from 5-a-side to 11-a-side.',
+  cricket: 'Choose a cricket match size: 6, 7, 8 or 11-a-side.',
+  badminton: 'Choose singles or doubles.',
+};
 /** A game needs at least an hour: the range is at least that long, and the last kick-off is an hour before it ends. */
 const MIN_RANGE = 60;
 export const lastStartOf = (from: number, to: number) => Math.max(from, to - MIN_RANGE);
@@ -64,6 +77,7 @@ type Row = {
   from_min: number;
   to_min: number;
   last_start_min: number;
+  sport: Sport;
   format: string;
   level: Level;
   team_name: string;
@@ -85,7 +99,7 @@ type Row = {
 
 /** $1 = viewer id. */
 const SELECT = `
-  select c.id, c.user_id, c.venue_id, c.day::text, c.from_min, c.to_min, c.last_start_min, c.format, c.level, c.team_name,
+  select c.id, c.user_id, c.venue_id, c.day::text, c.from_min, c.to_min, c.last_start_min, c.sport, c.format, c.level, c.team_name,
          c.opponent_percent, c.status, c.match_id, c.created_at,
          h.name host_name, h.avatar_key host_avatar,
          case when c.phone_consent_at is not null then coalesce(c.contact_phone, h.phone) end host_phone,
@@ -133,6 +147,8 @@ async function shape(r: Row, viewerId: string) {
     lastStart: r.last_start_min,
     /** The turf's sessions that start in the range (live availability: GET /v1/venues/:id/slots). */
     sessions: v ? sessionsInRange(v, r.day, r.from_min, r.to_min) : [],
+    /** football | cricket | badminton (one of the turf's sports). */
+    sport: r.sport,
     format: r.format,
     level: r.level,
     teamName: r.team_name,
@@ -217,6 +233,7 @@ export async function open(
     day: string;
     from: number;
     to: number;
+    sport?: Sport;
     format?: string;
     level: Level;
     teamName: string;
@@ -226,8 +243,11 @@ export async function open(
 ) {
   const v = await getVenueRowExact(input.venueId);
   if (v.booking_paused) throw new ApiError('forbidden', 'This turf is not taking bookings right now, so it can’t take a request.');
-  const format = input.format ?? '5-a-side';
-  if (!CHALLENGE_FORMATS.includes(format)) throw new ApiError('invalid', 'Choose a match size from 5-a-side to 11-a-side.', 'format');
+  const sport: Sport = input.sport ?? 'football';
+  if (!CHALLENGE_SPORTS.includes(sport)) throw new ApiError('invalid', 'Choose football, cricket or badminton.', 'sport');
+  if (!venueSports(v).includes(sport)) throw new ApiError('invalid', `This turf doesn’t take ${sport} bookings. Pick one of its sports.`, 'sport');
+  const format = input.format ?? SPORT_FORMATS[sport][0]!;
+  if (!SPORT_FORMATS[sport].includes(format)) throw new ApiError('invalid', SIZE_HELP[sport], 'format');
   if (!isDayKey(input.day) || input.day < dhakaToday() || input.day > lastDay())
     throw new ApiError('invalid', `Pick a day from today to ${DAYS_AHEAD} days ahead.`, 'day');
   if (!(input.to > input.from)) throw new ApiError('invalid', 'The end of the time range must be after the start.', 'to');
@@ -253,8 +273,8 @@ export async function open(
   let id: string;
   try {
     const row = await one<{ id: string }>(
-      `insert into open_challenges (user_id, venue_id, day, from_min, to_min, last_start_min, format, level, team_name, opponent_percent, contact_phone, phone_consent_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now()) returning id`,
+      `insert into open_challenges (user_id, venue_id, day, from_min, to_min, last_start_min, format, level, team_name, opponent_percent, contact_phone, phone_consent_at, sport)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12) returning id`,
       [
         userId,
         v.id,
@@ -267,6 +287,7 @@ export async function open(
         teamName,
         input.opponentPercent,
         input.contactPhone ? `+880${input.contactPhone}` : null,
+        sport,
       ],
     );
     id = row!.id;
@@ -592,8 +613,8 @@ export async function link(userId: string, id: string, bookingId: string) {
     ).rows[0];
     if (!opp) throw new ApiError('forbidden', 'Accept a team before you link a booking.');
     const ch = (
-      await c.query<{ level: Level; opponent_percent: number; contact_phone: string | null }>(
-        'select level, opponent_percent, contact_phone from open_challenges where id = $1',
+      await c.query<{ level: Level; opponent_percent: number; contact_phone: string | null; sport: Sport }>(
+        'select level, opponent_percent, contact_phone, sport from open_challenges where id = $1',
         [id],
       )
     ).rows[0]!;
@@ -601,8 +622,8 @@ export async function link(userId: string, id: string, bookingId: string) {
     const created = (
       await c.query<{ id: string }>(
         `insert into player_requests (booking_id, user_id, spots_total, spots_filled, share, status, title, level, format, players_total, phone_consent_at, contact_phone,
-                                      type, team_name, opponent_percent)
-         values ($1, $2, 1, 1, $3, 'full', $4, $5, $6, $7, now(), $8, 'opponent', $9, $10) returning id`,
+                                      type, team_name, opponent_percent, sport)
+         values ($1, $2, 1, 1, $3, 'full', $4, $5, $6, $7, now(), $8, 'opponent', $9, $10, $11) returning id`,
         [
           t.id,
           userId,
@@ -614,6 +635,7 @@ export async function link(userId: string, id: string, bookingId: string) {
           ch.contact_phone,
           r.team_name,
           ch.opponent_percent,
+          ch.sport,
         ],
       )
     ).rows[0]!;

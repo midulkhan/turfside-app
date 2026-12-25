@@ -141,7 +141,9 @@ These were decided by the owner. The website must behave exactly the same as the
 ### 3.4.1 Opponent requests without a booking (open challenges)
 - A signed-in captain can ask for an opponent **before booking**: a turf, a day (today to 6 days ahead), a time
   range (when the team is free: at least an hour, starting on that day, **not tied to the turf's sessions**),
-  match size (any of 5-a-side to 11-a-side, the host's choice), level, team name, who pays the turf (**50/50** or
+  sport (one of the turf's sports: football, cricket or badminton; left out = football), match size for that sport
+  (football 5–11-a-side, cricket 6/7/8/11-a-side, badminton `1-a-side` singles or `2-a-side` doubles; the host's
+  choice, not the turf's pitch sizes), level, team name, who pays the turf (**50/50** or
   **the host pays it all**) and phone consent. The "last kick-off" is an hour before the range ends and must be
   at least an hour away when opening. Up to 3 live requests per person, one per turf per day.
 - Teams challenge (team name, size up to half the squad, level, phone consent) and can take it back. The host
@@ -262,8 +264,8 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
 - Member status `paid` means **confirmed** (historical name). `shareUrl` on each request = its share link.
 - Open challenges (§3.4.1): `GET /v1/challenges?day&lat&lng&nearby&cursor&limit` (public list, soonest first),
   `GET /v1/challenges/:id` (`status` open|matched|booked|cancelled|expired, `open`, `closesAt`, `my`
-  owner|none|pending|accepted|declined|withdrawn, `sessions` in the range, `opponent`, `matchId` once booked),
-  `POST /v1/challenges` (`venueId, day, from, to` minutes after the day's midnight, `format, level, teamName,
+  owner|none|pending|accepted|declined|withdrawn, `sport`, `sessions` in the range, `opponent`, `matchId` once booked),
+  `POST /v1/challenges` (`venueId, day, from, to` minutes after the day's midnight, `sport?, format, level, teamName,
   opponentPercent` 50|0, `sharePhone`, `contactPhone?`), host: `GET /:id/answers`,
   `POST /:id/answers/:userId/accept|decline`, `DELETE /:id` (cancel), `POST /:id/booking {bookingId}` → `{ challenge,
   matchId }`; teams: `POST /:id/answer {teamName, teamSize, level, sharePhone, contactPhone?}`, `DELETE /:id/answer`;
