@@ -174,9 +174,12 @@ d('review fixes', () => {
     const one = await pay(p.accessToken, [v.slots[5].id]);
     const m = await call('POST', '/v1/matches', { bookingId: one.bookingId, level: 'casual', openSpots: 3, sharePhone: true }, p.accessToken);
     expect(m.status, JSON.stringify(m.json)).toBe(200);
-    // Squads are for members: no feed or squad page without signing in.
-    expect((await call('GET', `/v1/matches/${m.json.id}`)).status).toBe(401);
-    expect((await call('GET', '/v1/matches')).status).toBe(401);
+    // Squads are public to read (no names for guests); a bad token is a 401 so the app refreshes it.
+    const guest = await call('GET', `/v1/matches/${m.json.id}`);
+    expect(guest.status).toBe(200);
+    expect(guest.json.faces[0].name).toBe('Player');
+    expect((await call('GET', '/v1/matches')).status).toBe(200);
+    expect((await call('GET', `/v1/matches/${m.json.id}`, undefined, 'not-a-token')).status).toBe(401);
     const signedIn = (await call('GET', `/v1/matches/${m.json.id}`, undefined, p.accessToken)).json;
     expect(signedIn.faces[0].name).toBe('Squad Host');
   });

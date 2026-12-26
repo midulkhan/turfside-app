@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Health + sign-up probe
         run: |
-          curl -sS -m 20 https://api.turfsides.com/health; echo
+          curl -sS -m 20 -H "X-Health-Token: ${{ secrets.HEALTH_TOKEN }}" https://api.turfsides.com/health; echo
           curl -sS -m 20 https://api.turfsides.com/v1/config; echo
           echo "matches:"; curl -sS -m 20 "https://api.turfsides.com/v1/matches?limit=2"; echo
           echo "explore page:"; curl -sS -m 20 "https://api.turfsides.com/v1/venues/explore?lat=23.81&lng=90.42&limit=2" | head -c 300; echo
@@ -57,7 +57,7 @@ jobs:
           PHONE="19$(shuf -i 10000000-99999999 -n 1)"
           echo "signup/start:"; curl -sS -m 30 -H 'Content-Type: application/json' -d "{\"name\":\"Email Probe\",\"phone\":\"$PHONE\",\"email\":\"$TO\",\"password\":\"probe password 1\"}" https://api.turfsides.com/v1/auth/signup/start | sed -E 's/"devCode":"[0-9]+"/"devCode":"******"/'; echo
           sleep 2
-          echo "email status:"; curl -sS -m 20 https://api.turfsides.com/health | grep -oE '"email":"[^"]*","emailLastSend":(null|\{[^}]*\})'
+          echo "email status:"; curl -sS -m 20 -H "X-Health-Token: ${{ secrets.HEALTH_TOKEN }}" https://api.turfsides.com/health | grep -oE '"email":"[^"]*","emailLastSend":(null|\{[^}]*\})'
       - name: SMTP probe (only with smtp_test)
         if: ${{ inputs.smtp_test != '' }}
         env:

@@ -92,8 +92,9 @@ d('find an opponent without a booking', () => {
     ]);
   });
 
-  it('needs a signed-in user', async () => {
-    expect((await call('GET', '/v1/challenges')).status).toBe(401);
+  it('anyone can read the list; acting needs a signed-in user', async () => {
+    expect((await call('GET', '/v1/challenges')).status).toBe(200);
+    expect((await call('GET', '/v1/challenges/mine')).status).toBe(401);
     expect(
       (
         await call('POST', '/v1/challenges', {
@@ -189,6 +190,14 @@ d('find an opponent without a booking', () => {
     const opp = ((await call('GET', '/v1/matches?type=opponent&limit=20', undefined, a.token)).json.items as Json[]).map((m) => m.id);
     expect(opp).not.toContain(id);
     expect((await call('GET', `/v1/challenges/${id}`, undefined, a.token)).json.my).toBe('none');
+    // Guests see it too, on the list and on its own, but never who posted it or a number.
+    const list = (await call('GET', `/v1/challenges?day=${day}&limit=20`)).json.items as Json[];
+    expect(list.map((c) => c.id)).toContain(id);
+    const guest = await call('GET', `/v1/challenges/${id}`);
+    expect(guest.status).toBe(200);
+    expect(guest.json).toMatchObject({ my: 'none', host: { name: 'Host', avatar: null }, opponent: null, matchId: null });
+    expect(guest.json.pendingCount).toBeUndefined();
+    expect(JSON.stringify(guest.json)).not.toMatch(/\+880/);
   });
 
   it('teams challenge: not your own, within half the squad, once', async () => {
@@ -363,6 +372,7 @@ d('find an opponent without a booking', () => {
     expect(x.json.status).toBe('cancelled');
     expect((await notes(cc.token)).some((n) => n.data?.type === 'challenge_cancelled' && n.data?.challengeId === cid)).toBe(true);
     expect((await call('GET', `/v1/challenges/${cid}`, undefined, outsider.token)).status).toBe(404);
+    expect((await call('GET', `/v1/challenges/${cid}`)).status).toBe(404); // nor guests
     expect((await call('GET', `/v1/challenges/${cid}`, undefined, cc.token)).json.status).toBe('cancelled');
     expect(await feedIds(outsider.token, dayIn(2))).not.toContain(cid);
     expect((await call('POST', `/v1/challenges/${cid}/answer`, { ...team, teamName: 'Omar FC' }, outsider.token)).status).toBe(404);

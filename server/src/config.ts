@@ -60,6 +60,8 @@ const schema = z.object({
 
   /** Email (verification codes) through Sender (sender.net). The token lives only in the host's env. */
   SENDER_API_TOKEN: z.string().optional(),
+  /** Unlocks the full /health report for callers outside the server (header X-Health-Token). Unset: only local calls see it. */
+  HEALTH_TOKEN: z.string().min(16).optional(),
   /** SMTP (e.g. the noreply@ mailbox on the hosting server). Used instead of Sender when set. */
   /** Optional: Expo access token, only if "Enhanced push security" is on in the EAS project. */
   EXPO_ACCESS_TOKEN: z.string().optional(),

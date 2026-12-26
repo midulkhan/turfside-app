@@ -401,12 +401,14 @@ export async function finalize(paymentId: string): Promise<Finalized> {
       );
       if (p.order_id) await c.query("update orders set status = 'confirmed', confirmed_at = now(), hold_expires_at = null where id = $1", [p.order_id]);
       await c.query(
-        "insert into notifications (user_id, kind, title, body) values ($1, 'payment', 'Payment received', $2)",
+        "insert into notifications (user_id, kind, title, body, data) values ($1, 'payment', 'Payment received', $2, $3)",
         [
           p.user_id,
           `${bdt(p.amount)} via bKash. ${ids.length > 1 ? `Your ${ids.length} slots are` : 'Your booking is'} confirmed.${
             due > 0 ? ` Pay the remaining ${bdt(due)} at the turf.` : ''
           }`,
+          // Opens the ticket in the app and on the website.
+          p.booking_id ? JSON.stringify({ bookingId: p.booking_id }) : null,
         ],
       );
     } else {
@@ -415,8 +417,8 @@ export async function finalize(paymentId: string): Promise<Finalized> {
       if (p.order_id) await c.query("update orders set status = 'expired' where id = $1 and status <> 'confirmed'", [p.order_id]);
       await c.query("insert into audit_log(action, entity, entity_id, data) values ('payment.late_refund', 'payment', $1, $2)", [p.id, JSON.stringify({ bookingIds: ids, orderId: p.order_id })]);
       await c.query(
-        "insert into notifications (user_id, kind, title, body) values ($1, 'payment', 'Slot no longer available', 'Your payment arrived after the slot was taken. A full refund is on its way.')",
-        [p.user_id],
+        "insert into notifications (user_id, kind, title, body, data) values ($1, 'payment', 'Slot no longer available', 'Your payment arrived after the slot was taken. A full refund is on its way.', $2)",
+        [p.user_id, p.booking_id ? JSON.stringify({ bookingId: p.booking_id }) : null],
       );
     }
     return { status: confirmed ? 'confirmed' : 'refund_required', bookingId: p.booking_id, days: slots.map((x) => [x.venue_id, x.day] as const), fresh: confirmed };

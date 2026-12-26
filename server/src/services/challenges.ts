@@ -117,9 +117,11 @@ const SELECT = `
 const liveStatus = (r: Pick<Row, 'status' | 'day' | 'last_start_min'>): ChallengeStatus =>
   (r.status === 'open' || r.status === 'matched') && kickoffOf(r) <= Date.now() ? 'expired' : r.status;
 
-async function shape(r: Row, viewerId: string) {
+async function shape(r: Row, viewerId: string | null) {
   const v = await getVenueRow(r.venue_id).catch(() => null);
-  const owner = r.user_id === viewerId;
+  const owner = !!viewerId && r.user_id === viewerId;
+  // Guests (not signed in) see the request, never who posted it: no name or photo.
+  const guest = !viewerId;
   const status = liveStatus(r);
   const my: MyChallengeStatus = owner ? 'owner' : (r.my_status ?? 'none');
   // The two captains see each other once the host has accepted (each agreed to share a number).
@@ -157,7 +159,9 @@ async function shape(r: Row, viewerId: string) {
     playersTotal,
     /** The most players a challenging team can bring. */
     teamSizeMax: Math.floor(playersTotal / 2),
-    host: { name: r.host_name, avatar: avatar(r.host_avatar), ...(together && r.host_phone ? { phone: r.host_phone } : {}) },
+    host: guest
+      ? { name: 'Host', avatar: null }
+      : { name: r.host_name, avatar: avatar(r.host_avatar), ...(together && r.host_phone ? { phone: r.host_phone } : {}) },
     /** New challenges and answers close at this time (ms). */
     closesAt,
     open: status === 'open' && Date.now() < closesAt,
@@ -209,14 +213,15 @@ const whenLabel = (r: { day: string; from_min: number; to_min: number }) => {
 };
 const venueName = async (id: string) => (await getVenueRow(id).catch(() => null))?.name ?? 'the turf';
 
-async function load(id: string, viewerId: string) {
+async function load(id: string, viewerId: string | null) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError('not_found', 'Request not found.');
   const r = await one<Row>(`${SELECT} where c.id = $2`, [viewerId, id]);
   if (!r) throw new ApiError('not_found', 'Request not found.');
   return r;
 }
 
-export async function get(viewerId: string, id: string) {
+/** One request. `viewerId` null: a guest (public view, no names). */
+export async function get(viewerId: string | null, id: string) {
   const r = await load(id, viewerId);
   // A cancelled request stays visible to the host and the teams that challenged it, nobody else.
   if (r.status === 'cancelled' && r.user_id !== viewerId && !r.my_status)
@@ -312,7 +317,7 @@ export async function open(
 
 /** Open requests anyone can challenge, soonest first. Gone 30 minutes before the last kick-off. */
 export async function feed(
-  viewerId: string,
+  viewerId: string | null,
   p: { lat?: number; lng?: number; nearby?: boolean; day?: string; cursor?: number; limit?: number },
 ) {
   const limit = Math.min(p.limit ?? PAGE_SIZE, 20);

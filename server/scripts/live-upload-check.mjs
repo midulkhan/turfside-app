@@ -7,7 +7,8 @@ const j = async (method, path, body, token) => {
 };
 const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ` — ${extra}` : ''}`);
 
-const health = (await j('GET', '/health')).json;
+// The full /health report needs HEALTH_TOKEN (the server's own) when run from outside the server.
+const health = await (await fetch(API + '/health', { headers: process.env.HEALTH_TOKEN ? { 'X-Health-Token': process.env.HEALTH_TOKEN } : {} })).json();
 step('storage reachable from the server', health.storage === 'ok', health.storage);
 if (health.storage !== 'ok') process.exit(1);
 

@@ -98,9 +98,13 @@ These were decided by the owner. The website must behave exactly the same as the
 
 ### 3.1 Guests can browse, members can act
 - Without an account: explore turfs, search (name, area or turf ID), open a turf, see its slots, prices,
-  photos, reviews, map, and open share links.
+  photos, reviews, map, and open share links. Games too: the lists (`GET /v1/matches`,
+  `GET /v1/challenges`) and one game (`GET /v1/matches/:id`, `GET /v1/challenges/:id`) answer guests,
+  with no names, photos or phone numbers (players show as "Player", the host of a request as "Host").
 - An account is required for: booking (anything after picking slots), saving a turf, notifications,
-  squads and opponents (viewing and joining), tickets, profile and settings.
+  joining, challenging, hosting and managing games (and My games), tickets, profile and settings.
+- Games routes with a token: an invalid or expired token is a 401 (refresh and retry), never a silent
+  guest view, so a signed-in player always sees their own status on a game.
 - In the app, a guest who tries one of those gets a **sign-in drawer** ("Sign in to book this slot") with
   *Sign in* / *Create an account*. After signing in they return to the **same screen** and the action
   continues (picked slots kept, checkout opens). The website should do the same: a sign-in modal, then
@@ -223,7 +227,7 @@ Guest-allowed endpoints use `optionalUser` (a token is used if present, so `isSa
   Served from the per-turf Redis key (§9). Show the ID with a copy button.
 - `GET /v1/venues/:id/slots?day=YYYY-MM-DD` → `{ slots[], fetchedAt, turfVersion }`. **Live, never cached.**
   Statuses include `available`, `mine` (your hold), `booked`, held by others, closed. A booked slot may carry
-  `squad` (a squad recruiting on it; for guests, opening it needs sign-in).
+  `squad` (a squad recruiting on it; guests can open it, joining needs sign-in).
 - If `turfVersion` differs from the `version` of the turf details you have, refetch the details (an owner just
   edited the turf). That's how the app stays fresh without polling the details.
 - `GET /v1/venues/:id/reviews` (+ `PUT /v1/venues/:id/reviews/mine` for players who played).

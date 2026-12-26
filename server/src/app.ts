@@ -157,6 +157,11 @@ async function optionalUser(req: FastifyRequest) {
   if (req.headers.authorization?.startsWith('Bearer ')) await requireUser(req).catch(() => undefined);
 }
 
+/** No token: a guest. A token: it must be valid (401 otherwise, so the app refreshes it and keeps the player's own view). */
+async function userOrGuest(req: FastifyRequest) {
+  if (req.headers.authorization?.startsWith('Bearer ')) await requireUser(req);
+}
+
 const RADIUS_STEPS = [5, 10, 20, 30];
 const STARTED_AT = new Date().toISOString();
 const MIN_RESULTS = 5;
@@ -233,7 +238,21 @@ export async function buildApp() {
     if (!config.SUPABASE_URL || !config.SUPABASE_ANON_KEY) return published ? 'needs SUPABASE_URL + SUPABASE_ANON_KEY' : 'not_configured';
     return published ? 'ok' : 'slot_updates not in supabase_realtime publication';
   };
-  app.get('/health', async () => {
+  // Public callers get only { status }. The full report (versions of settings, providers, last errors) is for
+  // the server itself (deploy checks call it on localhost, with no proxy in between) and for callers with
+  // HEALTH_TOKEN in X-Health-Token.
+  const healthDetails = (req: FastifyRequest) => {
+    const token = req.headers['x-health-token'];
+    if (config.HEALTH_TOKEN && typeof token === 'string' && safeEqual(token, config.HEALTH_TOKEN)) return true;
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+    return local && !req.headers['x-forwarded-for'] && !req.headers['x-real-ip'] && !req.headers['forwarded'];
+  };
+  app.get('/health', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!healthDetails(req)) {
+      const ok = !config.DATABASE_URL || (await one('select 1 ok').then(() => true, () => false));
+      return { status: ok && (schema.state === 'ok' || schema.state === 'skipped') ? 'ok' : 'degraded' };
+    }
     const dbQueries = dbStats.queries; // before this check's own queries
     let db = 'not_configured';
     if (config.DATABASE_URL) db = await one('select 1 ok')
@@ -372,7 +391,10 @@ export async function buildApp() {
       });
       app.post(`${A}/login/resend`, authLimit, async (req) => auth.loginResend(parse(z.object({ challenge }), req.body).challenge, req.ip, realm));
     }
-    app.post(`${A}/refresh`, authLimit, async (req) =>
+    // Per browser/app install, not per IP: the website's sign-in proxy calls this from one server
+    // address for every player, so an IP key made everyone share one budget (a 429 signed people
+    // out). A refresh token can't be guessed, and the per-address ceiling still caps any one address.
+    app.post(`${A}/refresh`, { config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
       auth.refresh(parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body).refreshToken, meta(req), realm),
     );
     app.post(`${A}/logout`, { preHandler: guard }, async (req) => auth.logout(req.user!.sessionId, realm));
@@ -923,9 +945,10 @@ export async function buildApp() {
   // ── Find players (matches) ────────────────────────────────────────────────
   const matchId = (req: FastifyRequest) => parse(z.object({ id: z.string().uuid() }), req.params).id;
   const level = z.enum(['casual', 'regular', 'competitive']);
-  // Squads are for members (docs/WEBSITE-GUIDE.md §3.1: viewing and joining need an account); the
-  // app asks guests to sign in before opening any of them.
-  app.get('/v1/matches', { preHandler: requireUser }, async (req) => {
+  // Games are public to read (lists and one game; guests never see names, photos or numbers). Every
+  // action (join, pay, challenge, host, manage) needs an account (docs/WEBSITE-GUIDE.md §3.1).
+  const publicRead = { preHandler: userOrGuest, config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: perSession } } };
+  app.get('/v1/matches', publicRead, async (req) => {
     const p = parse(
       z.object({
         lat: z.coerce.number().min(-90).max(90).optional(),
@@ -939,11 +962,11 @@ export async function buildApp() {
       }),
       req.query,
     );
-    return matches.feed(req.user!.userId, { ...p, nearby: p.nearby === 'true' });
+    return matches.feed(req.user?.userId ?? null, { ...p, nearby: p.nearby === 'true' });
   });
   // Explicit agreement to share your phone number in a squad (organiser ⇄ paid players only).
   const sharePhone = z.literal(true, { message: 'Agree to share your phone number to continue.' });
-  app.get('/v1/matches/:id', { preHandler: requireUser }, async (req) => matches.getMatch(req.user!.userId, matchId(req)));
+  app.get('/v1/matches/:id', publicRead, async (req) => matches.getMatch(req.user?.userId ?? null, matchId(req)));
   app.post('/v1/matches', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
     matches.createMatch(
       req.user!.userId,
@@ -1027,7 +1050,7 @@ export async function buildApp() {
   // accepted and links the booking, which turns it into a normal opponent game (see services/challenges).
   const challengeId = (req: FastifyRequest) => parse(z.object({ id: z.string().uuid() }), req.params).id;
   const rangeMin = z.number().int().min(0).max(2880);
-  app.get('/v1/challenges', { preHandler: requireUser }, async (req) => {
+  app.get('/v1/challenges', publicRead, async (req) => {
     const p = parse(
       z.object({
         lat: z.coerce.number().min(-90).max(90).optional(),
@@ -1039,11 +1062,11 @@ export async function buildApp() {
       }),
       req.query,
     );
-    return challenges.feed(req.user!.userId, { ...p, nearby: p.nearby === 'true' });
+    return challenges.feed(req.user?.userId ?? null, { ...p, nearby: p.nearby === 'true' });
   });
   app.get('/v1/challenges/mine', { preHandler: requireUser }, async (req) => challenges.mine(req.user!.userId));
   app.get('/v1/challenges/answered', { preHandler: requireUser }, async (req) => challenges.answered(req.user!.userId));
-  app.get('/v1/challenges/:id', { preHandler: requireUser }, async (req) => challenges.get(req.user!.userId, challengeId(req)));
+  app.get('/v1/challenges/:id', publicRead, async (req) => challenges.get(req.user?.userId ?? null, challengeId(req)));
   app.get('/v1/challenges/:id/answers', { preHandler: requireUser }, async (req) => challenges.answers(req.user!.userId, challengeId(req)));
   app.post('/v1/challenges', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) =>
     challenges.open(

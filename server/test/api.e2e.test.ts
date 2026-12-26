@@ -72,6 +72,13 @@ d('TurfSides API', () => {
     expect(r.json.db).toBe('ok');
   });
 
+  it('health: callers through a proxy (the public) see only the status', async () => {
+    const r = await fetch(`${API}/health`, { headers: { 'X-Forwarded-For': '203.0.113.9' } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ status: 'ok' });
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('auth: sign in with an emailed code; unknown emails are told plainly', async () => {
     const none = await call('POST', '/v1/auth/email/start', { email: freshEmail('nobody') });
     expect(none.status).toBe(404);
