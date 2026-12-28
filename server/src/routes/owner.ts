@@ -124,6 +124,10 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   app.patch('/v1/owner/bookings/:id', write, async (req) =>
     forStaff(req, await dash.updateWalkin(me(req), id(req), parse(dash.walkinEditInput, req.body), req.user!.userId)),
   );
+  // Move any booking (walk-in or paid online) to another free session; the player is told.
+  app.post('/v1/owner/bookings/:id/move', write, async (req) =>
+    forStaff(req, await dash.moveBooking(me(req), id(req), parse(dash.moveInput, req.body), req.user!.userId)),
+  );
   app.post('/v1/owner/bookings/:id/cancel', write, async (req) =>
     dash.cancelBooking(me(req), id(req), parse(z.object({ reason: z.string().trim().max(200).default('') }), req.body ?? {}).reason, req.user!.userId),
   );
