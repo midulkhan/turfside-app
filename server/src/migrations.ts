@@ -81,6 +81,7 @@ import m076 from '../db/migrations/076_turf_terms.sql';
 import m077 from '../db/migrations/077_relocate_wrong_pins.sql';
 import m078 from '../db/migrations/078_open_challenges.sql';
 import m079 from '../db/migrations/079_game_sports.sql';
+import m080 from '../db/migrations/080_reserved_slots.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -162,6 +163,7 @@ const MIGRATIONS: [string, string][] = [
   ['077_relocate_wrong_pins', m077],
   ['078_open_challenges', m078],
   ['079_game_sports', m079],
+  ['080_reserved_slots', m080],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

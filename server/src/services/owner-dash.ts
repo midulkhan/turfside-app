@@ -8,7 +8,7 @@ import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { addDays, dhakaToday, instant, isDayKey, priceFor, sessionsFor, type PriceBand, type SessionSetRow } from '../lib/time';
 
-import { sendCancelEmail, sendWalkinTicket, shortDay } from './booking-emails';
+import { clock as clockOf, sendCancelEmail, sendMovedEmail, sendWalkinTicket, shortDay } from './booking-emails';
 import { ticketBookingIds } from './bookings';
 import { blocksOf, blockToAdmit, sameTicket, ticketSlots, timesOf, tooEarly, type TicketSlot } from './ticket-groups';
 import { onBookingCancelled } from './matches';
@@ -411,8 +411,8 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
         order by lower(b.during)`,
       [v.pitch_id, from, to],
     ),
-    q<{ id: string; s: Date; e: Date; reason: string | null; kind: string; tournament_id: string | null }>(
-      'select id, lower(during) s, upper(during) e, reason, kind, tournament_id from venue_blocks where pitch_id = $1 and during && tstzrange($2, $3) order by lower(during)',
+    q<{ id: string; s: Date; e: Date; reason: string | null; kind: string; tournament_id: string | null; hold_name: string | null; hold_phone: string | null }>(
+      'select id, lower(during) s, upper(during) e, reason, kind, tournament_id, hold_name, hold_phone from venue_blocks where pitch_id = $1 and during && tstzrange($2, $3) order by lower(during)',
       [v.pitch_id, from, to],
     ),
   ]);
@@ -430,7 +430,8 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
     status: 'available' | 'held' | 'booked' | 'checked_in' | 'blocked';
     past: boolean;
     booking: ReturnType<typeof bookingOut> | null;
-    block: { id: string; reason: string | null; kind: string; tournamentId: string | null } | null;
+    /** holdName/holdPhone: who a 'reserved' slot is kept for. */
+    block: { id: string; reason: string | null; kind: string; tournamentId: string | null; holdName: string | null; holdPhone: string | null } | null;
     /** Set when this booking belongs to another day's sheet (a late session running past midnight). */
     bookedFor: string | null;
     /** Booking rows: today's sessions it overlaps without matching them (they can't be sold). */
@@ -478,7 +479,9 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
       status: bl ? 'blocked' : 'available',
       past: e < now,
       booking: null,
-      block: bl ? { id: bl.id, reason: bl.reason, kind: bl.kind, tournamentId: bl.tournament_id } : null,
+      block: bl
+        ? { id: bl.id, reason: bl.reason, kind: bl.kind, tournamentId: bl.tournament_id, holdName: bl.hold_name, holdPhone: bl.hold_phone }
+        : null,
       bookedFor: null,
       covers: [],
       waiting: 0,
@@ -500,8 +503,10 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
       bookedHours: Math.round((paid.reduce((n, b) => n + (b.end_min - b.start_min), 0) / 60) * 10) / 10,
       /** Players paying right now (held for a few minutes). */
       held: rows.filter((r) => r.status === 'held').length,
-      /** Sessions you closed. */
+      /** Sessions you closed (reserved ones included). */
       blocked: rows.filter((r) => r.kind === 'session' && r.status === 'blocked').length,
+      /** Of those, sessions kept for someone who phoned. */
+      reserved: rows.filter((r) => r.kind === 'session' && r.status === 'blocked' && r.block?.kind === 'reserved').length,
       /** Sessions players can still book. */
       available: rows.filter((r) => r.kind === 'session' && r.status === 'available' && !r.past).length,
       /** Amount booked for this day (the turf's price; the TurfSides service fee is not included). */
@@ -565,6 +570,8 @@ export const walkinInput = z.object({
    * paid at the turf that week. Left out (older apps): paid unless `paid` was given.
    */
   laterWeeks: z.enum(['paid', 'due']).optional(),
+  /** Book a slot that was reserved for this customer: that reservation is removed in the same step. */
+  releaseBlockId: z.string().uuid().optional(),
 });
 
 /**
@@ -744,6 +751,12 @@ async function walkinOn(
       if (have.rowCount) return have.rows.map((r) => r.id);
     }
     await checkWalkinLimit(c, ownerId, v.id); // the turf's or partner's walk-in limit (set by TurfSides)
+    // The slot was reserved for this customer: the reservation gives way to the booking (only a reservation, never a closure).
+    if (b.releaseBlockId)
+      await c.query("delete from venue_blocks where id = $1 and pitch_id = $2 and kind = 'reserved' and tournament_id is null", [
+        b.releaseBlockId,
+        v.pitch_id,
+      ]);
     const player = await playerFor(c, b.guestPhone, b.guestEmail ?? null);
     // One order for everything picked: one ticket, one QR code and one link for all the times.
     const order = (
@@ -933,6 +946,72 @@ export async function updateWalkin(ownerId: string, id: string, e: z.infer<typeo
       changes: e,
     });
   });
+  return getBooking(ownerId, id);
+}
+
+// ── Move a booking to another time ─────────────────────────────────────────────────────────
+// Any booking: walk-ins (as updateWalkin) and bookings paid online in the app or on the website.
+// The price stays what was paid; the player is told (inbox and email). Not for a ticket with more
+// than one time, a checked-in booking, or one with a squad/game players have joined.
+
+export const moveInput = z.object({ day: dayKey, start: z.number().int().min(0).max(2880) }).strict();
+
+export async function moveBooking(ownerId: string, id: string, m: z.infer<typeof moveInput>, actorId: string = ownerId) {
+  const b = await getBooking(ownerId, id, false);
+  if (b.day === m.day && b.start === m.start) return getBooking(ownerId, id);
+  if (b.source === 'walkin') {
+    const out = await updateWalkin(ownerId, id, m, actorId);
+    await sendMovedEmail(id, { day: b.day, start: b.start, end: b.end });
+    return out;
+  }
+  if (b.status === 'checked_in') throw new ApiError('conflict', 'This booking is checked in, so its time can’t change.');
+  if (b.status !== 'confirmed') throw new ApiError('conflict', 'Only upcoming bookings can be moved.');
+  const ticket = await ticketBookingIds(id);
+  if (ticket.length > 1)
+    throw new ApiError('invalid', 'This ticket has more than one time, so it can’t be moved. Ask the player to cancel and book again.');
+  const squad = await one('select 1 from player_requests where booking_id = $1 and status <> $2 limit 1', [id, 'cancelled']);
+  if (squad) throw new ApiError('conflict', 'Players have joined a game on this booking, so its time can’t change.');
+
+  const v = await getOwnedVenueRow(ownerId, b.venue.id);
+  const today = dhakaToday();
+  if (m.day < today || m.day > addDays(today, config.BOOKING_HORIZON_DAYS)) throw new ApiError('invalid', 'Pick a date within the booking window.');
+  const s = sessionsFor(slotRules(v), m.day).find((x) => x.start === m.start);
+  if (!s) throw new ApiError('invalid', 'That session does not exist on that day. Reload and pick again.');
+  const from = instant(m.day, s.start);
+  const to = instant(m.day, s.end);
+  if (from.getTime() <= Date.now()) throw new ApiError('invalid', 'That time has already started. Pick a later session.');
+  if (instant(b.day, b.end).getTime() <= Date.now()) throw new ApiError('conflict', 'This booking is already over.');
+
+  await tx(async (c) => {
+    await c.query('select pg_advisory_xact_lock(hashtext($1))', [`pitch:${v.pitch_id}`]);
+    await c.query(
+      "update bookings set status = 'expired' where pitch_id = $1 and status = 'held' and hold_expires_at < now() and during && tstzrange($2, $3)",
+      [v.pitch_id, from, to],
+    );
+    const blocked = await c.query('select 1 from venue_blocks where pitch_id = $1 and during && tstzrange($2, $3) limit 1', [v.pitch_id, from, to]);
+    if (blocked.rowCount) throw new ApiError('slot_taken', 'That time is closed or reserved. Open it first.');
+    try {
+      const r = await c.query<{ user_id: string | null }>(
+        `update bookings b set day = $3::date, start_min = $4, end_min = $5, during = tstzrange($6, $7)
+           from venues v
+          where v.id = b.venue_id and v.owner_id = $2 and b.id = $1 and b.status = 'confirmed' and upper(b.during) > now()
+          returning b.user_id`,
+        [id, ownerId, m.day, s.start, s.end, from, to],
+      );
+      if (!r.rowCount) throw new ApiError('conflict', 'This booking can no longer be moved.');
+      const user = r.rows[0]!.user_id;
+      if (user)
+        await c.query("insert into notifications (user_id, kind, title, body) values ($1, 'booking', 'Booking time changed', $2)", [
+          user,
+          `${b.venue.name} moved your booking ${b.code} to ${shortDay(m.day)}, ${clockOf(s.start)}–${clockOf(s.end)}. Your ticket stays the same.`,
+        ]);
+    } catch (err) {
+      if ((err as { code?: string }).code === '23P01') throw new ApiError('slot_taken', 'That time is already booked. Pick another session.');
+      throw err;
+    }
+    await audit(c, actorId, 'booking.move', 'booking', id, { before: { day: b.day, start: b.start, end: b.end }, after: { day: m.day, start: s.start, end: s.end } });
+  });
+  await sendMovedEmail(id, { day: b.day, start: b.start, end: b.end });
   return getBooking(ownerId, id);
 }
 
@@ -1131,9 +1210,12 @@ export const blockInput = z.object({
   /** Left out = the whole day (opening to closing). Times before opening are after midnight. */
   start: hhmm.optional(),
   end: hhmm.optional(),
-  kind: z.enum(['closed', 'maintenance', 'event', 'private']).default('closed'),
+  /** 'reserved': kept for someone who phoned (holdName, holdPhone); book it as a walk-in or release it. */
+  kind: z.enum(['closed', 'maintenance', 'event', 'private', 'reserved']).default('closed'),
   reason: z.string().trim().max(200).optional(),
-});
+  holdName: z.string().trim().min(2).max(80).optional(),
+  holdPhone: z.preprocess((x) => (typeof x === 'string' && !x.trim() ? undefined : x), guestPhone.optional()),
+}).refine((x) => x.kind !== 'reserved' || !!x.holdName, { message: 'Add who the slot is for.', path: ['holdName'] });
 
 /** [start, end) minutes for a closure on a venue day. */
 function closureMinutes(v: VenueRow, day: string, start?: string, end?: string) {
@@ -1181,8 +1263,19 @@ export async function createBlocks(ownerId: string, b: z.infer<typeof blockInput
     await assertFree(c, v.pitch_id, ranges);
     for (const r of ranges)
       await c.query(
-        'insert into venue_blocks (pitch_id, during, reason, kind, created_by, tournament_id) values ($1, tstzrange($2, $3), $4, $5, $6, $7)',
-        [v.pitch_id, r.from, r.to, b.reason || null, tournamentId ? 'tournament' : b.kind, ownerId, tournamentId ?? null],
+        `insert into venue_blocks (pitch_id, during, reason, kind, created_by, tournament_id, hold_name, hold_phone)
+         values ($1, tstzrange($2, $3), $4, $5, $6, $7, $8, $9)`,
+        [
+          v.pitch_id,
+          r.from,
+          r.to,
+          b.reason || null,
+          tournamentId ? 'tournament' : b.kind,
+          ownerId,
+          tournamentId ?? null,
+          b.kind === 'reserved' ? b.holdName : null,
+          b.kind === 'reserved' ? (b.holdPhone ?? null) : null,
+        ],
       );
     await audit(c, ownerId, 'block.create', 'venue', v.id, { from: b.from, to: last, start: b.start ?? null, end: b.end ?? null, kind: b.kind, tournamentId });
   };
@@ -1202,8 +1295,10 @@ export async function listBlocks(ownerId: string, venueId: string, from: string,
     kind: string;
     tournament_id: string | null;
     created_at: Date;
+    hold_name: string | null;
+    hold_phone: string | null;
   }>(
-    `select id, lower(during) s, upper(during) e, reason, kind, tournament_id, created_at from venue_blocks
+    `select id, lower(during) s, upper(during) e, reason, kind, tournament_id, created_at, hold_name, hold_phone from venue_blocks
       where pitch_id = $1 and during && tstzrange($2, $3) order by lower(during)`,
     [v.pitch_id, instant(from, 0), instant(addDays(to, 1), 0)],
   );
@@ -1225,6 +1320,8 @@ export async function listBlocks(ownerId: string, venueId: string, from: string,
       kind: r.kind,
       tournamentId: r.tournament_id,
       createdAt: r.created_at,
+      holdName: r.hold_name,
+      holdPhone: r.hold_phone,
     };
   });
 }

@@ -78,7 +78,7 @@ function toTickets(rows: SlotRow[]): Ticket[] {
 /** Sends both emails for a just-confirmed payment. Never throws. */
 type Mail = { to: string; toName?: string; subject: string; html: string; text: string; attachments?: Attachment[] };
 /** Test servers (EMAIL_DRY_RUN): what would have been sent. */
-export const emailsForTests: (Mail & { kind: 'player' | 'owner' | 'walkin' | 'cancel'; paymentId: string })[] = [];
+export const emailsForTests: (Mail & { kind: 'player' | 'owner' | 'walkin' | 'cancel' | 'moved'; paymentId: string })[] = [];
 
 export async function sendBookingEmails(paymentId: string) {
   const dry = config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production';
@@ -273,6 +273,51 @@ function ticketLinks(t: Ticket[]) {
  * Any short TurfSides email in the same design (logo header, headline, detail rows, a button):
  * reminders, staff invites, account notices. Text is escaped here; pass plain strings.
  */
+/** The turf moved a booking to another time: tell whoever booked it (the ticket and QR stay the same). */
+export async function sendMovedEmail(bookingId: string, was: { day: string; start: number; end: number }) {
+  const dry = config.EMAIL_DRY_RUN && config.NODE_ENV !== 'production';
+  if (!dry && !emailEnabled()) return false;
+  try {
+    const t = await ticketById(bookingId);
+    const to = t.email;
+    if (!to) return false;
+    const v = t.venue;
+    const now = `${longDay(t.day)}, ${timeRange(t.start, t.end)}`;
+    const before = `${shortDay(was.day)}, ${timeRange(was.start, was.end)}`;
+    const subject = `New time for your booking: ${v.name}, ${shortDay(t.day)} at ${clock(t.start)}`;
+    const rowsOut: [string, string][] = [
+      ['Turf', v.name],
+      ['New time', now],
+      ['Was', before],
+      ['Ticket', t.code],
+    ];
+    const note = 'Your ticket and QR code stay the same. Questions? Contact the turf.';
+    const html = brandEmail({
+      preheader: `${v.name} moved your booking to ${shortDay(t.day)}, ${clock(t.start)}.`,
+      title: 'Your booking has a new time',
+      sub: `${v.name} moved your booking.`,
+      rows: rowsOut,
+      ...(t.url ? { button: { href: t.url, label: 'View ticket' } } : {}),
+      note,
+      footer: t.source === 'walkin' && !t.userId ? `You got this because ${v.name} booked you a game on TurfSides.` : 'You got this because you booked a game on TurfSides.',
+      app: 'player',
+    });
+    const out = {
+      to,
+      toName: t.name,
+      subject,
+      html,
+      text: [`${v.name} moved your booking.`, '', ...rowsOut.map(([l, x]) => `${l}: ${x}`), '', note].join('\n'),
+    };
+    if (dry) emailsForTests.push({ ...out, kind: 'moved', paymentId: t.id });
+    else await sendEmail(out);
+    return true;
+  } catch (e) {
+    console.error(`[email] moved email for ${bookingId}: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 export function brandEmail(o: {
   preheader: string;
   title: string;
