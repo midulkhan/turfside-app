@@ -1,4 +1,4 @@
-import { CalendarDays, Heart, House, UserRound, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, Heart, House, Trophy, UserRound, type LucideIcon } from 'lucide-react-native';
 import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -21,6 +21,7 @@ import { createStyles } from '@/theme/styles';
 const TABS: Record<string, { icon: LucideIcon; label: string }> = {
   explore: { icon: House, label: 'Explore' },
   bookings: { icon: CalendarDays, label: 'Bookings' },
+  games: { icon: Trophy, label: 'Games' },
   saved: { icon: Heart, label: 'Saved' },
   profile: { icon: UserRound, label: 'Profile' },
 };

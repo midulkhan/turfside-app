@@ -6,7 +6,7 @@ import type { DayKey } from '@/lib/time';
 
 import * as api from './client';
 import { beginSaved, endSaved } from './saved-store';
-import type { Booking, BookingFilter, BookingPage, DaySlots, SlotStatus, ExploreParams, ExploreResult, Match, MatchFeedParams, MatchManage, Page, ReportReason, ReviewSummary, SavedPlace, SavedPlaceInput, VenueDetail, VenueSummary } from './types';
+import type { Booking, BookingFilter, BookingPage, DaySlots, SlotStatus, ExploreParams, ExploreResult, Match, Challenge, ChallengeAnswer, MatchManage, ReportReason, ReviewSummary, SavedPlace, SavedPlaceInput, VenueDetail, VenueSummary } from './types';
 import { ApiError } from './types';
 
 /**
@@ -24,7 +24,8 @@ export const qk = {
   booking: (id: string) => ['booking', id] as const,
   notifications: ['notifications'] as const,
   hold: (id: string) => ['hold', id] as const,
-  requests: ['requests'] as const,
+  // Under 'matches': a change to any game refreshes the history too.
+  requests: ['matches', 'requests'] as const,
   reviews: (id: string) => ['reviews', id] as const,
   places: ['places'] as const,
   myHolds: ['my-holds'] as const,
@@ -32,9 +33,10 @@ export const qk = {
   exploreFeed: (p: ExploreParams) => ['explore', 'feed', p] as const,
   bookingPages: (f: BookingFilter) => ['bookings', 'pages', f] as const,
   playAgain: ['play-again'] as const,
-  matches: (p: MatchFeedParams) => ['matches', p] as const,
   match: (id: string) => ['match', id] as const,
   matchManage: (id: string) => ['match-manage', id] as const,
+  challenge: (id: string) => ['challenge', id] as const,
+  challengeAnswers: (id: string) => ['challenge', id, 'answers'] as const,
 };
 
 export const PERSISTED_ROOTS = new Set(['venue', 'saved', 'bookings', 'booking', 'places']);
@@ -68,8 +70,8 @@ export function useVenueDeals(id: string | undefined) {
   });
 }
 
-export function useVenue(id: string) {
-  return useQuery({ queryKey: qk.venue(id), queryFn: ({ signal }) => api.getVenue(id, signal), staleTime: Infinity });
+export function useVenue(id: string, enabled = true) {
+  return useQuery({ queryKey: qk.venue(id), enabled, queryFn: ({ signal }) => api.getVenue(id, signal), staleTime: Infinity });
 }
 
 /**
@@ -227,8 +229,9 @@ export function useHold(holdId: string | undefined) {
   });
 }
 
-export function useRequests() {
-  return useQuery({ queryKey: qk.requests, queryFn: ({ signal }) => api.getRequests(signal), staleTime: 30_000 });
+/** Every game you posted or asked to join, newest first (past ones too). */
+export function useRequests(enabled = true) {
+  return useQuery({ queryKey: qk.requests, enabled, queryFn: ({ signal }) => api.getRequests(signal), staleTime: 20_000 });
 }
 
 export function useReviews(venueId: string, enabled = true) {
@@ -394,25 +397,14 @@ export function useBookingPages(filter: BookingFilter) {
 
 // ---- find players -----------------------------------------------------------
 
-export function useMatchFeed(p: MatchFeedParams) {
-  return useInfiniteQuery({
-    queryKey: qk.matches(p),
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.getMatches(p, pageParam, signal),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
-    staleTime: 20_000,
-    placeholderData: keepPreviousData,
-  });
+/** Games you're confirmed in. Under ['matches'] so it stays live. */
+export function useJoinedMatches(enabled = true) {
+  return useQuery({ queryKey: ['matches', 'joined'], enabled, queryFn: ({ signal }) => api.getJoinedMatches(signal), staleTime: 20_000 });
 }
 
-/** Find players: your matches and bookings that can take players. Under ['matches'] so every match change refreshes it. */
-/** Squads you've paid into: shown with your bookings. Under ['matches'] so it stays live. */
-export function useJoinedMatches() {
-  return useQuery({ queryKey: ['matches', 'joined'], queryFn: ({ signal }) => api.getJoinedMatches(signal), staleTime: 30_000 });
-}
-
-export function useMyMatches() {
-  return useQuery({ queryKey: ['matches', 'mine'], queryFn: ({ signal }) => api.getMyMatches(signal), staleTime: 15_000 });
+/** Games you host, and your paid bookings that can still take players or an opponent. */
+export function useMyMatches(enabled = true) {
+  return useQuery({ queryKey: ['matches', 'mine'], enabled, queryFn: ({ signal }) => api.getMyMatches(signal), staleTime: 15_000 });
 }
 
 export function useMatch(id: string | undefined) {
@@ -422,10 +414,12 @@ export function useMatch(id: string | undefined) {
     queryFn: ({ signal }) => api.getMatch(id!, signal),
     enabled: !!id,
     staleTime: 10_000,
-    // Opened from the feed: show the card's copy at once, then refresh it.
-    placeholderData: (): Match | undefined => {
-      for (const [, data] of qc.getQueriesData<InfiniteData<Page<Match>>>({ queryKey: ['matches'] })) {
-        const hit = data?.pages?.flatMap((pg) => pg.items).find((m) => m.id === id);
+    // Opened from a list: show the card's copy at once, then refresh it. Signing in clears the cache:
+    // keep showing the guest's copy meanwhile, so the page (and what they typed) stays put.
+    placeholderData: (prev): Match | undefined => {
+      if (prev?.id === id) return prev;
+      for (const [, data] of qc.getQueriesData<unknown>({ queryKey: ['matches'] })) {
+        const hit = Array.isArray(data) ? (data as Match[]).find((m) => m.id === id && !!m.venue) : undefined;
         if (hit) return hit;
       }
       return undefined;
@@ -448,7 +442,7 @@ function touchMatches(qc: QueryClient, id: string, manage?: MatchManage) {
 export function useJoinMatch() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...b }: { id: string } & api.JoinMatchInput) => api.joinMatch(id, b),
+    mutationFn: ({ id, key, ...b }: { id: string; key?: string } & api.JoinMatchInput) => api.joinMatch(id, b, key),
     onSuccess: (m) => {
       qc.setQueryData(qk.match(m.id), m);
       touchMatches(qc, m.id);
@@ -498,10 +492,93 @@ export function useUpdateMatch(id: string) {
 export function useCreateMatch() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: api.CreateMatchInput) => api.createMatch(b),
+    mutationFn: ({ key, ...b }: api.CreateMatchInput & { key?: string }) => api.createMatch(b, key),
     onSuccess: (m, b) => {
       touchMatches(qc, m.id);
       void qc.invalidateQueries({ queryKey: qk.booking(b.bookingId) });
     },
+  });
+}
+
+// ---- requests without a booking (open challenges) -------------------------------
+
+export function useChallenge(id: string) {
+  return useQuery<Challenge>({
+    queryKey: qk.challenge(id),
+    queryFn: ({ signal }) => api.getChallenge(id, signal),
+    enabled: !!id,
+    staleTime: 10_000,
+    placeholderData: (prev) => (prev?.id === id ? prev : undefined), // see useMatch
+  });
+}
+/** Host only: the teams that challenged. */
+export function useChallengeAnswers(id: string, enabled: boolean) {
+  return useQuery<Challenge & { answers: ChallengeAnswer[] }>({
+    queryKey: qk.challengeAnswers(id),
+    queryFn: ({ signal }) => api.getChallengeAnswers(id, signal),
+    enabled,
+    staleTime: 10_000,
+  });
+}
+export function useMyChallenges(enabled = true) {
+  return useQuery({ queryKey: ['challenges', 'mine'], enabled, queryFn: ({ signal }) => api.getMyChallenges(signal), staleTime: 20_000 });
+}
+export function useAnsweredChallenges(enabled = true) {
+  return useQuery({ queryKey: ['challenges', 'answered'], enabled, queryFn: ({ signal }) => api.getAnsweredChallenges(signal), staleTime: 20_000 });
+}
+
+/** Everything that shows a request: refresh after any change to one. */
+function touchChallenge(qc: QueryClient, id: string) {
+  void qc.invalidateQueries({ queryKey: ['challenges'] });
+  void qc.invalidateQueries({ queryKey: qk.challenge(id) }); // its answers too
+  void qc.invalidateQueries({ queryKey: qk.notifications });
+}
+
+export function useOpenChallenge() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ key, ...b }: api.OpenChallengeInput & { key: string }) => api.openChallenge(b, key),
+    onSuccess: (c) => {
+      qc.setQueryData(qk.challenge(c.id), c);
+      touchChallenge(qc, c.id);
+    },
+  });
+}
+/** Everything a person can do to one request. Each answers with the request as it now stands. */
+export function useChallengeActions(id: string) {
+  const qc = useQueryClient();
+  const onSuccess = (c: Challenge) => {
+    qc.setQueryData(qk.challenge(id), c);
+    touchChallenge(qc, id);
+  };
+  // Refused (someone was quicker, or it just closed): show how it really stands.
+  const onError = () => touchChallenge(qc, id);
+  return {
+    challenge: useMutation({ mutationFn: ({ key, ...b }: api.ChallengeInput & { key: string }) => api.answerChallenge(id, b, key), onSuccess, onError }),
+    withdraw: useMutation({ mutationFn: () => api.withdrawChallenge(id), onSuccess, onError }),
+    cancel: useMutation({ mutationFn: () => api.cancelChallenge(id), onSuccess, onError }),
+    decide: useMutation({
+      mutationFn: ({ userId, accept }: { userId: string; accept: boolean }) => api.decideChallenge(id, userId, accept),
+      onSuccess: (r) => {
+        const { answers: _list, ...c } = r;
+        qc.setQueryData(qk.challengeAnswers(id), r);
+        onSuccess(c);
+      },
+      onError,
+    }),
+  };
+}
+/** Link a session the host booked to their accepted request: it becomes a booked game. */
+export function useLinkChallenge() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, bookingId }: { id: string; bookingId: string }) => api.linkChallenge(id, bookingId),
+    onSuccess: (r, { id, bookingId }) => {
+      qc.setQueryData(qk.challenge(id), r.challenge);
+      touchChallenge(qc, id);
+      touchMatches(qc, r.matchId);
+      void qc.invalidateQueries({ queryKey: qk.booking(bookingId) });
+    },
+    onError: (_e, { id }) => touchChallenge(qc, id),
   });
 }

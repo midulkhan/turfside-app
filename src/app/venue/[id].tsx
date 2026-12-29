@@ -31,6 +31,8 @@ import {
   Umbrella,
   UsersRound,
   type LucideIcon,
+  ChevronRight,
+  Swords,
 } from 'lucide-react-native';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import * as Clipboard from 'expo-clipboard';
@@ -312,8 +314,7 @@ export default function VenueScreen() {
     (s: Slot) => {
       // A booked slot with a squad recruiting opens that squad (the organiser gets Manage).
       if (s.status === 'booked' && s.squad) {
-        const to = s.squad.host ? (`/match/${s.squad.id}` as const) : (`/game/${s.squad.id}` as const);
-        requireAuth('Sign in to see this squad', () => router.push(to));
+        router.push(s.squad.host ? (`/match/${s.squad.id}` as const) : (`/game/${s.squad.id}` as const));
         return;
       }
       // Booked (or someone's paying for it): offer to tell them if it frees up.
@@ -631,6 +632,8 @@ export default function VenueScreen() {
                 <BookPanePlaceholder />
               )}
               {v ? <PayAndExtras partPayment={v.partPayment} extras={deals.data?.extras ?? []} /> : null}
+              {/* No booking yet, but looking for a team to play here. */}
+              {v && !v.bookingPaused ? <OpenChallenge id={v.id} /> : null}
             </View>
             {visited.details && v ? (
               <View style={tab !== 'details' && styles.hidden}>
@@ -1210,6 +1213,30 @@ function TurfId({ value }: { value: string }) {
   );
 }
 
+/** Ask for an opponent at this turf before booking: Games ▸ Host with the turf already picked. */
+function OpenChallenge({ id }: { id: string }) {
+  return (
+    <PressableScale
+      scaleTo={0.985}
+      accessibilityRole="button"
+      onPress={() => router.push({ pathname: '/challenge/new', params: { turf: id } })}
+      style={styles.challenge}>
+      <View style={styles.challengeIcon}>
+        <Swords size={22} color={colors.charcoal} strokeWidth={2} />
+      </View>
+      <View style={styles.flex}>
+        <Text variant="title" color={colors.textOnDark}>
+          Open a challenge
+        </Text>
+        <Text variant="label" color={colors.textOnDarkMuted}>
+          Find a team to play here first, then book the slot.
+        </Text>
+      </View>
+      <ChevronRight size={20} color={colors.textOnDarkMuted} strokeWidth={2} />
+    </PressableScale>
+  );
+}
+
 const styles = createStyles(() => ({
   placeholderCard: {
     borderRadius: radius.xl,
@@ -1289,6 +1316,8 @@ const styles = createStyles(() => ({
   copyIcon: { padding: 2, marginLeft: 2 },
   copyPressed: { opacity: 0.5 },
 
+  challenge: { flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], borderRadius: radius.lg, backgroundColor: colors.inverse },
+  challengeIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   strip: { flexDirection: 'row', paddingVertical: space[4] },
   // equal columns, equal inner padding: long labels wrap instead of touching the dividers
   stripItem: { flex: 1, flexBasis: 0, alignItems: 'center', gap: 6, paddingHorizontal: space[2] },

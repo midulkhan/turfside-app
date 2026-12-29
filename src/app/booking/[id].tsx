@@ -18,6 +18,7 @@ import { Linking, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useChallengeAutoLink } from '@/features/games/auto-link';
 import { openLegal } from '@/features/legal';
 import { PinDrop } from '@/components/icons/pin-drop';
 import { CreateMatchSheet } from '@/components/match/match-ui';
@@ -101,6 +102,12 @@ export default function BookingTicket() {
     setLeaving(true);
     router.dismissTo('/explore');
   };
+  // Booked for an accepted challenge: it becomes the game, and the host lands on it.
+  useChallengeAutoLink(b, (matchId) => {
+    allowLeave();
+    setLeaving(true);
+    router.replace({ pathname: '/match/[id]', params: { id: matchId } });
+  });
   const close = () => (justBooked ? toExplore() : router.back());
 
   // A ticket already on the phone stays up when a refresh fails (poor signal at the gate).

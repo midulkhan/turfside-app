@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
@@ -45,7 +45,7 @@ async function register(): Promise<string | null> {
   if (Platform.OS === 'android') {
     // Must exist before the permission prompt on Android 13+; `channelId: 'default'` on the server.
     await Notifications.setNotificationChannelAsync('default', {
-      name: 'Bookings and squads',
+      name: 'Bookings and games',
       importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 200, 120, 200],
       lightColor: '#DDF65A',
@@ -59,6 +59,15 @@ async function register(): Promise<string | null> {
   await api.registerPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android');
   await prefs.set(TOKEN_KEY, token);
   return token;
+}
+
+/** A push about a game or a request: refresh it, its host's view and the lists. */
+function refreshGame(qc: QueryClient, d: NotificationData) {
+  const keys: unknown[][] = [];
+  if (d.matchId) keys.push(['match', d.matchId], ['match-manage', d.matchId]);
+  if (d.challengeId) keys.push(['challenge', d.challengeId]);
+  if (!keys.length) return;
+  [...keys, ['matches'], ['challenges']].forEach((queryKey) => void qc.invalidateQueries({ queryKey }));
 }
 
 /**
@@ -82,7 +91,7 @@ export function PushManager() {
     const sub = Notifications.addNotificationReceivedListener((n) => {
       const d = n.request.content.data as NotificationData | undefined;
       void qc.invalidateQueries({ queryKey: qk.notifications });
-      if (d?.matchId) void qc.invalidateQueries({ queryKey: ['match', d.matchId] });
+      if (d) refreshGame(qc, d);
       if (d?.kind === 'payment' || d?.kind === 'booking') void qc.invalidateQueries({ queryKey: ['bookings'] });
     });
     return () => sub.remove();
@@ -98,6 +107,7 @@ export function PushManager() {
     handled.current = id;
     const d = last.notification.request.content.data as NotificationData | undefined;
     void qc.invalidateQueries({ queryKey: qk.notifications });
+    if (d) refreshGame(qc, d);
     const go = notificationTarget(d);
     // Let the screen behind settle first (cold start: the first screen is still mounting).
     setTimeout(() => (go ? go() : router.push('/notifications')), 250);

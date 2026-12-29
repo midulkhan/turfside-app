@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { GuestTab } from '@/components/navigation/guest-tab';
+import { openGames } from '@/features/games/open-games';
 import { useSession } from '@/features/session/session';
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
 import { Button } from '@/components/ui/button';
@@ -189,7 +190,7 @@ const BookingRow = memo(function BookingRow({ b }: { b: Booking; today: string }
 function SquadRow({ m }: { m: Match; today: string }) {
   const live = squadOpen(m);
   const spots = m.mySpots ?? 1;
-  const kind = m.status === 'cancelled' ? 'Cancelled' : live ? (m.type === 'opponent' ? 'Team vs Team' : 'Squad') : 'Played';
+  const kind = m.status === 'cancelled' ? 'Cancelled' : live ? (m.type === 'opponent' ? 'Team vs Team' : 'You’re in') : 'Played';
   return (
     <ListCard
       photo={m.venue.photo}
@@ -206,7 +207,7 @@ function SquadRow({ m }: { m: Match; today: string }) {
       }
       amount={formatTaka(m.type === 'opponent' ? m.share : m.share * spots)}
       onPress={() => router.push({ pathname: '/game/[id]', params: { id: m.id } })}
-      label={`Squad ${m.title} at ${m.venue.name}, ${formatDay(m.day)}`}
+      label={`Game ${m.title} at ${m.venue.name}, ${formatDay(m.day)}`}
       action={{ icon: ArrowRight, label: 'Open' }}
     />
   );
@@ -221,7 +222,7 @@ export default function BookingsTab() {
         title="Bookings"
         icon={CalendarDays}
         heading="Your bookings live here"
-        body="Sign in to see your tickets, upcoming games and the squads you've joined."
+        body="Sign in to see your tickets, upcoming games and the games you’ve joined."
         why="Sign in to see your bookings"
       />
     );
@@ -329,7 +330,7 @@ function Bookings() {
             }}
             options={[
               { value: 'bookings', label: 'Bookings' },
-              { value: 'squads', label: joined.data?.length ? `Squads joined · ${joined.data.length}` : 'Squads joined' },
+              { value: 'squads', label: joined.data?.length ? `Games joined · ${joined.data.length}` : 'Games joined' },
             ]}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
@@ -353,7 +354,18 @@ function Bookings() {
           </View>
         )}
         ListHeaderComponent={header}
-        ListFooterComponent={tab === 'bookings' && list.length ? <ListLoader loading={isFetchingNextPage} /> : null}
+        ListFooterComponent={
+          tab === 'bookings' ? (
+            list.length ? (
+              <ListLoader loading={isFetchingNextPage} />
+            ) : null
+          ) : squads.length ? (
+            // Requests, hosted games and challenges are all in My games.
+            <View style={styles.item}>
+              <Button small variant="outline" label="See all in My games" onPress={() => openGames('mine')} />
+            </View>
+          ) : null
+        }
         onEndReached={() => tab === 'bookings' && hasNextPage && !isFetchingNextPage && fetchNextPage()}
         onEndReachedThreshold={END_THRESHOLD}
         contentContainerStyle={{ paddingBottom: bottom }}
@@ -381,10 +393,10 @@ function Bookings() {
           ) : (
             <EmptyState
               icon={UsersRound}
-              title={filter === 'closed' ? 'No past squads' : 'No squads yet'}
+              title={filter === 'closed' ? 'No past games' : 'No games yet'}
               body="Games you join show up here once the host accepts you, with your entry pass."
-              action="Join a squad"
-              onAction={() => router.push('/join')}
+              action="Find a game"
+              onAction={() => openGames('players')}
             />
           )
         }

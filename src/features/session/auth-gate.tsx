@@ -1,6 +1,7 @@
 /**
- * Guests can browse: turfs, their slots, search, the map and the location. Anything that needs an
- * account (booking, saving a turf, squads, notifications, bookings, profile) goes through
+ * Guests can browse: turfs, their slots, search, the map, the location, and the Games lists and pages.
+ * Anything that needs an account (booking, saving a turf, joining or hosting a game, notifications,
+ * bookings, profile) goes through
  * `requireAuth`: signed in, the action runs at once; signed out, a drawer asks them to sign in or
  * create an account. After signing in they come back to the same screen (picked slots and all)
  * and the action they started carries on, e.g. straight to checkout.
@@ -57,6 +58,8 @@ type Gate = {
    * this slot") and runs `run` after they sign in. Returns whether it ran now.
    */
   requireAuth: (why: string, run?: () => void) => boolean;
+  /** Straight to sign in or sign up (no drawer), and back to this screen afterwards. */
+  startAuth: (to: '/sign-in' | '/sign-up') => void;
 };
 const Ctx = createContext<Gate | null>(null);
 
@@ -93,7 +96,15 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     setTimeout(() => router.push(to), 220);
   };
 
-  const value = useMemo(() => ({ requireAuth }), [requireAuth]);
+  const startAuth = useCallback(
+    (to: '/sign-in' | '/sign-up') => {
+      pending = { returnTo: { pathname, params } as Href, run: () => {} };
+      router.push(to);
+    },
+    [pathname, params],
+  );
+
+  const value = useMemo(() => ({ requireAuth, startAuth }), [requireAuth, startAuth]);
   return (
     <Ctx.Provider value={value}>
       {children}
@@ -103,7 +114,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
           <View style={styles.head}>
             <Text variant="h2">{ask?.why ?? 'Sign in to continue'}</Text>
             <Text variant="body" color={colors.textMuted}>
-              Booking, squads and your tickets need a TurfSides account. It takes a minute, and you’ll come right back here.
+              Booking, games and your tickets need a TurfSides account. It takes a minute, and you’ll come right back here.
             </Text>
           </View>
           <Button label="Sign in" icon={LogIn} onPress={() => go('/sign-in')} />

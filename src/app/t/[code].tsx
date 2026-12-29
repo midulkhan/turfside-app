@@ -10,8 +10,6 @@ import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { ApiError } from '@/features/api/types';
-import { useAuthGate } from '@/features/session/auth-gate';
-import { useSession } from '@/features/session/session';
 import { colors, gutter, space } from '@/theme/tokens';
 
 const CODE = /^[A-HJ-NP-Z2-9]{7}$/;
@@ -19,14 +17,11 @@ const CODE = /^[A-HJ-NP-Z2-9]{7}$/;
 /**
  * A share link (turfsides.com/FDJV346 → /t/FDJV346): looks the code up and opens the turf, or the
  * player/opponent request, it belongs to.
- * Guests see turfs straight away; a game link asks them to sign in first (over Explore), then
- * opens the game.
+ * Turfs and games are both open to guests; joining or challenging asks them to sign in there.
  */
 export default function TurfLink() {
   const params = useLocalSearchParams<{ code: string }>();
   const code = String(params.code ?? '').toUpperCase();
-  const { user } = useSession();
-  const { requireAuth } = useAuthGate();
   const valid = CODE.test(code);
   const look = useQuery({
     queryKey: ['link', code],
@@ -40,12 +35,6 @@ export default function TurfLink() {
   useEffect(() => {
     if (!look.data) return;
     const to = look.data.kind === 'match' ? (`/game/${look.data.id}` as const) : (`/venue/${look.data.id}` as const);
-    // Games are for members: a guest gets Explore with the sign-in drawer, then the game.
-    if (look.data.kind === 'match' && !user) {
-      router.replace('/explore');
-      setTimeout(() => requireAuth('Sign in to see this game', () => router.push(to)), 300);
-      return;
-    }
     // Opened from a link: put Explore underneath so back (button or swipe) lands somewhere useful.
     if (router.canGoBack()) router.replace(to);
     else {

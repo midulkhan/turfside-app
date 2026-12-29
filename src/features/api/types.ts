@@ -202,7 +202,7 @@ export type NotificationItem = {
   kind: 'booking' | 'payment' | 'promo' | 'match';
   read: boolean;
   /** Where tapping it should go (e.g. { type: 'match_accepted', matchId }). */
-  data?: { type?: string; matchId?: string; kind?: string; venueId?: string; day?: string };
+  data?: { type?: string; matchId?: string; challengeId?: string; kind?: string; venueId?: string; day?: string };
   /** Paging position: pass the last item's cursor as `before` to get the next page. */
   cursor?: string;
 };
@@ -218,6 +218,8 @@ export type Match = {
   id: string;
   title: string;
   level: MatchLevel;
+  /** football for games posted from a booking (older servers omit it). */
+  sport?: Sport;
   format: string;
   status: 'open' | 'paused' | 'full' | 'closed' | 'cancelled';
   venue: { id: string; name: string; area: string; photo: string | null; city?: string; latitude?: number | null; longitude?: number | null };
@@ -284,8 +286,54 @@ export type MyMatches = {
   matches: Match[];
   bookings: { id: string; venue: { id: string; name: string; area: string; photo: string | null }; format: string; day: DayKey; start: number; end: number; amountPaid: Poisha }[];
 };
+/**
+ * An opponent request without a booking yet ("open challenge"): a turf, a day and the time the host's
+ * team is free. It becomes a booked opponent game (`matchId`) once the host accepts a team and books.
+ */
+export type Challenge = {
+  id: string;
+  kind: 'challenge';
+  status: 'open' | 'matched' | 'booked' | 'cancelled' | 'expired';
+  venue: { id: string; name: string; area: string; city: string; photo: string | null; latitude: number | null; longitude: number | null };
+  day: DayKey;
+  from: number;
+  to: number;
+  /** The latest kick-off in the range. */
+  lastStart: number;
+  sessions: { start: number; end: number }[];
+  sport: Sport;
+  format: string;
+  level: MatchLevel;
+  teamName: string;
+  /** 50 = the other team pays half the turf, 0 = the host pays it all. */
+  opponentPercent: number;
+  playersTotal: number;
+  teamSizeMax: number;
+  /** Guests get "Host" and no photo. `phone`: only once the host has accepted your team. */
+  host: { name: string; avatar: string | null; phone?: string };
+  /** New challenges close at this time (ms). */
+  closesAt: number;
+  open: boolean;
+  my: 'owner' | 'none' | 'pending' | 'accepted' | 'declined' | 'withdrawn';
+  /** Host only. */
+  pendingCount?: number;
+  /** Host and the accepted captain only. */
+  opponent: { teamName: string; size: number | null; captain: string; phone?: string } | null;
+  matchId: string | null;
+};
+export type ChallengeAnswer = {
+  userId: string;
+  captain: string;
+  avatar: string | null;
+  teamName: string;
+  teamSize: number;
+  level: MatchLevel;
+  status: 'pending' | 'accepted';
+  at: number;
+  phone?: string;
+};
+
 export type Page<T> = { items: T[]; nextCursor: number | null };
-export type MatchFeedParams = { lat?: number; lng?: number; nearby: boolean; day?: DayKey; type?: MatchType };
 
 export type ApiErrorCode =
   | 'slot_taken'
@@ -325,7 +373,8 @@ export type PlayerRequest = {
   spotsTotal: number;
   spotsFilled: number;
   sharePerPlayer: Poisha;
-  status: 'open' | 'full' | 'pending' | 'accepted' | 'declined';
+  /** The post's own status (posted) or where you stand (joined). */
+  status: 'open' | 'paused' | 'full' | 'closed' | 'cancelled' | 'pending' | 'accepted' | 'paid' | 'declined' | 'withdrawn' | 'expired';
 };
 
 /** Returned by sign-in and sign-up code verification, and by token refresh. */

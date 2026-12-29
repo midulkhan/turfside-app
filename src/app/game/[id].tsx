@@ -1,380 +1,466 @@
+import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { CalendarDays, CircleCheck, Clock3, MapPin, Minus, Plus, ShieldCheck, Share2, Swords, Banknote } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, Share, View } from 'react-native';
+import { Clock3, Share2 } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PinDrop } from '@/components/icons/pin-drop';
-import { ContactRow } from '@/components/match/contact-row';
-import { EntryPass } from '@/components/ticket/entry-pass';
+import { AskBar, useAskBar } from '@/components/games/ask-bar';
 import {
-  JoinSheet,
-  MatchAction,
-  SquadBar,
-  Tag,
-  VersusCard,
-  VsTag,
-  isOpponent,
-  matchTitle,
-  levelLabel,
-  shareMatchContent,
-  statusPill,
-  versusLabel,
-  whenLabel,
-} from '@/components/match/match-ui';
+  Block,
+  ConfirmLink,
+  ContactButtons,
+  CostRow,
+  FieldLabel,
+  FormError,
+  HowItWorks,
+  LEVELS,
+  Panel,
+  PhoneConsent,
+  PillChoice,
+  POSITIONS,
+  StepperRow,
+  TeamNameField,
+  usePhoneShare,
+} from '@/components/games/bits';
+import { GameCard } from '@/components/games/game-card';
+import { GameHero, HostCard, WhereCard } from '@/components/games/hero';
+import { FormScroll } from '@/components/games/host';
+import { Shirts } from '@/components/games/shirts';
+import { formatPhone } from '@/components/match/contact-row';
+import { shareMatchContent } from '@/components/match/match-ui';
+import { EntryPass } from '@/components/ticket/entry-pass';
 import { Alert } from '@/components/ui/dialog';
-import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Card, Divider } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ScreenHeader } from '@/components/ui/headers';
 import { IconButton } from '@/components/ui/icon-button';
-import { Photo } from '@/components/ui/photo';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
-import { ErrorState } from '@/components/ui/states';
+import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
-import { useMatch, useMoreSpots } from '@/features/api/queries';
+import { toast } from '@/components/ui/toast';
+import * as api from '@/features/api/client';
+import { useJoinMatch, useLeaveMatch, useMatch, useMoreSpots } from '@/features/api/queries';
 import { useLiveMatch, useRefreshAt } from '@/features/api/realtime';
-import type { Match } from '@/features/api/types';
+import { ApiError, type Match, type MatchLevel, type MatchPosition } from '@/features/api/types';
+import { useFocusPoll, useIdempotency, useNow } from '@/features/games/hooks';
+import { openGames } from '@/features/games/open-games';
+import { useAuthGate } from '@/features/session/auth-gate';
+import { useSession } from '@/features/session/session';
+import { cap, CLOSE_BEFORE_MS, dateText, endMs, firstName, kickoffMs, kickoffText, levelText, matchSize, plural } from '@/lib/games';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
-import { calendarDay, dayOfMonth, formatRange, weekday } from '@/lib/time';
+import { calendarDay, dayOfMonth, formatClock, formatRange, formatRangeSpaced, weekday } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
-import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
+import { colors, gutter, radius, space } from '@/theme/tokens';
 
-/** A game's full details: when, where, who's in, who's hosting, and the viewer's next step. */
+const isIn = (m: Match) => m.my === 'paid' || m.my === 'accepted';
+
+/** What the person typed, kept by the screen itself: signing in half-way (guests) reloads the game, not this. */
+function useJoinForm() {
+  const [spots, setSpots] = useState(1);
+  const [position, setPosition] = useState<MatchPosition>('any');
+  const [level, setLevel] = useState<MatchLevel | null>(null);
+  const [teamName, setTeamName] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const phone = usePhoneShare();
+  return { spots, setSpots, position, setPosition, level, setLevel, teamName, setTeamName, err, setErr, phone };
+}
+type Form = ReturnType<typeof useJoinForm>;
+
+/**
+ * A booked game as a player or a guest sees it: the facts, who's in, and the next step (ask to join or
+ * challenge, wait, you're in…). The host is sent on to managing it.
+ */
 export default function GameDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
+  const { user } = useSession();
+  const now = useNow();
+  const form = useJoinForm();
+  const bar = useAskBar(scrolled.onScroll);
   const q = useMatch(id);
   const pull = usePullToRefresh(q.refetch);
-  const [joining, setJoining] = useState<Match | null>(null);
-  const [want, setWant] = useState(1);
   const m = q.data;
 
-  // This page is for players. The organiser (e.g. arriving from a shared link) manages instead.
+  // This page is for players. The host (e.g. arriving from a shared link) manages instead.
   useEffect(() => {
     if (m?.my === 'owner') router.replace({ pathname: '/match/[id]', params: { id: m.id } });
   }, [m?.my, m?.id]);
 
-  // Live: the organiser's answer, other players' requests and payments arrive as they happen.
+  // Live: the host's answer and other players' requests arrive as they happen, and on a timer too.
   useLiveMatch(id);
-  // A held spot (yours or someone else's) is released when its 5-minute window ends.
+  useFocusPoll(20_000, q.refetch);
+  // A held spot (yours or someone else's) is released when its window ends.
   useRefreshAt(m?.reservedUntil, q.refetch);
 
-  // Never ask for more than is open (others may have just taken some).
-  const canAsk = !!m && m.status === 'open' && m.spotsLeft > 0 && !['owner', 'pending', 'accepted', 'paid'].includes(m.my);
-  const opp = !!m && isOpponent(m);
-  const spots = canAsk ? Math.min(Math.max(1, want), m.spotsLeft) : (m?.mySpots ?? 1);
-
-  const share = () => m && Share.share(shareMatchContent(m));
+  const show = m && m.my !== 'owner' ? m : null;
+  const opp = show?.type === 'opponent';
+  const canAsk = !!show && show.status === 'open' && show.spotsLeft > 0 && !isIn(show) && show.my !== 'pending' && kickoffMs(show) - now > CLOSE_BEFORE_MS;
+  const gone = q.error instanceof ApiError && q.error.code === 'not_found';
 
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
-        <ScreenHeader title="Match details" right={m ? <IconButton icon={Share2} label="Share" onPress={share} /> : undefined} />
+        <ScreenHeader
+          title={opp ? 'Match' : 'Game'}
+          right={show ? <IconButton icon={Share2} label="Share game" onPress={() => void Share.share(shareMatchContent(show)).catch(() => {})} /> : undefined}
+        />
       </StickyHeader>
-
-      {q.isError && !m ? (
-        <ErrorState message={q.error.message} onRetry={q.refetch} />
+      {gone ? (
+        <EmptyState
+          icon={Clock3}
+          title="This game is no longer on"
+          body="The host cancelled it or took it down."
+          action="See all games"
+          onAction={() => openGames('players')}
+        />
+      ) : q.isError && !m ? (
+        <ErrorState message={q.error.message} onRetry={() => void q.refetch()} />
       ) : (
         <>
-          <ScrollView
-            onScroll={scrolled.onScroll}
-            scrollEventThrottle={16}
-            refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.ink} />}
-            contentContainerStyle={[styles.content, { paddingBottom: space[6] }]}
-            showsVerticalScrollIndicator={false}>
-            {m && m.my !== 'owner' ? <Body m={m} canAsk={canAsk && !opp} spots={spots} onSpots={setWant} /> : <Loading />}
-          </ScrollView>
-          {m && m.my !== 'owner' ? <PriceBar m={m} spots={spots} bottom={insets.bottom} onJoin={setJoining} /> : null}
+          <FormScroll
+            innerRef={bar.scroller}
+            bottom={insets.bottom + (canAsk ? 110 : space[8])}
+            onScroll={bar.onScroll}
+            refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.ink} />}>
+            {show ? <Body m={show} guest={!user} now={now} canAsk={canAsk} form={form} onFormLayout={bar.onFormLayout} /> : <Loading />}
+          </FormScroll>
+          {canAsk && !bar.reached ? (
+            <AskBar
+              label={opp ? 'Your team pays' : 'You pay'}
+              value={show.share > 0 ? `${formatTaka(show.share)} at the turf` : opp ? 'The host pays the turf' : 'At the turf'}
+              cta={opp ? 'Challenge' : 'Ask to join'}
+              onPress={bar.toForm}
+            />
+          ) : null}
         </>
       )}
-
-      <JoinSheet match={joining} spots={spots} onClose={() => setJoining(null)} />
     </View>
   );
 }
 
-function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots: number; onSpots: (n: number) => void }) {
-  const full = m.spotsLeft === 0;
-  const pill = statusPill(m);
-  const host = m.faces[0];
-  const shown = m.faces.slice(0, 3);
-  const extra = m.playersIn - shown.length;
-  const place = [m.venue.area, m.venue.city].filter(Boolean).join(', ');
-
-  const directions = () => {
-    const { latitude: lat, longitude: lng } = m.venue;
-    const query = lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(`${m.venue.name} ${place}`);
-    void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
-  };
+function Body({ m, guest, now, canAsk, form, onFormLayout }: { m: Match; guest: boolean; now: number; canAsk: boolean; form: Form; onFormLayout: (y: number) => void }) {
+  const opp = m.type === 'opponent';
+  const mine = isIn(m);
+  const { user } = useSession();
+  // Which shirt is yours (the list carries names only; the first is always the host).
+  const myShirt = mine && user ? m.faces.findIndex((f, i) => i > 0 && f.name === user.name) : -1;
+  // Guests get no names from the API: "the host", never a name.
+  const hostName = guest ? '' : (m.faces[0]?.name ?? '');
+  const host = firstName(hostName) || 'the host';
+  const Host = cap(host);
+  const started = now >= kickoffMs(m);
+  const ended = now >= endMs(m);
+  const open = m.spotsLeft;
+  const inN = Math.max(0, m.playersTotal - open);
+  const pill = ended ? 'Played' : mine ? 'You’re in' : m.status === 'full' || open === 0 ? 'Full' : m.status === 'paused' ? 'Paused' : opp ? 'Team against team' : 'Open game';
+  const title = opp
+    ? `${m.teamName ?? 'Host’s team'} vs ${m.opponent?.teamName ?? (mine ? 'your team' : 'your team?')}`
+    : open > 0
+      ? `${plural(open, 'spot')} open`
+      : 'Full squad';
+  const pays = opp && m.share === 0 ? 'Nothing, the host pays' : m.share > 0 ? formatTaka(m.share) : 'Agree with the host';
+  const when = dateText(m.day, m.start);
 
   return (
     <>
-      {/* Hero */}
-      <View>
-        <Photo source={m.venue.photo} style={styles.hero} rounded={radius.xl} recyclingKey={m.id} />
-        <View style={[styles.heroPill, ((full && m.my !== 'paid' && m.my !== 'accepted') || m.my === 'declined') && styles.heroPillMuted]}>
-          <Text variant="labelStrong" color={colors.charcoal}>
-            {pill}
-          </Text>
-        </View>
-      </View>
+      <GameHero
+        photo={m.venue.photo}
+        pill={pill}
+        live={!ended && (mine || (m.status === 'open' && open > 0))}
+        countdown={kickoffText(m, now)}
+        title={title}
+        note={opp ? 'A match at' : `${m.title} at`}
+        venue={m.venue}
+        facts={[
+          ['Date', when],
+          ['Time', formatRangeSpaced(m.start, m.end)],
+          ['Game', `${matchSize(m)}, ${levelText(m.level).toLowerCase()}`],
+          [opp ? (mine ? 'Your team pays' : 'Their team pays') : 'Each player pays', pays],
+        ]}
+      />
 
-      {/* Title */}
-      <View style={styles.titleBlock}>
-        <Text variant="h1">{matchTitle(m)}</Text>
-        <View style={styles.tags}>
-          {isOpponent(m) ? <VsTag /> : null}
-          <Tag label={isOpponent(m) ? versusLabel(m.format) : m.format} />
-          <Tag label={levelLabel(m.level)} />
+      {/* The next step, by where they stand. */}
+      {ended ? (
+        <Panel title={mine ? 'Played' : 'This game has been played'} sub={`Played ${when}, ${formatClock(m.start)}.`}>
+          <Button label="Find your next game" onPress={() => openGames(opp ? 'opponents' : 'players')} />
+        </Panel>
+      ) : mine ? (
+        <GameOn m={m} host={host} started={started} />
+      ) : m.my === 'pending' && !started ? (
+        <Asked m={m} host={host} />
+      ) : canAsk ? (
+        <View onLayout={(e) => onFormLayout(e.nativeEvent.layout.y)}>
+          <JoinForm m={m} host={host} form={form} />
         </View>
-      </View>
+      ) : (
+        <Panel
+          title={
+            m.status === 'full' || open === 0
+              ? opp
+                ? 'This team has an opponent'
+                : 'This game is full'
+              : m.status === 'paused'
+                ? 'Paused by the host'
+                : 'Not taking requests'
+          }
+          sub={started ? 'It has already kicked off.' : m.status === 'open' && open > 0 ? 'It’s too close to kick-off to join.' : 'Find another game near you.'}>
+          <Button label="See all games" onPress={() => openGames(opp ? 'opponents' : 'players')} />
+        </Panel>
+      )}
 
-      {/* When and where */}
-      <Card padded={false}>
-        <View style={styles.infoRow}>
-          <CalendarDays size={20} color={colors.ink} strokeWidth={1.8} />
-          <Text variant="bodyStrong" style={styles.flex}>
-            {whenLabel(m).replace(', ', ' · ')}
-          </Text>
-        </View>
-        <Divider style={styles.divider} />
-        <View style={styles.infoRow}>
-          <MapPin size={20} color={colors.ink} strokeWidth={1.8} />
-          <View style={styles.flex}>
-            <Text variant="bodyStrong">
-              {m.venue.name}
-            </Text>
-            {place ? (
-              <Text variant="label" color={colors.textMuted}>
-                {place}
-              </Text>
-            ) : null}
-          </View>
-          <IconButton icon={PinDrop} label="Directions" size={44} onPress={directions} />
-        </View>
-      </Card>
-
-      {/* How many spots: you, or you and friends. The price follows. */}
-      {canAsk ? (
-        <Card style={styles.counter}>
-          <View style={styles.flex}>
-            <Text variant="title">Spots</Text>
-            <Text variant="label" color={colors.textMuted}>
-              {spots === 1 ? 'Just you' : `You + ${spots - 1} friend${spots === 2 ? '' : 's'}`} · {m.spotsLeft} open
-            </Text>
-          </View>
-          <IconButton
-            icon={Minus}
-            label="Fewer spots"
-            size={44}
-            disabled={spots <= 1}
-            onPress={() => {
-              haptic.select();
-              onSpots(spots - 1);
-            }}
-          />
-          <Text variant="number" style={styles.count} accessibilityLiveRegion="polite">
-            {spots}
-          </Text>
-          <IconButton
-            icon={Plus}
-            label="More spots"
-            size={44}
-            disabled={spots >= m.spotsLeft}
-            onPress={() => {
-              haptic.select();
-              onSpots(spots + 1);
-            }}
-          />
-        </Card>
+      {m.my === 'declined' && canAsk ? (
+        <Text variant="label" color={colors.textMuted} align="center">
+          {opp ? 'They picked another team last time. You can challenge again while it’s open.' : `${Host} couldn’t fit you in last time. You can ask again while spots are open.`}
+        </Text>
       ) : null}
 
-      {/* Already in the squad: ask the organiser for more spots (more friends coming). */}
-      {m.my === 'paid' && !isOpponent(m) && m.status !== 'cancelled' ? <MoreSpots m={m} /> : null}
+      {!opp ? (
+        <Block title="Team sheet" sub={`${inN} of ${m.playersTotal} in, ${open ? `${plural(open, 'spot')} open` : 'the squad is full'}`}>
+          <Shirts
+            label={`${inN} of ${m.playersTotal} players are in`}
+            shirts={Array.from({ length: m.playersTotal }, (_, i) => {
+              const f = guest ? undefined : m.faces[i];
+              return i < inN
+                ? i === myShirt
+                  ? { mark: String(i + 1), label: 'You', in: true, you: true }
+                  : { mark: String(i + 1), label: f ? firstName(f.name) : i === 0 ? 'Host' : 'Player', in: true }
+                : { mark: '+', label: 'Open', in: false };
+            })}
+          />
+        </Block>
+      ) : null}
 
-      {/* You paid for a spot: the organiser's own entry pass gets you in too. */}
-      {m.my === 'paid' && m.pass?.passToken ? (
+      <HostCard
+        name={hostName || 'Host'}
+        avatar={guest ? null : (m.faces[0]?.avatar ?? null)}
+        title={hostName ? `${host} is hosting` : 'The host'}
+        text={opp ? `${m.teamName ?? 'Their team'} booked the turf${m.opponent ? '' : ' and wants a team to play'}` : open > 0 ? 'Booked the turf and is looking for players' : 'Booked the turf'}
+      />
+
+      <HowItWorks
+        steps={[
+          opp
+            ? { title: 'Challenge them', body: 'Name your team. It costs nothing now.' }
+            : { title: 'Ask to join', body: 'Pick your spots. It costs nothing now.' },
+          { title: `${Host} accepts`, body: `You get their number${opp ? '' : ' and your entry pass'}.` },
+          {
+            title: 'Play and pay',
+            body: opp && m.share === 0 ? `${Host} pays the turf.` : m.share > 0 ? `Pay ${formatTaka(m.share)} ${opp ? 'as a team' : 'a spot'} to ${host} at the turf.` : `Pay ${host} at the turf.`,
+          },
+        ]}
+      />
+      <WhereCard venue={m.venue} />
+      <MoreGames m={m} now={now} />
+    </>
+  );
+}
+
+// ── Ask to join / challenge ────────────────────────────────────────────────
+
+function JoinForm({ m, host, form }: { m: Match; host: string; form: Form }) {
+  const { requireAuth } = useAuthGate();
+  const join = useJoinMatch();
+  const key = useIdempotency();
+  const opp = m.type === 'opponent';
+  const side = Math.max(1, Math.floor(m.playersTotal / 2));
+  // Never ask for more than is open (others may have just taken some).
+  const spots = Math.min(form.spots, Math.max(1, m.spotsLeft));
+  const level = form.level ?? (opp ? m.level : 'casual');
+  const cost = opp ? m.share : m.share * spots;
+  const { phone, setErr } = form;
+  const clear = () => setErr(null);
+
+  const send = () => {
+    clear();
+    // Guests sign in first; everything they entered stays here, and they send it once they're back.
+    if (!requireAuth(opp ? 'Sign in to challenge this team' : 'Sign in to ask to join', () => {})) return;
+    const problem =
+      opp && form.teamName.trim().length < 2
+        ? 'Give your team a name.'
+        : !phone.agreed
+          ? `Tick the box so ${host} can call you.`
+          : !phone.ok
+            ? 'Enter a valid Bangladesh mobile number.'
+            : null;
+    if (problem) {
+      haptic.error();
+      return setErr(problem);
+    }
+    join.mutate(
+      {
+        id: m.id,
+        key: key.get(),
+        level,
+        contactPhone: phone.value,
+        ...(opp ? { position: 'any', spots: 1, teamName: form.teamName.trim(), teamSize: side } : { position: form.position, spots }),
+      },
+      {
+        onSuccess: () => {
+          key.done();
+          haptic.success();
+          toast(opp ? `Challenge sent. ${cap(host)} will reply soon.` : 'Request sent. The host will reply soon.');
+        },
+        onError: (e) => {
+          if (!(e instanceof ApiError) || e.code !== 'network') key.done();
+          haptic.error();
+          setErr(e.message);
+        },
+      },
+    );
+  };
+
+  return (
+    <Panel title={opp ? `Challenge ${m.teamName ?? 'this team'}` : 'Ask to join'} sub={`${cap(host)} picks who plays. We tell you as soon as they answer.`}>
+      {opp ? (
+        <View style={styles.gap2}>
+          <TeamNameField
+            label="Your team name"
+            value={form.teamName}
+            onChange={(v) => {
+              form.setTeamName(v);
+              clear();
+            }}
+            placeholder="E.g. Uttara Kings"
+          />
+          <Text variant="label" color={colors.textOnDarkMuted}>
+            You bring {plural(side, 'player')}, {matchSize(m)}.
+          </Text>
+        </View>
+      ) : (
+        <>
+          <StepperRow
+            title="Spots"
+            sub={spots === 1 ? 'Just you' : `You and ${plural(spots - 1, 'friend')}`}
+            value={spots}
+            max={Math.max(1, m.spotsLeft)}
+            onChange={form.setSpots}
+          />
+          <FieldLabel>Where do you play?</FieldLabel>
+          <PillChoice label="Where do you play?" options={POSITIONS} value={form.position} onChange={(p) => form.setPosition(p as MatchPosition)} />
+        </>
+      )}
+      <FieldLabel>{opp ? 'Your team’s level' : 'Your level'}</FieldLabel>
+      <PillChoice label="Level" options={LEVELS} value={level} onChange={(l) => form.setLevel(l as MatchLevel)} />
+      <PhoneConsent phone={phone} onChange={clear} text={(n) => `Share ${n} with ${host} if they accept ${opp ? 'my team' : 'me'}`} />
+      <CostRow
+        title={opp ? 'Your team pays' : 'You pay'}
+        sub={opp && cost === 0 ? 'The host pays the turf' : `Cash or bKash, to ${host} at the turf`}
+        value={cost > 0 ? formatTaka(cost) : opp ? 'Free' : '–'}
+      />
+      <FormError text={form.err} />
+      <Button label={opp ? 'Send challenge' : spots > 1 ? `Ask for ${spots} spots` : 'Ask to join'} onPress={send} loading={join.isPending} />
+    </Panel>
+  );
+}
+
+function useLeave(m: Match, done: string) {
+  const leave = useLeaveMatch();
+  return {
+    busy: leave.isPending,
+    go: () => leave.mutate(m.id, { onSuccess: () => toast(done), onError: (e) => Alert.alert('Couldn’t update this game', e.message) }),
+  };
+}
+
+function Asked({ m, host }: { m: Match; host: string }) {
+  const opp = m.type === 'opponent';
+  const leave = useLeave(m, opp ? 'Challenge taken back.' : 'Request cancelled.');
+  return (
+    <Panel
+      icon={Clock3}
+      title={opp ? 'Challenge sent' : 'Request sent'}
+      sub={`${opp ? 'You challenged them' : `You asked for ${plural(m.mySpots ?? 1, 'spot')}`}. We tell you as soon as ${host} answers.`}>
+      <ConfirmLink
+        label={opp ? 'Withdraw challenge' : 'Cancel request'}
+        question={opp ? 'Take your challenge back?' : 'Take back your request?'}
+        body="You can ask again later while it’s open."
+        keep="Keep it"
+        yes="Yes, cancel"
+        busy={leave.busy}
+        onYes={leave.go}
+      />
+    </Panel>
+  );
+}
+
+/** You're in: when, what you pay and to whom, how to reach the host, your pass, and a way out until kick-off. */
+function GameOn({ m, host, started }: { m: Match; host: string; started: boolean }) {
+  const opp = m.type === 'opponent';
+  const cost = opp ? m.share : m.share * (m.mySpots ?? 1);
+  const leave = useLeave(m, 'Done. The host has been told.');
+  const day = calendarDay(m.day, m.start);
+  return (
+    <>
+      <Card tone="lime" style={styles.in}>
+        <Text variant="h2" color={colors.charcoal}>
+          You’re in
+        </Text>
+        <Text variant="body" color={colors.charcoal}>
+          {started ? 'Playing now.' : `See you at ${formatClock(m.start)}.`} {cost > 0 ? `Pay ${formatTaka(cost)} to ${host} at the turf.` : opp ? `${cap(host)} pays the turf.` : `Pay ${host} at the turf.`}
+        </Text>
+        {m.host?.phone && !started ? (
+          <>
+            <Text variant="labelStrong" color={colors.charcoal} selectable>
+              {m.host.name}
+              {'\n'}
+              {formatPhone(m.host.phone)}
+            </Text>
+            <ContactButtons on="lime" name={firstName(m.host.name) || 'host'} phone={m.host.phone} />
+          </>
+        ) : null}
+        {!started ? (
+          <ConfirmLink
+            on="lime"
+            label={opp ? 'Pull out of this match' : 'I can’t make it'}
+            question={opp ? 'Pull your team out?' : 'Give up your spot?'}
+            body={opp ? 'The host is told and can pick another team.' : 'The host is told and someone else can take it.'}
+            keep={opp ? 'Stay in' : 'Keep my spot'}
+            yes={opp ? 'Yes, pull out' : 'Yes, leave'}
+            busy={leave.busy}
+            onYes={leave.go}
+          />
+        ) : null}
+      </Card>
+      {/* The host's own entry pass gets you in too. */}
+      {m.pass?.passToken ? (
         <EntryPass
           framed
           code={m.pass.code}
           passToken={m.pass.passToken}
           title={m.venue.name}
-          subtitle={`${weekday(calendarDay(m.day, m.start))} ${dayOfMonth(calendarDay(m.day, m.start))} · ${formatRange(m.start, m.end)}`}
+          subtitle={`${weekday(day)} ${dayOfMonth(day)} · ${formatRange(m.start, m.end)}`}
         />
       ) : null}
-
-      {/* Paid: you and the organiser can reach each other. Nobody else sees either number. */}
-      {m.my === 'paid' && m.host ? (
-        <Card style={styles.contact}>
-          <ContactRow caption={isOpponent(m) ? 'The other captain' : 'Your organiser'} name={m.host.name} phone={m.host.phone} />
-          <Text variant="caption" color={colors.textMuted}>
-            {isOpponent(m) ? 'Only you and the host see each other’s numbers.' : 'Only you and the organiser see each other’s numbers.'}
-          </Text>
-        </Card>
-      ) : null}
-
-      {/* Opponent posts: the two teams. Players posts: the squad. */}
-      {isOpponent(m) ? (
-        <View style={styles.section}>
-          <Text variant="h3">Teams</Text>
-          <VersusCard
-            left={{
-              name: m.teamName ?? 'Host team',
-              caption: `${m.faces[0]?.name ?? 'Host'} · ${levelLabel(m.level)}`,
-              avatar: m.faces[0],
-            }}
-            right={
-              m.opponent
-                ? { name: m.opponent.teamName, caption: m.my === 'paid' ? 'Your team' : 'Confirmed', avatar: m.faces[1] ?? null }
-                : { name: 'Your team?', caption: 'Waiting for a challenger', muted: true }
-            }
-          />
-        </View>
-      ) : null}
-      <View style={[styles.section, isOpponent(m) && styles.hidden]}>
-        <View style={styles.sectionRow}>
-          <Text variant="h3">Squad</Text>
-          <Text variant="label" color={colors.textMuted}>
-            {m.playersIn} of {m.playersTotal} players
-          </Text>
-        </View>
-        <View style={styles.faceRow}>
-          {shown.map((f, i) => (
-            <View key={`${f.name}:${i}`} style={{ marginLeft: i === 0 ? 0 : -12, zIndex: shown.length - i }}>
-              <Avatar name={f.name} uri={f.avatar} size={52} ring={colors.bg} />
-            </View>
-          ))}
-          {extra > 0 ? (
-            <View style={[styles.more, { marginLeft: shown.length ? -12 : 0 }]}>
-              <Text variant="labelStrong">+{extra}</Text>
-            </View>
-          ) : null}
-        </View>
-        <SquadBar total={m.playersTotal} inCount={m.playersIn} />
-      </View>
-
-      {/* How joining works */}
-      <View style={styles.section}>
-        <Text variant="h3">Good to know</Text>
-        <View style={styles.points}>
-          <Point icon={ShieldCheck} text="The turf is already booked and paid for by the host." />
-          {isOpponent(m) ? (
-            <>
-              <Point icon={Swords} text="The host picks one team to play. Once they accept, your team is confirmed." />
-              <Point icon={Banknote} text="No payment in the app: your team pays its share to the host at the turf." />
-            </>
-          ) : (
-            <>
-              <Point icon={Clock3} text="Once the organiser accepts you, you're in the squad." />
-              <Point icon={Banknote} text="No payment in the app: you pay your share to the organiser at the turf." />
-            </>
-          )}
-        </View>
-      </View>
-
-      {/* Host */}
-      {host ? (
-        <Card style={styles.hostCard}>
-          <View style={styles.host}>
-            <Avatar name={host.name} uri={host.avatar} size={48} />
-            <View style={styles.flex}>
-              <Text variant="caption" color={colors.textMuted}>
-                Hosted by
-              </Text>
-              <Text variant="title">
-                {m.my === 'owner' ? 'You' : host.name}
-              </Text>
-              <View style={styles.confirmed}>
-                <CircleCheck size={15} color={colors.limeText} strokeWidth={2.2} />
-                <Text variant="labelStrong" color={colors.limeText}>
-                  Booking confirmed
-                </Text>
-              </View>
-            </View>
-          </View>
-        </Card>
-      ) : null}
+      {m.my === 'paid' && !opp && !started ? <MoreSpots m={m} host={host} /> : null}
     </>
   );
 }
 
-/**
- * In the squad already: ask for more spots from the ones still open. The organiser gets a request
- * and accepts or declines it; accepted spots are added to yours (2 + 2 = 4).
- */
-function MoreSpots({ m }: { m: Match }) {
+/** In already: ask for more of the open spots. The host answers; accepted spots are added to yours (2 + 2 = 4). */
+function MoreSpots({ m, host }: { m: Match; host: string }) {
   const more = useMoreSpots();
   const [n, setN] = useState(1);
   const have = m.mySpots ?? 1;
   const asked = m.myExtraSpots ?? 0;
-  const max = m.spotsLeft;
-  const count = Math.min(Math.max(1, n), Math.max(1, max));
-  const fail = (e: unknown) => Alert.alert('Couldn’t send that', e instanceof Error ? e.message : 'Please try again.');
-
+  const count = Math.min(n, Math.max(1, m.spotsLeft));
+  const fail = (e: Error) => Alert.alert('Couldn’t send that', e.message);
   if (asked > 0)
     return (
-      <Card style={styles.moreCard}>
-        <View style={styles.moreHead}>
-          <View style={styles.flex}>
-            <Text variant="title">
-              Asked for {asked} more {asked === 1 ? 'spot' : 'spots'}
-            </Text>
-            <Text variant="label" color={colors.textMuted}>
-              Waiting for the organiser. You have {have} {have === 1 ? 'spot' : 'spots'} now; you’ll be notified when they answer.
-            </Text>
-          </View>
-        </View>
-        <Button
-          label="Cancel request"
-          variant="outline"
-          small
-          loading={more.isPending}
-          onPress={() => more.mutate({ id: m.id, spots: 0 }, { onError: fail })}
-        />
-      </Card>
+      <Block title={`Asked for ${asked} more ${asked === 1 ? 'spot' : 'spots'}`} sub={`You have ${plural(have, 'spot')} now. We tell you as soon as ${host} answers.`}>
+        <Button small variant="outline" label="Cancel request" loading={more.isPending} onPress={() => more.mutate({ id: m.id, spots: 0 }, { onError: fail })} />
+      </Block>
     );
-  if (m.status !== 'open' || max <= 0) return null;
+  if (m.status !== 'open' || m.spotsLeft <= 0) return null;
   return (
-    <Card style={styles.moreCard}>
-      <View style={styles.counter}>
-        <View style={styles.flex}>
-          <Text variant="title">Bringing more friends?</Text>
-          <Text variant="label" color={colors.textMuted}>
-            You have {have} {have === 1 ? 'spot' : 'spots'} · {max} still open
-          </Text>
-        </View>
-        <IconButton
-          icon={Minus}
-          label="Fewer spots"
-          size={44}
-          disabled={count <= 1}
-          onPress={() => {
-            haptic.select();
-            setN(count - 1);
-          }}
-        />
-        <Text variant="number" style={styles.count} accessibilityLiveRegion="polite">
-          {count}
-        </Text>
-        <IconButton
-          icon={Plus}
-          label="More spots"
-          size={44}
-          disabled={count >= max}
-          onPress={() => {
-            haptic.select();
-            setN(count + 1);
-          }}
-        />
-      </View>
+    <Block>
+      <StepperRow light title="Bringing more friends?" sub={`You have ${plural(have, 'spot')} · ${m.spotsLeft} still open`} value={count} max={m.spotsLeft} onChange={setN} />
       <Button
-        label={`Ask for ${count} more ${count === 1 ? 'spot' : 'spots'} · ${formatTaka(m.share * count)}`}
         small
+        label={`Ask for ${count} more${m.share > 0 ? ` · ${formatTaka(m.share * count)}` : ''}`}
         loading={more.isPending}
         onPress={() =>
           more.mutate(
@@ -383,76 +469,43 @@ function MoreSpots({ m }: { m: Match }) {
               onSuccess: () => {
                 haptic.success();
                 setN(1);
+                toast('Request sent. The host will reply soon.');
               },
               onError: fail,
             },
           )
         }
       />
-      <Text variant="caption" color={colors.textMuted}>
-        The organiser accepts or declines, like your first request. Accepted spots are added to yours and paid at the turf.
-      </Text>
-    </Card>
+    </Block>
   );
 }
 
-function Point({ icon: Icon, text }: { icon: typeof Clock3; text: string }) {
-  return (
-    <View style={styles.point}>
-      <Icon size={18} color={colors.limeText} strokeWidth={2} />
-      <Text variant="body" color={colors.textMuted} style={styles.flex}>
-        {text}
-      </Text>
-    </View>
+function MoreGames({ m, now }: { m: Match; now: number }) {
+  const type = m.type ?? 'players';
+  const { user } = useSession();
+  const q = useQuery({
+    queryKey: ['matches', 'more', type, user?.id ?? 'guest'],
+    queryFn: ({ signal }) => api.getMatches({ type }, 0, signal).then((p) => p.items),
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+  });
+  const list = useMemo(
+    () => q.data?.filter((x) => x.id !== m.id && x.my !== 'owner' && x.status === 'open' && kickoffMs(x) - now > CLOSE_BEFORE_MS).slice(0, 6) ?? [],
+    [q.data, m.id, now],
   );
-}
-
-/**
- * Price (for the chosen spots) and the viewer's next step, pinned to the bottom. No payment in
- * the app: the price is what they'll pay the host at the turf once accepted.
- */
-function PriceBar({ m, spots, bottom, onJoin }: { m: Match; spots: number; bottom: number; onJoin: (m: Match) => void }) {
-  const opp = isOpponent(m);
-  const amount = formatTaka(opp ? m.share : m.share * spots);
-  const confirmed = m.my === 'paid' || m.my === 'accepted';
-  const hint = confirmed
-    ? `Pay ${amount} to the host at the turf.`
-    : opp
-      ? m.my === 'pending'
-        ? "Challenge sent. You'll be notified when the host answers."
-        : m.my === 'declined'
-          ? 'The host picked another team. Plenty more teams want a game.'
-          : m.my === 'none' || m.my === 'withdrawn' || m.my === 'expired'
-            ? 'No payment in the app. Your team pays the host at the turf.'
-            : null
-      : m.my === 'pending'
-        ? `Request sent for ${spots === 1 ? '1 spot' : `${spots} spots`}. You'll be notified when the organiser answers.`
-        : m.my === 'declined'
-          ? "The organiser couldn't fit you in. You can ask again."
-          : m.my === 'none' || m.my === 'withdrawn' || m.my === 'expired'
-            ? 'No payment in the app. You pay the organiser at the turf.'
-            : null;
+  if (!list.length) return null;
   return (
-    <View style={[styles.bar, { paddingBottom: bottom + space[3] }]}>
-      <View style={styles.barRow}>
-        <View style={styles.price}>
-          <Text variant="h3" style={styles.priceText}>
-            {amount}
-          </Text>
-          <Text variant="caption" color={colors.textMuted}>
-            {opp ? 'for your team' : spots === 1 ? 'per player' : `${spots} spots · ${formatTaka(m.share)} each`}
-          </Text>
-        </View>
-        <View style={styles.barLine} />
-        <View style={styles.flex}>
-          <MatchAction m={m} onJoin={onJoin} compact />
-        </View>
-      </View>
-      {hint ? (
-        <Text variant="caption" color={colors.textMuted} align="center">
-          {hint}
-        </Text>
-      ) : null}
+    <View style={styles.more}>
+      <Text variant="h3">
+        {type === 'opponent' ? 'More teams to play' : 'More games to join'}
+      </Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.moreRow}>
+        {list.map((x) => (
+          <View key={x.id} style={styles.moreCard}>
+            <GameCard x={{ kind: 'match', id: x.id, at: kickoffMs(x), m: x }} />
+          </View>
+        ))}
+      </ScrollView>
     </View>
   );
 }
@@ -460,9 +513,8 @@ function PriceBar({ m, spots, bottom, onJoin }: { m: Match; spots: number; botto
 function Loading() {
   return (
     <>
-      <Skeleton height={220} r={radius.xl} />
-      <Skeleton height={34} width="70%" />
-      <Skeleton height={130} r={radius.lg} />
+      <Skeleton height={330} r={radius.xl} />
+      <Skeleton height={380} r={radius.xl} />
       <Skeleton height={90} r={radius.lg} />
     </>
   );
@@ -470,70 +522,10 @@ function Loading() {
 
 const styles = createStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
-  flex: { flex: 1, minWidth: 0 },
-  content: { paddingHorizontal: gutter, paddingTop: space[2], gap: space[5] },
-  contact: { gap: space[3] },
-  hero: { width: '100%', height: 220 },
-  heroPill: {
-    position: 'absolute',
-    top: space[3],
-    right: space[3],
-    paddingHorizontal: space[3],
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.lime,
-  },
-  heroPillMuted: { backgroundColor: 'rgba(255,255,255,0.92)' },
-  titleBlock: { gap: space[3], marginTop: -space[1] },
-  tags: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexWrap: 'wrap' },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], paddingVertical: space[4] },
-  divider: { marginHorizontal: space[4] },
-  section: { gap: space[3] },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  faceRow: { flexDirection: 'row', alignItems: 'center' },
-  more: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 2,
-    borderColor: colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  points: { gap: space[3] },
-  point: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
-  hostCard: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  host: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3], minWidth: 0 },
-  confirmed: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  bar: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: colors.border,
-    paddingHorizontal: gutter,
-    paddingTop: space[3],
-    gap: space[2],
-  },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
-  price: { gap: 0 },
-  priceText: { fontFamily: font.bold },
-  barLine: { width: 1, height: 36, backgroundColor: colors.border },
-  counter: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  moreCard: { gap: space[3] },
-  moreHead: { flexDirection: 'row', gap: space[3] },
-  hidden: { display: 'none' },
-  count: { minWidth: 32, textAlign: 'center', fontVariant: ['tabular-nums'] },
-  timer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    backgroundColor: colors.limeSoft,
-    borderRadius: radius.md,
-    paddingHorizontal: space[3],
-    paddingVertical: space[2],
-  },
-  timerUrgent: { backgroundColor: colors.dangerSoft },
+  gap2: { gap: space[2] },
+  in: { gap: space[3], borderRadius: radius.xl, padding: space[5] },
+  more: { gap: space[3], marginTop: space[2] },
+  // The row runs to the screen's edges; its first card lines up with the page.
+  moreRow: { gap: space[3], paddingRight: gutter },
+  moreCard: { width: 290 },
 }));

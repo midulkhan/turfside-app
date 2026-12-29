@@ -13,7 +13,8 @@ import type { DayKey } from '@/lib/time';
 import { request } from './http';
 import type {
   PlayAgainItem,
-  VenueDeals, MatchType,
+  VenueDeals,
+  MatchType,
   AppConfig,
   AuthResult,
   Booking,
@@ -27,7 +28,8 @@ import type {
   CodeTicket,
   MyReview,
   Match,
-  MatchFeedParams,
+  Challenge,
+  ChallengeAnswer,
   MatchLevel,
   MatchManage,
   MyMatches,
@@ -44,6 +46,7 @@ import type {
   VenueDetail,
   VenueSummary,
 } from './types';
+import type { Sport } from './types';
 
 const enc = encodeURIComponent;
 
@@ -224,11 +227,12 @@ export const getBookingPage = (filter: BookingFilter, cursor: number, signal?: A
 
 // ---- find players -----------------------------------------------------------
 export const PAGE = 10;
-export const getMatches = (p: MatchFeedParams, cursor: number, signal?: AbortSignal) =>
+/** Public: guests get the list too, without names or photos. 20 is the most a page can hold. */
+export const getMatches = (p: { type: MatchType; day?: DayKey; lat?: number; lng?: number }, cursor: number, signal?: AbortSignal) =>
   request<Page<Match>>('GET', '/v1/matches', {
     auth: 'optional',
     signal,
-    query: { lat: p.lat, lng: p.lng, nearby: p.nearby ? 'true' : undefined, day: p.day, type: p.type, cursor, limit: PAGE },
+    query: { lat: p.lat, lng: p.lng, nearby: p.lat !== undefined ? 'true' : undefined, day: p.day, type: p.type, cursor, limit: 20 },
   });
 export const getMatch = (id: string, signal?: AbortSignal) => request<Match>('GET', `/v1/matches/${enc(id)}`, { auth: 'optional', signal });
 /** The UI only allows this after the organiser agrees to share their number (sharePhone). */
@@ -243,8 +247,8 @@ export type CreateMatchInput = {
   teamName?: string;
   opponentPercent?: 50 | 40 | 30;
 };
-export const createMatch = (b: CreateMatchInput) =>
-  request<Match>('POST', '/v1/matches', { auth: 'required', body: { ...b, sharePhone: true } });
+export const createMatch = (b: CreateMatchInput, idempotencyKey?: string) =>
+  request<Match>('POST', '/v1/matches', { auth: 'required', body: { ...b, sharePhone: true }, idempotencyKey });
 export const getMatchManage = (id: string, signal?: AbortSignal) =>
   request<MatchManage>('GET', `/v1/matches/${enc(id)}/manage`, { auth: 'required', signal });
 export const updateMatch = (id: string, patch: { title?: string; paused?: boolean }) =>
@@ -256,8 +260,8 @@ export const getMyMatches = (signal?: AbortSignal) => request<MyMatches>('GET', 
 /** The UI only allows this after the player agrees to share their number (sharePhone). */
 /** Opponent posts: send `teamName` and `teamSize` (spots is always 1, the team). */
 export type JoinMatchInput = { position: MatchPosition; level: MatchLevel; spots: number; contactPhone?: string; teamName?: string; teamSize?: number };
-export const joinMatch = (id: string, b: JoinMatchInput) =>
-  request<Match>('POST', `/v1/matches/${enc(id)}/join`, { auth: 'required', body: { ...b, sharePhone: true } });
+export const joinMatch = (id: string, b: JoinMatchInput, idempotencyKey?: string) =>
+  request<Match>('POST', `/v1/matches/${enc(id)}/join`, { auth: 'required', body: { ...b, sharePhone: true }, idempotencyKey });
 export const leaveMatch = (id: string) => request<Match>('DELETE', `/v1/matches/${enc(id)}/join`, { auth: 'required' });
 /** Already in the squad: ask the organiser for `spots` more (they accept or decline like a new request). */
 export const askMoreSpots = (id: string, spots: number) => request<Match>('POST', `/v1/matches/${enc(id)}/more`, { auth: 'required', body: { spots } });
@@ -270,6 +274,52 @@ export const startSharePayment = (id: string, idempotencyKey: string, returnUrl?
     idempotencyKey,
     timeoutMs: 30_000,
   });
+
+// ---- requests without a booking (open challenges) ------------------------------
+export const getChallenges = (p: { day?: DayKey; lat?: number; lng?: number }, cursor: number, signal?: AbortSignal) =>
+  request<Page<Challenge>>('GET', '/v1/challenges', {
+    auth: 'optional',
+    signal,
+    query: { lat: p.lat, lng: p.lng, nearby: p.lat !== undefined ? 'true' : undefined, day: p.day, cursor, limit: 20 },
+  });
+export const getChallenge = (id: string, signal?: AbortSignal) => request<Challenge>('GET', `/v1/challenges/${enc(id)}`, { auth: 'optional', signal });
+export const getMyChallenges = (signal?: AbortSignal) => request<Challenge[]>('GET', '/v1/challenges/mine', { auth: 'required', signal });
+export const getAnsweredChallenges = (signal?: AbortSignal) => request<Challenge[]>('GET', '/v1/challenges/answered', { auth: 'required', signal });
+/** The host's list of teams that challenged. */
+export const getChallengeAnswers = (id: string, signal?: AbortSignal) =>
+  request<Challenge & { answers: ChallengeAnswer[] }>('GET', `/v1/challenges/${enc(id)}/answers`, { auth: 'required', signal });
+/** The UI only sends these after the person agrees to share their number (sharePhone). */
+export type OpenChallengeInput = {
+  venueId: string;
+  day: DayKey;
+  from: number;
+  to: number;
+  sport: Sport;
+  format: string;
+  level: MatchLevel;
+  teamName: string;
+  opponentPercent: 50 | 0;
+  contactPhone?: string;
+};
+export const openChallenge = (b: OpenChallengeInput, idempotencyKey: string) =>
+  request<Challenge>('POST', '/v1/challenges', { auth: 'required', body: { ...b, sharePhone: true }, idempotencyKey });
+export const cancelChallenge = (id: string) => request<Challenge>('DELETE', `/v1/challenges/${enc(id)}`, { auth: 'required' });
+export type ChallengeInput = { teamName: string; teamSize: number; level: MatchLevel; contactPhone?: string };
+export const answerChallenge = (id: string, b: ChallengeInput, idempotencyKey: string) =>
+  request<Challenge>('POST', `/v1/challenges/${enc(id)}/answer`, { auth: 'required', body: { ...b, sharePhone: true }, idempotencyKey });
+/** Take your challenge back; once accepted it means your team can't play any more. */
+export const withdrawChallenge = (id: string) => request<Challenge>('DELETE', `/v1/challenges/${enc(id)}/answer`, { auth: 'required' });
+export const decideChallenge = (id: string, userId: string, accept: boolean) =>
+  request<Challenge & { answers: ChallengeAnswer[] }>('POST', `/v1/challenges/${enc(id)}/answers/${enc(userId)}/${accept ? 'accept' : 'decline'}`, {
+    auth: 'required',
+  });
+/** Link the session the host booked: the request becomes a booked opponent game. */
+export const linkChallenge = (id: string, bookingId: string) =>
+  request<{ challenge: Challenge; matchId: string }>('POST', `/v1/challenges/${enc(id)}/booking`, { auth: 'required', body: { bookingId } });
+
+/** Host a game: find a turf by name, area or turf ID (never the whole list; suggestions aren't wanted here). */
+export const searchTurfs = (p: { lat: number; lng: number; q: string }, signal?: AbortSignal) =>
+  request<ExploreResult>('GET', '/v1/venues/explore', { auth: 'optional', signal, query: { lat: p.lat, lng: p.lng, q: p.q, radius: 50, limit: 8 } });
 
 export const getBooking = (id: string, signal?: AbortSignal) =>
   request<Booking>('GET', `/v1/bookings/${enc(id)}`, { auth: 'required', signal });

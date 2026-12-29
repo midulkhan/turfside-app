@@ -1,5 +1,5 @@
-import { router, type Href } from 'expo-router';
-import { ChevronRight, CircleHelp, LogIn, LogOut, UserPlus, UsersRound, X, type LucideIcon } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ChevronRight, CircleHelp, LogIn, LogOut, Trophy, X, type LucideIcon } from 'lucide-react-native';
 import { useRef } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,20 +9,19 @@ import { Wordmark } from '@/components/brand/logo';
 import { IconButton } from '@/components/ui/icon-button';
 import { Sheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
+import { openGames } from '@/features/games/open-games';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import { haptic } from '@/lib/haptics';
 import { colors, getScheme, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
-/** `members`: needs an account (guests get the sign-in drawer first). */
-type Item = { icon: LucideIcon; label: string; href: Href; members?: string };
+type Item = { icon: LucideIcon; label: string; open: () => void };
 
 // Bookings, saved turfs, notifications and the profile live in the tab bar and header.
 const ITEMS: Item[] = [
-  { icon: UserPlus, label: 'Join a squad', href: '/join', members: 'Sign in to join a squad' },
-  { icon: UsersRound, label: 'Find players', href: '/players', members: 'Sign in to find players' },
-  { icon: CircleHelp, label: 'Help & support', href: '/profile' },
+  { icon: Trophy, label: 'Games', open: () => openGames('players') },
+  { icon: CircleHelp, label: 'Help & support', open: () => router.push('/profile') },
 ];
 
 /** Left drawer opened from the Explore menu button. Navigation happens after the drawer finishes closing. */
@@ -42,7 +41,7 @@ export function SideMenu({ visible, onClose }: { visible: boolean; onClose: () =
   const Row = ({ item }: { item: Item }) => (
     <Pressable
       accessibilityRole="button"
-      onPress={() => go(() => (item.members ? requireAuth(item.members, () => router.push(item.href)) : router.push(item.href)))}
+      onPress={() => go(item.open)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <item.icon size={22} color={colors.ink} strokeWidth={1.7} />
       <Text variant="bodyStrong" style={styles.flex}>

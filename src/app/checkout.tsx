@@ -40,6 +40,7 @@ import { ErrorState } from '@/components/ui/states';
 import { Stepper } from '@/components/ui/stepper';
 import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
+import { openGames } from '@/features/games/open-games';
 import { markSlots, qk, useHold, useMatch, useVenueDeals } from '@/features/api/queries';
 import { ApiError, type Hold, type QuoteLine, type TurfPromo } from '@/features/api/types';
 import { useSession } from '@/features/session/session';
@@ -308,7 +309,7 @@ export default function Checkout() {
           qc.invalidateQueries({ queryKey: ['matches'] });
           qc.invalidateQueries({ queryKey: qk.match(matchId!) });
           qc.invalidateQueries({ queryKey: ['notifications'] });
-          router.dismissTo('/join');
+          openGames('mine');
           Alert.alert("You're in the squad", `See you at ${h.name}, ${formatDay(h.slots[0].day, { year: false })}.`);
           return;
         }

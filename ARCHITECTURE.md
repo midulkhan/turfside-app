@@ -13,7 +13,7 @@
 ## 1. The product
 
 TurfSides lets players find nearby football turfs, book time slots, pay in the app, and fill
-their squad with other players ("Find players"). Turf owners list and run their turfs.
+their squad with other players (the Games tab: `src/app/(tabs)/games.tsx`, `src/components/games`). Turf owners list and run their turfs.
 In-app payments are the business model: every booking goes through the app.
 
 | App | Who | Status | Where |

@@ -49,6 +49,10 @@ const light = {
   warningText: '#8A5A00',
   bkash: '#E2136E',
   bkashSoft: '#FFF1F7',
+  /** Games status dots: in / open, needs you / last spot, waiting or closed. */
+  dotOn: '#9DBB1E',
+  dotWarn: '#E08A1E',
+  dotOff: '#A9B1A0',
   scrim: 'rgba(22,27,29,0.55)',
   glass: 'rgba(255,255,255,0.78)',
   /** Fully transparent version of `bg`, for fades that end in the page colour. */
@@ -90,6 +94,9 @@ const dark: typeof light = {
   warningText: '#F2C46D',
   bkash: '#F0357F',
   bkashSoft: '#3A1426',
+  dotOn: '#B4D43A',
+  dotWarn: '#F0A040',
+  dotOff: '#7D8689',
   scrim: 'rgba(0,0,0,0.62)',
   glass: 'rgba(23,28,30,0.78)',
   bgClear: 'rgba(14,18,19,0)',

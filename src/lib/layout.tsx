@@ -18,7 +18,7 @@ const TWO_ACROSS = 700;
 /** Widest a bottom sheet, the tab bar or a full-screen page's controls get. */
 export const SHEET_MAX = 560;
 
-const ROOMY_PAGES = new Set(['explore', 'bookings', 'saved', 'profile', 'search']);
+const ROOMY_PAGES = new Set(['explore', 'bookings', 'games', 'saved', 'profile', 'search']);
 /** These fill the window (a photo, a map) or only pass through; they place their own content. */
 const FULL_PAGES = new Set(['index', 'onboarding', '(auth)', '(tabs)', 'sign-in', 'sign-up', 'pick-location', 'venue/[id]', 't/[code]', 'payment-return']);
 

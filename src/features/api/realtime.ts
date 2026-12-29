@@ -1,6 +1,6 @@
 import { RealtimeClient } from '@supabase/realtime-js';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AppState } from 'react-native';
 
 import type { DayKey } from '@/lib/time';
@@ -187,8 +187,12 @@ export function useLiveMatch(id: string | undefined) {
   return live;
 }
 
-/** Live feed: any match changing refreshes the list (debounced). Polls every 15 s without realtime. */
-export function useLiveMatchFeed() {
+/**
+ * Live feed: any game changing refreshes the lists, at most once every 4 s (a list can be several
+ * requests, and public reads are limited to 60 a minute). Polls every 15 s without realtime.
+ * `active`: false while the screen isn't in front (a tab stays mounted), so nothing loads behind it.
+ */
+export function useLiveMatchFeed(active?: RefObject<boolean>) {
   const qc = useQueryClient();
   const rt = useAppConfig().data?.realtime;
   const table = rt?.matchTable;
@@ -199,11 +203,13 @@ export function useLiveMatchFeed() {
     const channel = getClient(rt)
       .channel(topic(`matches:feed`))
       .on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-        if (t) return;
+        if (t || active?.current === false) return;
         t = setTimeout(() => {
           t = null;
+          if (active?.current === false) return;
           void qc.invalidateQueries({ queryKey: ['matches'] });
-        }, 600);
+          void qc.invalidateQueries({ queryKey: ['match-manage'] });
+        }, 4000);
       })
       .subscribe((status) => setLive(status === 'SUBSCRIBED'));
     return () => {
@@ -211,8 +217,10 @@ export function useLiveMatchFeed() {
       setLive(false);
       void getClient(rt).removeChannel(channel);
     };
-  }, [rt, table, qc]);
-  usePollWhileDown(!live, 15_000, () => void qc.invalidateQueries({ queryKey: ['matches'] }));
+  }, [rt, table, qc, active]);
+  usePollWhileDown(!live, 15_000, () => {
+    if (active?.current !== false) void qc.invalidateQueries({ queryKey: ['matches'] });
+  });
   useForegroundReconnect(!!rt);
   return live;
 }

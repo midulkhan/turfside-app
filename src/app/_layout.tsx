@@ -23,6 +23,7 @@ import { OverlayProvider } from '@/components/ui/overlay-host';
 import { installDeviceLabel } from '@/lib/device-label';
 import { installNavGuard } from '@/lib/nav-guard';
 import { DialogHost } from '@/components/ui/dialog';
+import { ToastHost } from '@/components/ui/toast';
 import { PushManager } from '@/features/notifications/push';
 import { AuthGateProvider } from '@/features/session/auth-gate';
 import { SessionProvider, useSession } from '@/features/session/session';
@@ -98,16 +99,20 @@ function RootNavigator() {
           <Stack.Screen name="pick-location" options={{ animation: 'slide_from_bottom' }} />
           {/* Terms, privacy, refunds, account deletion: read in the app, signed in or not. */}
           <Stack.Screen name="legal/[page]" />
-          {/* Members only: booking, tickets, squads, notifications and the account. Guests reach
+          {/* Games are public to read (guests see no names); joining, challenging and hosting ask to sign in.
+              join and players are the old screens: they open the matching Games section. */}
+          <Stack.Screen name="game/[id]" />
+          <Stack.Screen name="challenge/[id]" />
+          <Stack.Screen name="challenge/new" />
+          <Stack.Screen name="join" options={{ animation: 'none' }} />
+          <Stack.Screen name="players" options={{ animation: 'none' }} />
+          {/* Members only: booking, tickets, hosted games, notifications and the account. Guests reach
               these through the sign-in drawer (useAuthGate), so the redirect is only a safety net. */}
           <Stack.Protected guard={!!user} redirectTo="/explore">
             <Stack.Screen name="checkout" />
             <Stack.Screen name="booking/[id]" options={{ gestureEnabled: false, ...(Platform.OS === 'android' ? {} : { animation: 'fade_from_bottom' }) }} />
             <Stack.Screen name="notifications" />
-            <Stack.Screen name="join" />
-            <Stack.Screen name="players" />
             <Stack.Screen name="match/[id]" />
-            <Stack.Screen name="game/[id]" />
             <Stack.Screen name="payment-return" options={{ animation: 'none' }} />
             <Stack.Screen name="privacy" />
             <Stack.Screen name="edit-profile" />
@@ -175,6 +180,7 @@ export default function RootLayout() {
                   </AuthGateProvider>
                 </OverlayProvider>
               </ThemedRoot>
+              <ToastHost />
               {/* The app's own popups (replaces the system alert), above everything. */}
               <DialogHost />
             </ThemeProvider>

@@ -1,66 +1,71 @@
-import { useLocalSearchParams } from 'expo-router';
-import { CircleCheck, Info, MapPin, Pause, Pencil, Phone, Play, Share2, UsersRound } from 'lucide-react-native';
-import { useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Clock3, Copy, MessageCircle, Pencil, QrCode, Share2, UsersRound } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Block, ContactButtons, Panel, positionText } from '@/components/games/bits';
+import { GameHero } from '@/components/games/hero';
+import { Shirts } from '@/components/games/shirts';
+import { formatPhone } from '@/components/match/contact-row';
+import { shareMatchContent } from '@/components/match/match-ui';
 import { Alert } from '@/components/ui/dialog';
-import {
-  SquadBar,
-  Tag,
-  VersusCard,
-  VsTag,
-  isOpponent,
-  matchTitle,
-  levelLabel,
-  positionLabel,
-  shareMatchContent,
-  versusLabel,
-  WhenLine,
-} from '@/components/match/match-ui';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ScreenHeader } from '@/components/ui/headers';
+import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
-import { Photo } from '@/components/ui/photo';
 import { Sheet } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/ui/states';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
-import { ErrorState } from '@/components/ui/states';
-import { IconButton } from '@/components/ui/icon-button';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { toast } from '@/components/ui/toast';
 import { useDecideRequest, useMatchManage, useUpdateMatch } from '@/features/api/queries';
 import { useLiveMatch, useRefreshAt } from '@/features/api/realtime';
-import type { MatchManage, MatchPerson } from '@/features/api/types';
+import { ApiError, type MatchManage, type MatchPerson } from '@/features/api/types';
+import { useFocusPoll, useNow } from '@/features/games/hooks';
+import { openGames } from '@/features/games/open-games';
+import { useSession } from '@/features/session/session';
+import { dateText, endMs, firstName, kickoffMs, kickoffText, levelText, matchSize, plural } from '@/lib/games';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
+import { formatRangeSpaced } from '@/lib/time';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
-import { formatPhone, telLink } from '@/components/match/contact-row';
-import { colors, font, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
+import { colors, gutter, radius, space } from '@/theme/tokens';
 
-/** Organiser: who asked, who's in, and the controls for an open match. */
+/** A booked game as its host sees it: who asked, who's in, the link to share, and the on/off switch. */
 export default function ManageMatch() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const scrolled = useScrolled();
+  const now = useNow();
   const q = useMatchManage(id);
-  useLiveMatch(id); // requests, payments and released spots appear as they happen
+  useLiveMatch(id); // requests and released spots appear as they happen
+  useFocusPoll(15_000, q.refetch);
   useRefreshAt(q.data?.reservedUntil, q.refetch);
   const pull = usePullToRefresh(q.refetch);
   const update = useUpdateMatch(id);
   const [editing, setEditing] = useState(false);
   const m = q.data;
+  const gone = q.error instanceof ApiError && q.error.code === 'not_found';
 
   return (
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress}>
-        <ScreenHeader title="Manage match" />
+        <ScreenHeader
+          title="Your game"
+          right={m ? <IconButton icon={Share2} label="Share game" onPress={() => void Share.share(shareMatchContent(m, true)).catch(() => {})} /> : undefined}
+        />
       </StickyHeader>
-
-      {q.isError && !m ? (
-        <ErrorState message={q.error.message} onRetry={q.refetch} />
+      {gone ? (
+        <EmptyState icon={Clock3} title="This game is no longer on" body="Its booking was cancelled." action="My games" onAction={() => openGames('mine')} />
+      ) : q.isError && !m ? (
+        <ErrorState message={q.error.message} onRetry={() => void q.refetch()} />
       ) : (
         <ScrollView
           onScroll={scrolled.onScroll}
@@ -71,17 +76,25 @@ export default function ManageMatch() {
           {m ? (
             <Body
               m={m}
-              onEditTitle={() => setEditing(true)}
+              now={now}
+              onRename={() => setEditing(true)}
               pausing={update.isPending}
-              onPause={(p) =>
+              onPause={(paused) =>
                 update.mutate(
-                  { paused: p },
-                  { onError: (e) => Alert.alert(p ? 'Could not pause it' : 'Could not open it again', e.message) },
+                  { paused },
+                  {
+                    onSuccess: () => toast(paused ? 'Paused. Nobody new can ask.' : 'Taking requests again.'),
+                    onError: (e) => Alert.alert('Couldn’t change that', e.message),
+                  },
                 )
               }
             />
           ) : (
-            <Loading />
+            <>
+              <Skeleton height={330} r={radius.xl} />
+              <Skeleton height={180} r={radius.lg} />
+              <Skeleton height={220} r={radius.xl} />
+            </>
           )}
         </ScrollView>
       )}
@@ -90,344 +103,285 @@ export default function ManageMatch() {
         initial={m?.title ?? ''}
         saving={update.isPending}
         onClose={() => setEditing(false)}
-        onSave={(title) =>
-          update.mutate({ title }, { onSuccess: () => setEditing(false), onError: (e) => Alert.alert('Could not rename', e.message) })
-        }
+        onSave={(title) => update.mutate({ title }, { onSuccess: () => setEditing(false), onError: (e) => Alert.alert('Could not rename', e.message) })}
       />
     </View>
   );
 }
 
-/** "2 spots" when one request covers the player and friends (always shown in the squad). */
-function SpotsTag({ n = 1, always }: { n?: number; always?: boolean }) {
-  if (n <= 1 && !always) return null;
-  return (
-    <View style={styles.spotsTag}>
-      <Text variant="caption" color={colors.limeText} style={styles.spotsTagText}>
-        {n === 1 ? '1 spot' : `${n} spots`}
-      </Text>
-    </View>
-  );
-}
-
-function StatusPill({ status, opponent }: { status: MatchManage['status']; opponent?: boolean }) {
-  const open = status === 'open';
-  const label = opponent
-    ? open
-      ? 'Looking for an opponent'
-      : status === 'paused'
-        ? 'Challenges paused'
-        : status === 'full'
-          ? 'Opponent confirmed'
-          : 'Closed'
-    : open
-      ? 'Recruitment open'
-      : status === 'paused'
-        ? 'Recruitment paused'
-        : status === 'full'
-          ? 'Squad full'
-          : 'Closed';
-  return (
-    <View style={[styles.pill, !open && styles.pillMuted]}>
-      <View style={[styles.dot, !open && styles.dotMuted]} />
-      <Text variant="labelStrong" color={open ? colors.limeText : colors.textMuted}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function Body({
-  m,
-  onEditTitle,
-  onPause,
-  pausing,
-}: {
-  m: MatchManage;
-  onEditTitle: () => void;
-  onPause: (paused: boolean) => void;
-  pausing: boolean;
-}) {
+function Body({ m, now, onRename, onPause, pausing }: { m: MatchManage; now: number; onRename: () => void; onPause: (paused: boolean) => void; pausing: boolean }) {
+  const { user } = useSession();
   const decide = useDecideRequest(m.id);
-  const reserved = m.squad.filter((s) => !s.paid).length;
-  const canPause = m.status === 'open' || m.status === 'paused';
-  const opp = isOpponent(m);
-  // The team that's paid (or paying now) to play you.
-  const opponentTeam = opp ? m.squad[0] : undefined;
-
-  const share = () => Share.share(shareMatchContent(m, true));
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const opp = m.type === 'opponent';
+  const started = now >= kickoffMs(m);
+  const ended = now >= endMs(m);
+  const open = m.spotsLeft;
+  const inN = Math.max(0, m.playersTotal - open);
+  // Every spot taken, or an opponent confirmed: nothing left to fill.
+  const filled = m.status === 'full' || open === 0;
+  const paused = m.status === 'paused';
+  const confirmed = m.squad.reduce((n, p) => n + (opp ? 1 : (p.spots ?? 1)), 0);
 
   const answer = (p: MatchPerson, accept: boolean) => {
     haptic.select();
+    setDeciding(`${p.userId}:${accept}`);
     decide.mutate(
       { userId: p.userId, accept },
       {
-        onSuccess: () => (accept ? haptic.success() : undefined),
+        onSuccess: () => {
+          if (accept) haptic.success();
+          toast(accept ? (opp ? 'Accepted. Game on with their team.' : 'Accepted. They’re in the squad.') : 'Declined.');
+        },
         onError: (e) => {
           haptic.error();
-          Alert.alert(accept ? 'Could not accept' : 'Could not decline', e.message);
+          Alert.alert(accept ? 'Couldn’t accept' : 'Couldn’t decline', e.message);
         },
+        onSettled: () => setDeciding(null),
       },
     );
   };
 
   return (
     <>
-      <StatusPill status={m.status} opponent={opp} />
-      <View style={styles.headline}>
-        <Text variant="h1">{opp ? 'Your team. Your pick.' : 'Your match. Your squad.'}</Text>
-        <Text variant="body" color={colors.textMuted}>
-          {opp ? 'Choose the team you play in your upcoming game.' : 'Manage players for your upcoming game.'}
-        </Text>
-      </View>
+      <GameHero
+        photo={m.venue.photo}
+        pill={ended ? 'Played' : 'You’re hosting'}
+        live={!ended}
+        countdown={kickoffText(m, now)}
+        title={opp ? `${m.teamName ?? 'Your team'} vs ${m.opponent?.teamName ?? 'your opponent?'}` : open > 0 ? `Needs ${plural(open, 'player')}` : 'Full squad'}
+        note={opp ? 'A match at' : `${m.title} at`}
+        venue={m.venue}
+        facts={[
+          ['Date', dateText(m.day, m.start)],
+          ['Time', formatRangeSpaced(m.start, m.end)],
+          ['Game', `${matchSize(m)}, ${levelText(m.level).toLowerCase()}`],
+          [opp ? 'Their team pays' : 'Each player pays', opp && m.share === 0 ? 'Nothing, you pay' : formatTaka(m.share)],
+        ]}
+      />
 
-      {/* The booking it runs on */}
-      <Card style={styles.bookingCard}>
-        <Photo source={m.venue.photo} style={styles.bookingPhoto} />
-        <View style={styles.flex}>
-          <Text variant="title">
-            {m.venue.name}
-          </Text>
-          <View style={styles.line}>
-            <CircleCheck size={16} color={colors.limeText} strokeWidth={2} />
-            <Text variant="labelStrong" color={colors.limeText}>
-              Booking confirmed
-            </Text>
-          </View>
-          <View style={styles.whenGap}>
-            <WhenLine m={m} />
-          </View>
-          <View style={styles.line}>
-            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
-            <Text variant="label" color={colors.textMuted} style={styles.flex}>
-              {m.venue.area}
-            </Text>
-          </View>
-        </View>
-      </Card>
-
-      {/* The match */}
-      <Card style={styles.matchCard}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Rename ${m.title}`}
-          onPress={onEditTitle}
-          style={styles.titleRow}
-          hitSlop={6}>
-          <Text variant="h2" style={styles.titleText}>
-            {matchTitle(m)}
-          </Text>
-          <Pencil size={18} color={colors.ink} strokeWidth={1.8} />
-        </Pressable>
-        {opp ? (
-          <VersusCard
-            bare
-            left={{ name: m.teamName ?? 'Your team', caption: 'Your team', avatar: m.faces[0] }}
-            right={
-              opponentTeam
-                ? { name: opponentTeam.teamName ?? opponentTeam.name, caption: `Captain ${opponentTeam.name}`, avatar: opponentTeam }
-                : {
-                    name: 'Opponent?',
-                    caption: m.requests.length
-                      ? `${m.requests.length} challenge${m.requests.length === 1 ? '' : 's'} waiting`
-                      : 'Waiting for challenges',
-                    muted: true,
-                  }
-            }
-          />
-        ) : (
-          <>
-            <View style={styles.stats}>
-              <Stat value={`${m.playersIn} / ${m.playersTotal}`} label="Players" />
-              <View style={styles.vr} />
-              <Stat value={String(m.openSpots)} label="Open spots" />
-              <View style={styles.vr} />
-              <Stat value={formatTaka(m.share)} label="Per player" />
-            </View>
-            <SquadBar total={m.playersTotal} inCount={m.playersIn} reserved={reserved} />
-          </>
-        )}
-        <View style={[styles.tags, opp && styles.tagsCentered]}>
-          {opp ? <VsTag /> : null}
-          <Tag label={levelLabel(m.level)} />
-          <Tag label={opp ? versusLabel(m.format) : m.format} />
-        </View>
-        <View style={styles.buttons}>
-          <Button label="Share invite" variant="outline" icon={Share2} small onPress={share} style={styles.flex} />
-          {canPause ? (
-            <Button
-              label={m.status === 'paused' ? 'Resume' : 'Pause'}
-              accessibilityHint={
-                opp
-                  ? m.status === 'paused'
-                    ? 'Lets teams challenge you again'
-                    : 'Stops new challenges for now'
-                  : m.status === 'paused'
-                    ? 'Lets players ask to join again'
-                    : 'Stops new join requests for now'
-              }
-              variant="outline"
-              icon={m.status === 'paused' ? Play : Pause}
-              small
-              loading={pausing}
-              onPress={() => onPause(m.status !== 'paused')}
-              style={styles.flex}
-            />
-          ) : null}
-        </View>
-      </Card>
-
-      {/* Requests */}
-      <Text variant="h2" style={styles.section}>
-        {opp ? 'Challenges' : 'Awaiting your approval'}
-      </Text>
-      {m.requests.length ? (
-        m.requests.map((p) => (
-          <Card key={p.userId} style={styles.request}>
-            <View style={styles.person}>
-              <Avatar name={p.name} uri={p.avatar} size={52} />
-              <View style={styles.flex}>
-                <View style={styles.nameRow}>
-                  <Text variant="bodyStrong" style={styles.shrink}>
-                    {p.teamName ?? p.name}
-                  </Text>
-                  {p.teamName ? null : <SpotsTag n={p.spots} />}
+      {/* Requests: gone once it's full and nobody is waiting, or it has been played. */}
+      {!started && !(filled && !m.requests.length) ? (
+        <Block
+          title={opp ? 'Challenges' : 'Requests'}
+          right={
+            m.requests.length ? (
+              <Text variant="label" color={colors.textMuted}>
+                {m.requests.length} waiting
+              </Text>
+            ) : null
+          }>
+          {m.requests.length ? (
+            m.requests.map((p, i) => {
+              const spots = p.spots ?? 1;
+              const tooMany = !opp && open < spots;
+              const info = p.more
+                ? `Already in, wants ${spots} more (has ${p.currentSpots ?? 1})`
+                : [
+                    opp ? `Captain ${firstName(p.name)}` : null,
+                    opp && p.teamSize ? plural(p.teamSize, 'player') : null,
+                    !opp && spots > 1 ? plural(spots, 'spot') : null,
+                    opp ? levelText(p.level) : `${positionText(p.position)}, ${p.level}`,
+                  ]
+                    .filter(Boolean)
+                    .join('. ');
+              return (
+                <View key={`${p.userId}${p.more ? ':more' : ''}`} style={[styles.request, i > 0 && styles.line]}>
+                  <Person name={p.teamName ?? p.name} avatar={p.avatar} info={info} extra={p.games > 0 ? `${plural(p.games, 'game')} played` : 'New player'} />
+                  {tooMany ? (
+                    <Text variant="caption" color={colors.warningText}>
+                      Not enough spots left: {plural(open, 'spot')} open.
+                    </Text>
+                  ) : null}
+                  <View style={styles.pair}>
+                    <Button
+                      small
+                      variant="outline"
+                      label="Decline"
+                      style={styles.grow}
+                      loading={deciding === `${p.userId}:false`}
+                      disabled={decide.isPending}
+                      onPress={() => answer(p, false)}
+                      accessibilityHint={p.teamName ?? p.name}
+                    />
+                    <Button
+                      small
+                      label={!opp && spots > 1 ? `Accept ${spots}` : 'Accept'}
+                      style={styles.grow}
+                      loading={deciding === `${p.userId}:true`}
+                      disabled={decide.isPending || tooMany}
+                      onPress={() => answer(p, true)}
+                      accessibilityHint={p.teamName ?? p.name}
+                    />
+                  </View>
                 </View>
-                <Text variant="label" color={p.more ? colors.limeText : colors.textMuted}>
-                  {p.more
-                    ? `Already in · wants ${p.spots} more (has ${p.currentSpots ?? 1})`
-                    : p.teamName
-                      ? `Captain ${p.name} · ${levelLabel(p.level)}`
-                      : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
-                </Text>
-                <Text variant="caption" color={colors.textMuted}>
-                  {p.games === 0 ? 'New player' : p.games === 1 ? '1 game played' : `${p.games} games played`}
-                </Text>
+              );
+            })
+          ) : (
+            <View style={styles.waiting}>
+              <View style={styles.waitIcon}>
+                <UsersRound size={24} color={colors.ink} strokeWidth={1.9} />
               </View>
+              <Text variant="title" align="center">
+                {m.status === 'paused' ? 'Requests are paused' : opp ? 'Looking for a team to play you' : 'Looking for players'}
+              </Text>
+              <Text variant="label" color={colors.textMuted} align="center">
+                {m.status === 'paused'
+                  ? 'Your game is off the public list. Turn on “Taking requests” below to open it again.'
+                  : `New ${opp ? 'challenges' : 'requests'} show up here by themselves. Share your link in a group to fill it faster.`}
+              </Text>
             </View>
-            <View style={styles.decide}>
-              <Button
-                label="Decline"
-                variant="outline"
-                small
-                onPress={() => answer(p, false)}
-                disabled={decide.isPending}
-                style={styles.flex}
+          )}
+        </Block>
+      ) : null}
+
+      {!filled && !started && m.status !== 'paused' ? <ShareCard m={m} /> : null}
+
+      <Block title={opp ? 'Your opponent' : 'Your squad'} sub={m.squad.length ? undefined : opp ? 'You see the captain’s number after you accept a team.' : 'You see a player’s number after you accept them.'}>
+        {m.squad.length ? (
+          m.squad.map((p, i) => (
+            <View key={p.userId} style={[styles.request, i > 0 && styles.line]}>
+              <Person
+                name={p.teamName ?? p.name}
+                avatar={p.avatar}
+                info={[
+                  p.teamName ? `Captain ${p.name}` : null,
+                  p.teamSize ? plural(p.teamSize, 'player') : null,
+                  opp ? null : plural(p.spots ?? 1, 'spot'),
+                  opp ? null : positionText(p.position),
+                ]
+                  .filter(Boolean)
+                  .join('. ')}
+                extra={p.phone && !ended ? formatPhone(p.phone) : undefined}
               />
-              <Button
-                label="Accept"
-                small
-                onPress={() => answer(p, true)}
-                disabled={decide.isPending || m.spotsLeft < (p.spots ?? 1)}
-                style={styles.flex}
-              />
+              {p.phone && !ended ? <ContactButtons on="light" name={firstName(p.name)} phone={p.phone} /> : null}
             </View>
-          </Card>
-        ))
-      ) : (
-        <Card style={styles.emptyCard}>
-          <UsersRound size={20} color={colors.textMuted} strokeWidth={1.8} />
-          <Text variant="label" color={colors.textMuted} style={styles.flex}>
-            {opp
-              ? 'No challenges yet. Share your post so teams nearby see it.'
-              : 'No requests yet. Share the invite to fill your spots faster.'}
+          ))
+        ) : (
+          <Text variant="label" color={colors.textMuted}>
+            {opp ? 'No team yet. Accept a challenge and it’s game on.' : 'Nobody yet. Players you accept appear here with their number.'}
+          </Text>
+        )}
+      </Block>
+
+      {!opp ? (
+        <Block title="Team sheet" sub={`${inN} of ${m.playersTotal} in, ${open ? `${plural(open, 'spot')} open` : 'the squad is full'}`}>
+          <Shirts
+            label={`${inN} of ${m.playersTotal} players are in`}
+            shirts={Array.from({ length: m.playersTotal }, (_, i) =>
+              i < inN
+                ? { mark: String(i + 1), label: i === 0 ? 'You' : m.faces[i] ? firstName(m.faces[i].name) : 'Player', in: true, you: i === 0 && !!user }
+                : { mark: '+', label: 'Open', in: false },
+            )}
+          />
+        </Block>
+      ) : null}
+
+      {/* A preview from the API's share; nothing at all when the host pays the turf. */}
+      {m.share > 0 ? (
+        <Card style={styles.collect}>
+          <View style={styles.collectRow}>
+            <Text variant="h3" style={styles.flex}>
+              {ended ? 'You collected' : 'You collect so far'}
+            </Text>
+            <Text variant="number">{formatTaka(m.share * confirmed)}</Text>
+          </View>
+          <Text variant="label" color={colors.textMuted}>
+            {opp ? `Their team pays you ${formatTaka(m.share)} at the turf.` : `Players pay you ${formatTaka(m.share)} each at the turf.`}
+            {!opp && open > 0 && !ended ? ` With a full squad you collect ${formatTaka(m.share * (confirmed + open))}.` : ''}
           </Text>
         </Card>
-      )}
-      <View style={styles.note}>
-        <Info size={16} color={colors.textMuted} strokeWidth={1.8} />
-        <Text variant="label" color={colors.textMuted} style={styles.flex}>
-          {opp
-            ? 'The team you accept is confirmed straight away. They pay their share to you at the turf.'
-            : 'Players you accept are confirmed straight away. They pay their share to you at the turf.'}
-        </Text>
-      </View>
-
-      {/* Squad */}
-      {m.squad.length ? (
-        <>
-          <Text variant="h2" style={styles.section}>
-            {opp ? 'Your opponent' : 'In your squad'}
-          </Text>
-          {m.squad.map((p) => (
-            <Card key={p.userId} style={styles.member}>
-              {/* Name and details get the full width; spots on the right, payment state below. */}
-              <View style={styles.person}>
-                <Avatar name={p.name} uri={p.avatar} size={44} />
-                <View style={styles.flex}>
-                  <Text variant="bodyStrong">
-                    {p.teamName ?? p.name}
-                  </Text>
-                  <Text variant="label" color={colors.textMuted}>
-                    {p.teamName ? `Captain ${p.name}` : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
-                  </Text>
-                </View>
-                {p.teamName ? null : <SpotsTag n={p.spots} always />}
-              </View>
-              <View style={styles.memberFoot}>
-                <View style={[styles.state, p.paid ? styles.statePaid : styles.stateWaiting]}>
-                  <Text variant="caption" color={p.paid ? colors.limeText : colors.warningText}>
-                    {p.paid ? `Confirmed · pays ${formatTaka(m.share * (p.teamName ? 1 : (p.spots ?? 1)))} at the turf` : 'Confirming…'}
-                  </Text>
-                </View>
-                {/* Their number appears once you accept them (they agreed when asking). Only you see it. */}
-                {p.phone ? (
-                  // A round call button: tapping it dials them straight away.
-                  <IconButton
-                    icon={Phone}
-                    label={`Call ${p.name}, ${formatPhone(p.phone)}`}
-                    variant="lime"
-                    size={40}
-                    onPress={() => Linking.openURL(telLink(p.phone!))}
-                  />
-                ) : null}
-              </View>
-            </Card>
-          ))}
-        </>
       ) : null}
+
+      <Block>
+        {!started && m.status !== 'closed' ? (
+          <View style={styles.toggle}>
+            <View style={styles.flex}>
+              <Text variant="title">Taking requests</Text>
+              <Text variant="label" color={colors.textMuted}>
+                {paused ? 'Paused. Nobody new can ask' : filled ? (opp ? 'You have your opponent' : 'The squad is full') : opp ? 'Teams can challenge you' : 'Players can ask to join'}
+              </Text>
+            </View>
+            <Switch value={!paused && !filled} disabled={pausing || filled} onValueChange={(on) => onPause(!on)} accessibilityLabel="Taking requests" />
+          </View>
+        ) : null}
+        <View style={styles.pair}>
+          <Button
+            small
+            variant="outline"
+            icon={QrCode}
+            label="View ticket"
+            style={styles.grow}
+            onPress={() => router.push({ pathname: '/booking/[id]', params: { id: m.booking.id } })}
+          />
+          {!started ? <Button small variant="outline" icon={Pencil} label="Rename" style={styles.grow} onPress={onRename} /> : null}
+        </View>
+      </Block>
     </>
   );
 }
 
-function Stat({ value, label, text }: { value: string; label: string; text?: boolean }) {
+function Person({ name, avatar, info, extra }: { name: string; avatar: string | null; info: string; extra?: string }) {
   return (
-    <View style={styles.stat}>
-      {/* `text`: a name rather than a number (opponent posts); wraps inside its own column. */}
-      <Text variant={text ? 'title' : 'number'} align="center">
-        {value}
-      </Text>
-      <Text variant="label" color={colors.textMuted}>
-        {label}
-      </Text>
+    <View style={styles.person}>
+      <Avatar name={name} uri={avatar} size={52} />
+      <View style={styles.flex}>
+        <Text variant="bodyStrong">{name}</Text>
+        <Text variant="label" color={colors.textMuted}>
+          {info}
+        </Text>
+        {extra ? (
+          <Text variant="label" color={colors.textMuted} selectable>
+            {extra}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
 
-function Loading() {
+function ShareCard({ m }: { m: MatchManage }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const url = m.shareUrl;
+  const text = shareMatchContent(m, true).message;
   return (
-    <View style={styles.loading}>
-      <Skeleton width={160} height={30} r={radius.pill} />
-      <Skeleton height={70} />
-      <Skeleton height={120} r={radius.lg} />
-      <Skeleton height={220} r={radius.lg} />
-    </View>
+    <Panel title="Fill it faster" sub="Send the link to your groups. Anyone can open it and ask to join.">
+      {url ? (
+        <View style={styles.link}>
+          <Text variant="labelStrong" color={colors.textOnDark} style={styles.flex} selectable>
+            {url.replace(/^https?:\/\//, '')}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy the link"
+            onPress={() => {
+              void Clipboard.setStringAsync(url);
+              haptic.success();
+              setCopied(true);
+            }}
+            style={[styles.copy, copied && styles.copied]}>
+            <Copy size={16} color={colors.charcoal} strokeWidth={2.2} />
+            <Text variant="labelStrong" color={colors.charcoal}>
+              {copied ? 'Copied' : 'Copy'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <Button
+        label="Share on WhatsApp"
+        icon={MessageCircle}
+        onPress={() => void Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => Share.share({ message: text }))}
+      />
+    </Panel>
   );
 }
 
-function TitleSheet({
-  visible,
-  initial,
-  saving,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  initial: string;
-  saving: boolean;
-  onClose: () => void;
-  onSave: (t: string) => void;
-}) {
+function TitleSheet({ visible, initial, saving, onClose, onSave }: { visible: boolean; initial: string; saving: boolean; onClose: () => void; onSave: (t: string) => void }) {
   const [value, setValue] = useState(initial);
   const [shown, setShown] = useState(visible);
   if (visible !== shown) {
@@ -438,12 +392,12 @@ function TitleSheet({
   return (
     <Sheet visible={visible} onClose={onClose}>
       <View style={styles.sheet}>
-        <Text variant="h2">Match name</Text>
+        <Text variant="h2">Game name</Text>
         <Input
           value={value}
           onChangeText={setValue}
           maxLength={60}
-          placeholder="e.g., Friday night crew"
+          placeholder="E.g. Friday night crew"
           autoFocus
           returnKeyType="done"
           onSubmitEditing={() => ok && onSave(value.trim())}
@@ -456,53 +410,20 @@ function TitleSheet({
 
 const styles = createStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
-  flex: { flex: 1 },
-  shrink: { flexShrink: 1, minWidth: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  spotsTag: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.limeSoft },
-  spotsTagText: { fontFamily: font.semibold },
-  content: { paddingHorizontal: gutter, paddingTop: space[3], gap: space[3] },
-  loading: { gap: space[4] },
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.limeSoft,
-  },
-  pillMuted: { backgroundColor: colors.surfaceMuted },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.limeText },
-  dotMuted: { backgroundColor: colors.textMuted },
-  headline: { gap: space[1], marginBottom: space[1] },
-  bookingCard: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
-  bookingPhoto: { width: 88, height: 88, borderRadius: radius.md },
-  whenGap: { marginTop: 4 },
-  lineIcon: { marginTop: 1.5 },
-  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 4 },
-  matchCard: { gap: space[4] },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  titleText: { flexShrink: 1 },
-  stats: { flexDirection: 'row', alignItems: 'center' },
-  stat: { flex: 1, alignItems: 'center', gap: 2, minWidth: 0 },
-  vr: { width: 1, alignSelf: 'stretch', backgroundColor: colors.border },
-  tags: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexWrap: 'wrap' },
-  // Under the VS card the pills sit in the middle, lined up with the badge.
-  tagsCentered: { justifyContent: 'center' },
-  buttons: { flexDirection: 'row', gap: space[3] },
-  section: { marginTop: space[3] },
-  person: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  member: { gap: space[3] },
-  // Lines up with the name (avatar 44 + gap).
-  memberFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2], marginLeft: 44 + space[3] },
+  flex: { flex: 1, minWidth: 0, gap: 1 },
+  content: { paddingHorizontal: gutter, paddingTop: space[4], gap: space[4] },
   request: { gap: space[3] },
-  decide: { flexDirection: 'row', gap: space[3] },
-  emptyCard: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  note: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  state: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
-  statePaid: { backgroundColor: colors.limeSoft },
-  stateWaiting: { backgroundColor: colors.warningSoft },
+  line: { paddingTop: space[4], borderTopWidth: 1, borderTopColor: colors.border },
+  person: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  pair: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  grow: { flexGrow: 1, flexBasis: '46%' },
+  waiting: { alignItems: 'center', gap: space[2], paddingVertical: space[3] },
+  waitIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  link: { flexDirection: 'row', alignItems: 'center', gap: space[2], borderRadius: radius.pill, backgroundColor: colors.inkMuted, paddingLeft: space[4], padding: 6 },
+  copy: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: space[4], borderRadius: radius.pill, backgroundColor: colors.textOnDark },
+  copied: { backgroundColor: colors.lime },
+  collect: { gap: space[1] },
+  collectRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   sheet: { padding: space[5], gap: space[4] },
 }));
