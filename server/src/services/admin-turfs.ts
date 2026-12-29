@@ -471,9 +471,12 @@ export const deleteInput = z.object({ confirm: z.string().trim().min(1, 'Type th
 export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
   const v = await one<{ name: string; owner_id: string | null; history: boolean; upcoming: number }>(
     `select v.name, v.owner_id,
-            (exists (select 1 from bookings b where b.venue_id = v.id) or exists (select 1 from orders o where o.venue_id = v.id)) history,
+            (exists (select 1 from bookings b where b.venue_id = v.id) or exists (select 1 from orders o where o.venue_id = v.id)
+              or exists (select 1 from pool_bookings pb where pb.venue_id = v.id)) history,
             (select count(*)::int from bookings b where b.venue_id = v.id and b.status in ('confirmed','checked_in')
-                and b.day >= (now() at time zone 'Asia/Dhaka')::date) upcoming
+                and b.day >= (now() at time zone 'Asia/Dhaka')::date)
+              + (select count(*)::int from pool_bookings pb where pb.venue_id = v.id and pb.status = 'confirmed'
+                and pb.day >= (now() at time zone 'Asia/Dhaka')::date) upcoming
        from venues v where v.id = $1 and v.deleted_at is null`,
     [id],
   );
@@ -484,13 +487,14 @@ export async function deleteVenue(by: AdminAuth, id: string, confirm: string) {
   const files = [
     ...(await q<{ url: string }>('select url from venue_photos where venue_id = $1', [id])).map((r) => r.url),
     ...(await q<{ url: string }>('select cover_url url from tournaments where venue_id = $1 and cover_url is not null', [id])).map((r) => r.url),
+    ...(await q<{ url: string }>('select unnest(photos) url from pools where venue_id = $1', [id])).map((r) => r.url),
   ];
   await tx(async (c) => {
     if (!v.history) {
       await c.query('delete from venues where id = $1', [id]);
       return;
     }
-    for (const t of ['venue_photos', 'saved_venues', 'slot_waitlist', 'venue_addons', 'commission_rates', 'reviews'])
+    for (const t of ['venue_photos', 'saved_venues', 'slot_waitlist', 'venue_addons', 'commission_rates', 'reviews', 'pools'])
       await c.query(`delete from ${t} where venue_id = $1`, [id]);
     await c.query(
       `update venues set status = 'suspended', archived_at = coalesce(archived_at, now()), deleted_at = now(), deleted_by = $2,
