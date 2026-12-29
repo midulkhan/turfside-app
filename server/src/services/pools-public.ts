@@ -14,7 +14,7 @@ import { allVenueRows, haversineKm, photoUrl, searchMatch, type VenueRow } from 
  * names or other booking details. Money in poisha, like every player route. Places are counted live.
  */
 
-type Row = {
+export type Row = {
   venue_id: string;
   price: string;
   turf_price: string | null;
@@ -28,7 +28,7 @@ type Row = {
   photos: string[];
   rules: string[];
 };
-const COLS = 'venue_id, price, turf_price, turf_limit, capacity, open_min, close_min, session_min, break_min, weekdays, photos, rules';
+export const COLS = 'venue_id, price, turf_price, turf_limit, capacity, open_min, close_min, session_min, break_min, weekdays, photos, rules';
 const hhmm = (m: number) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 export const poolListQuery = z.object({
@@ -50,15 +50,16 @@ export const poolListQuery = z.object({
 export type PoolSlot = { start: number; end: number; left: number; status: 'available' | 'full' | 'closed' | 'past' };
 
 /** Each pool's sessions on a day with the places left (one query for bookings, one for closures). */
-async function slotsFor(list: { p: Row; v: VenueRow }[], day: string): Promise<Map<string, PoolSlot[]>> {
+/** `except`: a player's own cart, which doesn't count against them. */
+export async function slotsFor(list: { p: Row; v: VenueRow }[], day: string, except?: string): Promise<Map<string, PoolSlot[]>> {
   const ids = list.map((x) => x.p.venue_id);
   if (!ids.length) return new Map();
   const [booked, closed] = await Promise.all([
     q<{ venue_id: string; start_min: number; end_min: number; n: number }>(
       `select venue_id, start_min, end_min, sum(people)::int n from pool_bookings
         where venue_id = any($1::text[]) and day = $2::date and status in ('held','pending','confirmed')
-          and not (status in ('held','pending') and hold_expires_at < now()) group by 1, 2, 3`,
-      [ids, day],
+          and not (status in ('held','pending') and hold_expires_at < now()) and ($3::uuid is null or order_id is distinct from $3::uuid) group by 1, 2, 3`,
+      [ids, day, except ?? null],
     ),
     q<{ venue_id: string; start_min: number | null; end_min: number | null }>(
       'select venue_id, start_min, end_min from pool_closures where venue_id = any($1::text[]) and $2::date between from_day and to_day',

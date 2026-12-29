@@ -55,6 +55,8 @@ export type BookingMail = {
   paid: number; // taka, what the player paid
   /** Partial payment: taka still to pay at the turf (0 or absent = fully paid). */
   due?: number;
+  /** The swimming pool booked with it, e.g. "Sat, 2 Jan, 6:00–7:00 PM · 14 people". */
+  pool?: string[];
   trxId: string | null;
   note: string | null;
   bookedAt: Date;
@@ -106,6 +108,12 @@ export async function sendBookingEmails(paymentId: string) {
     const user = await one<{ name: string; phone: string; email: string | null }>('select name, phone, email from users where id = $1', [p.user_id]);
     if (!user) return;
     const v = rows[0];
+    const pools = p.order_id
+      ? await q<{ day: string; start_min: number; end_min: number; people: number; due: string }>(
+          "select day::text, start_min, end_min, people, total - coalesce(paid_online, 0) due from pool_bookings where order_id = $1 and source <> 'walkin' and status = 'confirmed' order by day, start_min",
+          [p.order_id],
+        )
+      : [];
     // Each ticket's link (made now if it has none). A link that can't be made just isn't shown.
     const tickets = await Promise.all(
       toTickets(rows).map(async (t) => ({ ...t, url: await ticketById(t.leadId).then((x) => x.url, () => undefined) })),
@@ -118,7 +126,11 @@ export async function sendBookingEmails(paymentId: string) {
       tickets,
       paid: p.amount / 100,
       // What's left to pay at the turf, slot by slot (the service fee is paid online, never due here).
-      due: rows.reduce((n, r) => n + Math.max(0, Number(r.total) - Number(r.paid_online ?? r.total)), 0) / 100,
+      due: rows.reduce((n, r) => n + Math.max(0, Number(r.total) - Number(r.paid_online ?? r.total)), 0) / 100 + pools.reduce((n, x) => n + Number(x.due), 0) / 100,
+      pool: pools.map((x) => {
+        const shift = x.start_min >= 1440 ? 1440 : 0;
+        return `${shortDay(shift ? addDays(x.day, 1) : x.day)}, ${timeRange(x.start_min - shift, x.end_min - shift)} · ${x.people} ${x.people === 1 ? 'person' : 'people'}`;
+      }),
       trxId: p.trx_id,
       note: rows.find((r) => r.note)?.note ?? null,
       bookedAt: new Date(),
@@ -382,6 +394,7 @@ export function playerEmail(m: BookingMail) {
     ...(many ? [] : [['Time', esc(timeRange(t0.start, t0.end))] as [string, string]]),
     ['Duration', esc(duration(totalMinutes(m.tickets)))],
     ['Pitch', esc([t0.pitch, v.format].filter(Boolean).join(' · '))],
+    ...(m.pool?.length ? [['Swimming pool', m.pool.map(esc).join('<br>')] as [string, string]] : []),
     [
       'Address',
       `${esc(fullAddress(v))}<br><a href="${mapsUrl(v)}" style="color:${C.limeText};font-weight:600;text-decoration:none">Get directions →</a>`,
@@ -449,6 +462,7 @@ ${ticketLinks(m.tickets)}
     ...allTimes(m.tickets).map((x) => `${longDay(x.day)}, ${timeRange(x.start, x.end)}`),
     `Duration: ${duration(totalMinutes(m.tickets))}`,
     `Pitch: ${[t0.pitch, v.format].filter(Boolean).join(' · ')}`,
+    ...(m.pool ?? []).map((x) => `Swimming pool: ${x}`),
     `Address: ${fullAddress(v)}`,
     `Directions: ${mapsUrl(v)}`,
     walkin ? `Amount: ${taka(m.paid)} (booked at the turf)` : `Paid: ${taka(m.paid)} via bKash${m.trxId ? ` (transaction ${m.trxId})` : ''}`,
@@ -482,6 +496,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     ...(many ? [] : [['Time', esc(timeRange(t0.start, t0.end))] as [string, string]]),
     ['Duration', esc(duration(totalMinutes(m.tickets)))],
     ['Pitch', esc([t0.pitch, v.format].filter(Boolean).join(' · '))],
+    ...(m.pool?.length ? [['Swimming pool', m.pool.map(esc).join('<br>')] as [string, string]] : []),
     ['Booking code', `<span style="font-family:Menlo,Consolas,monospace;font-size:13px">${esc(m.tickets.map((x) => x.code).join(', '))}</span>`],
     ['Paid', `${taka(m.paid)} <span style="color:${C.faint};font-weight:400">via bKash${m.trxId ? ` · ${esc(m.trxId)}` : ''}</span>`],
     ...(m.due ? [['Collect at the turf', `<strong>${taka(m.due)}</strong> <span style="color:${C.faint};font-weight:400">· the rest of the price</span>`] as [string, string]] : []),
@@ -539,6 +554,7 @@ export function ownerEmail(m: BookingMail, ownerName: string) {
     `Booking code: ${m.tickets.map((x) => x.code).join(', ')}`,
     `Duration: ${duration(totalMinutes(m.tickets))}`,
     `Pitch: ${[t0.pitch, v.format].filter(Boolean).join(' · ')}`,
+    ...(m.pool ?? []).map((x) => `Swimming pool: ${x}`),
     `Paid: ${taka(m.paid)} via bKash${m.trxId ? ` (transaction ${m.trxId})` : ''}`,
     ...(m.due ? [`Collect at the turf: ${taka(m.due)} (the rest of the price)`] : []),
     `Booked: ${dhakaStamp(m.bookedAt)}`,

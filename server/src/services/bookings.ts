@@ -14,6 +14,7 @@ import { onBookingCancelled } from './matches';
 import { sameTicket, ticketSlots, ticketStatus, timesOf, walkinDue } from './ticket-groups';
 import { getVenueRow, getVenueRowExact, invalidateDay, photoUrl, refreshDays, rules, slotRules, venueSports } from './venues';
 import { venueAddons } from './addons';
+import { dropCartPoolWithoutTurf, poolForCart, poolsOnOrder } from './pool-cart';
 import { promoOf, repriceAfterChange } from './promos';
 
 const BOOKING_COLS = `id, code, user_id, venue_id, day::text, start_min, end_min, status, hold_expires_at, price_lines, total, order_id, note, source,
@@ -169,6 +170,8 @@ async function holdShape(o: OrderRow) {
     venueAddons(o.venue_id),
   ]);
   const first = slots[0];
+  const pool = await poolForCart(o.venue_id, o.id, slots);
+  const poolTotal = pool?.chosen?.amount ?? 0;
   return {
     holdId: o.id,
     expiresAt: o.hold_expires_at ? new Date(o.hold_expires_at).getTime() : Date.now(),
@@ -181,7 +184,12 @@ async function holdShape(o: OrderRow) {
     lines: o.price_lines,
     total: o.total,
     /** Checkout's "Partial payment" option: the turf's amount per slot now, the rest at the turf (off if the owner switched it off). */
-    partial: withFee(partialQuote(slots.map((b) => Number(b.total)), advanceOf(v)), Number(o.total) - slots.reduce((n, b) => n + Number(b.total), 0)),
+    partial: withFee(
+      withPool(partialQuote(slots.map((b) => Number(b.total)), advanceOf(v)), poolTotal, advanceOf(v).enabled),
+      Number(o.total) - poolTotal - slots.reduce((n, b) => n + Number(b.total), 0),
+    ),
+    /** The turf's swimming pool: times to add it at, and the one in the cart (services/pool-cart.ts). Null without one. */
+    pool,
     cancellationPolicy: v.cancellation_policy,
     /** The promo code on the cart and what it takes off (poisha), or null. */
     promo: await promoOf(o.id),
@@ -386,6 +394,7 @@ export async function removeHoldSlot(userId: string, holdId: string, slotId: str
       await c.query("update orders set status = 'expired', hold_expires_at = now() where id = $1", [o.id]);
       return { order: null, freed: gone };
     }
+    await dropCartPoolWithoutTurf(c, o.id);
     // New price lines and total, with the cart's promo code taken off again if it still applies.
     await repriceAfterChange(c, o);
     const order = (await c.query<OrderRow>(`select ${ORDER_COLS} from orders where id = $1`, [o.id])).rows[0];
@@ -424,6 +433,8 @@ export async function listHolds(userId: string) {
 }
 
 /** The order's charges beyond its slots (the service fee) are paid up front, in part payment too. */
+/** The pool is paid at the turf when the player pays part now. */
+const withPool = (q: ReturnType<typeof partialQuote>, pool: number, enabled: boolean) => (pool > 0 ? { ...q, available: enabled, atTurf: q.atTurf + pool } : q);
 const withFee = (q: ReturnType<typeof partialQuote>, fee: number) => (fee > 0 ? { ...q, now: q.now + fee } : q);
 
 export async function getHold(userId: string, holdId: string) {
@@ -438,7 +449,8 @@ export async function getHold(userId: string, holdId: string) {
 /** A paid app order's service fee in poisha: its total beyond the slots on it. */
 async function serviceFeeOf(orderId: string) {
   const r = await one<{ fee: string }>(
-    `select greatest(0, o.total - coalesce((select sum(total) from bookings where order_id = o.id and status <> 'expired'), 0)) fee
+    `select greatest(0, o.total - coalesce((select sum(total) from bookings where order_id = o.id and status <> 'expired'), 0)
+                          - coalesce((select sum(order_amount) from pool_bookings where order_id = o.id and status <> 'expired'), 0)) fee
        from orders o where o.id = $1 and o.status = 'confirmed'`,
     [orderId],
   );
@@ -455,14 +467,23 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
   const start = times[0]!.start;
   const end = times[0]!.end;
   const lastTime = times.at(-1)!;
-  const total = merged ? run.reduce((t, x) => t + x.total, 0) : Number(b.total);
+  // The swimming pool on this ticket. Booked together in the app, its money is part of the ticket's.
+  const pools = await poolsOnOrder(b.order_id, b.status === 'cancelled');
+  const online = pools.filter((x) => x.online);
+  const turfTotal = merged ? run.reduce((t, x) => t + x.total, 0) : Number(b.total);
+  const total = turfTotal + online.reduce((t, x) => t + x.total, 0);
   // Walk-ins never go through the app: what the turf took so far (an advance leaves the rest due).
-  const paid = b.source === 'walkin' ? Math.max(0, total - (await walkinDue(b.order_id, b.source))) : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total);
+  const paid =
+    (b.source === 'walkin' ? Math.max(0, turfTotal - (await walkinDue(b.order_id, b.source))) : merged ? run.reduce((t, x) => t + x.amountPaid, 0) : Number(b.paid_online ?? b.total)) +
+    online.reduce((t, x) => t + x.paid, 0);
   // The TurfSides service fee paid with an app booking: the order's charges beyond its slots.
   const fee = b.source === 'walkin' || !b.order_id ? 0 : await serviceFeeOf(b.order_id);
   const v = await getVenueRow(b.venue_id).catch(() => null);
-  const endAt = instant(lastTime.day, lastTime.end).getTime();
-  const status = merged ? ticketStatus(run) : b.status === 'confirmed' && endAt < Date.now() ? 'completed' : b.status;
+  const turfEndAt = instant(lastTime.day, lastTime.end).getTime();
+  // The same QR lets them into the pool, so it lasts until the pool time is over too.
+  const swimming = pools.some((x) => x.status === 'confirmed');
+  const endAt = Math.max(turfEndAt, ...pools.map((x) => x.endsAt));
+  const status = merged ? ticketStatus(run) : b.status === 'confirmed' && turfEndAt < Date.now() ? 'completed' : b.status;
   return {
     id: b.id,
     code: b.code,
@@ -489,6 +510,8 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     status,
     /** How many booked slots this ticket covers (all slots booked together are one ticket). */
     slotCount: merged ? run.length : 1,
+    /** The swimming pool on this ticket (empty without one): same QR code. Its money is in the totals above when `online`. */
+    pool: pools.map(({ endsAt: _endsAt, ...x }) => x),
     /** Other tickets from the same payment (only its cancelled slots, now: everything else is on this one). */
     otherTickets: others,
     /** The customer's note to the turf, added at checkout. A walk-in's note is the turf's own: never shown. */
@@ -496,7 +519,7 @@ export async function bookingShape(b: BookingRow, holder?: Holder, run: Slot[] =
     // Signed entry pass carrying the ticket itself (docs/pass-qr.md), valid until 6 hours after
     // the session ends. Without the holder (not expected) it falls back to the id-only v1 pass.
     passToken:
-      status === 'confirmed' || status === 'checked_in'
+      status === 'confirmed' || status === 'checked_in' || swimming
         ? holder
           ? signPass2({
               code: b.code,
@@ -548,7 +571,9 @@ export async function pageBookings(userId: string, filter: 'all' | 'open' | 'clo
   const tickets = `select * from (
       select ${BOOKING_COLS},
         row_number() over (partition by coalesce(order_id, id), (status = 'cancelled') order by day, start_min) rn,
-        max(upper(during)) over (partition by coalesce(order_id, id), (status = 'cancelled')) ends
+        greatest(max(upper(during)) over (partition by coalesce(order_id, id), (status = 'cancelled')),
+                 -- A pool time after the game keeps the ticket open.
+                 case when status <> 'cancelled' then (select max(upper(p.during)) from pool_bookings p where p.order_id = bookings.order_id and p.status = 'confirmed') end) ends
         from bookings where user_id = $1 and ${VISIBLE}
     ) b where rn = 1`;
   const rows = await q<BookingRow>(
@@ -610,7 +635,10 @@ export async function cancelBooking(userId: string, id: string) {
     const run = (await runsFor(userId, [b])).byId.get(b.id) ?? [];
     const ids = run.length ? run.filter((x) => x.status === 'confirmed').map((x) => x.id) : [id];
     const first = run[0] ?? { day: b.day, start: b.start_min };
-    if (instant(first.day, first.start).getTime() - Date.now() < CANCEL_BEFORE_MS) throw new ApiError('forbidden', 'Bookings can be cancelled up to 6 hours before kick-off.');
+    // A pool time before the game counts: whichever starts first.
+    const swim = (await c.query<{ at: Date | null }>("select min(lower(during)) at from pool_bookings where order_id = $1 and source <> 'walkin' and status = 'confirmed'", [b.order_id])).rows[0]?.at;
+    const starts = Math.min(instant(first.day, first.start).getTime(), swim ? new Date(swim).getTime() : Infinity);
+    if (starts - Date.now() < CANCEL_BEFORE_MS) throw new ApiError('forbidden', 'Bookings can be cancelled up to 6 hours before kick-off.');
     await c.query("update bookings set status = 'cancelled', cancelled_at = now() where id = any($1::uuid[]) and status = 'confirmed'", [ids]);
     const refunded = await c.query<{ refund_amount: string }>(
       "update payments set status = 'refund_required', refund_amount = amount, updated_at = now() where booking_id = any($1::uuid[]) and status = 'completed' returning refund_amount",

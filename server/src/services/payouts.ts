@@ -126,6 +126,7 @@ type EntryRow = {
   occurred_at: Date;
   payout_id: string | null;
   booking_id: string;
+  pool_booking_id: string | null;
   code: string;
   day: string;
   start_min: number;
@@ -135,15 +136,20 @@ type EntryRow = {
   customer: string | null;
 };
 const ENTRY_SELECT = `
-  select e.id, e.kind, e.walkin, e.gross, e.commission, e.net, e.collected, e.rate_bp, e.occurred_at, e.payout_id, e.booking_id,
-         b.code, b.day::text, b.start_min, b.end_min, e.venue_id, v.name venue_name, u.name customer
-    from owner_earnings e join bookings b on b.id = e.booking_id join venues v on v.id = e.venue_id
-    left join users u on u.id = b.user_id`;
+  select e.id, e.kind, e.walkin, e.gross, e.commission, e.net, e.collected, e.rate_bp, e.occurred_at, e.payout_id,
+         -- A swimming pool paid in the app: its own code and time; the booking id opens the turf booking it goes with.
+         coalesce(e.booking_id, (select x.id from bookings x where x.order_id = pb.order_id order by x.day, x.start_min limit 1)) booking_id, e.pool_booking_id,
+         coalesce(b.code, pb.code) code, coalesce(b.day, pb.day)::text "day", coalesce(b.start_min, pb.start_min) start_min, coalesce(b.end_min, pb.end_min) end_min,
+         e.venue_id, v.name venue_name, u.name customer
+    from owner_earnings e left join bookings b on b.id = e.booking_id left join pool_bookings pb on pb.id = e.pool_booking_id join venues v on v.id = e.venue_id
+    left join users u on u.id = coalesce(b.user_id, pb.user_id)`;
 const entryOut = (e: EntryRow) => ({
   id: Number(e.id),
   kind: e.kind,
   /** A walk-in charge from TurfSides (commission = the charge; nothing was collected). */
   walkin: e.walkin,
+  /** For the swimming pool, not the turf: its pool booking's id (null = a turf booking). */
+  poolBookingId: e.pool_booking_id,
   booking: { id: e.booking_id, code: e.code, day: e.day, start: e.start_min, end: e.end_min, customer: e.customer },
   venue: { id: e.venue_id, name: e.venue_name },
   gross: n(e.gross),
@@ -196,11 +202,11 @@ export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQ
     rev_commission: string;
     rev_net: string;
   }>(
-    `select count(*) filter (where kind = 'sale') sales,
+    `select count(*) filter (where kind = 'sale' and booking_id is not null) sales,
             coalesce(sum(gross) filter (where kind = 'sale'), 0) sales_gross,
             coalesce(sum(commission) filter (where kind = 'sale'), 0) sales_commission,
             coalesce(sum(net) filter (where kind = 'sale'), 0) sales_net,
-            count(*) filter (where kind = 'reversal') rev,
+            count(*) filter (where kind = 'reversal' and booking_id is not null) rev,
             coalesce(sum(gross) filter (where kind = 'reversal'), 0) rev_gross,
             coalesce(sum(commission) filter (where kind = 'reversal'), 0) rev_commission,
             coalesce(sum(net) filter (where kind = 'reversal'), 0) rev_net
@@ -533,7 +539,7 @@ export async function adminSummary(f: z.infer<typeof summaryQuery>) {
   const from = f.from ? new Date(f.from) : new Date(to.getTime() - 30 * DAY_MS);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new ApiError('invalid', 'from and to must be dates (ISO 8601).');
   const e = await one<Record<string, string>>(
-    `select count(*) filter (where kind = 'sale') sales, coalesce(sum(gross) filter (where kind = 'sale'), 0) sales_gross,
+    `select count(*) filter (where kind = 'sale' and booking_id is not null) sales, coalesce(sum(gross) filter (where kind = 'sale'), 0) sales_gross,
             coalesce(sum(commission) filter (where kind = 'sale'), 0) sales_commission,
             count(*) filter (where kind = 'reversal') reversals, coalesce(sum(gross) filter (where kind = 'reversal'), 0) rev_gross,
             coalesce(sum(commission) filter (where kind = 'reversal'), 0) rev_commission, coalesce(sum(net), 0) net

@@ -310,9 +310,8 @@ export const bookingQuery = z.object({
   group: z.enum(['slot', 'ticket']).default('slot'),
 });
 
-export async function listBookings(ownerId: string, f: z.infer<typeof bookingQuery>) {
-  const venues = await venueScope(ownerId, f.venueId);
-  if (!venues.length) return { items: [], total: 0, nextCursor: null };
+/** SQL for the turf bookings a filter matches (bookings b, users u), and its arguments. */
+export function bookingWhere(venues: string[], f: z.infer<typeof bookingQuery>) {
   const where: string[] = ['b.venue_id = any($1::text[])', `b.status in ('confirmed','checked_in','completed','cancelled')`];
   const args: unknown[] = [venues];
   const arg = (v: unknown) => {
@@ -339,13 +338,25 @@ export async function listBookings(ownerId: string, f: z.infer<typeof bookingQue
       `(b.code ilike ${like} or u.name ilike ${like} or u.phone ilike ${like} or b.guest_name ilike ${like} or b.guest_phone ilike ${like} or b.guest_email ilike ${like})`,
     );
   }
-  const order =
-    f.sort === 'day_asc' ? 'b.day, b.start_min' : f.sort === 'created_desc' ? 'b.created_at desc' : 'b.day desc, b.start_min desc';
   let w = where.join(' and ');
-  // Grouped: keep each ticket's first matching slot (the rest of the ticket is added below).
+  // Grouped: keep each ticket's first matching slot (the rest of the ticket is added after).
   if (f.group === 'ticket')
     w = `b.id in (select id from (select b.id, row_number() over (partition by coalesce(b.order_id, b.id), (b.status = 'cancelled') order by b.day, b.start_min) rn
                     from bookings b left join users u on u.id = b.user_id where ${w}) t where rn = 1)`;
+  return { w, args, arg };
+}
+
+/** These bookings as whole tickets, in no particular order (the list with the pool, services/pools.ts). */
+export async function ticketsById(ids: string[]) {
+  return ids.length ? withTickets((await q<BookingRow>(`${BOOKING_SELECT} where b.id = any($1::uuid[])`, [ids])).map(bookingOut), true) : [];
+}
+
+export async function listBookings(ownerId: string, f: z.infer<typeof bookingQuery>) {
+  const venues = await venueScope(ownerId, f.venueId);
+  if (!venues.length) return { items: [], total: 0, nextCursor: null };
+  const { w, args, arg } = bookingWhere(venues, f);
+  const order =
+    f.sort === 'day_asc' ? 'b.day, b.start_min' : f.sort === 'created_desc' ? 'b.created_at desc' : 'b.day desc, b.start_min desc';
   const [rows, count] = await Promise.all([
     q<BookingRow>(`${BOOKING_SELECT} where ${w} order by ${order}, b.id offset ${arg(f.cursor)} limit ${arg(f.limit + 1)}`, args),
     one<{ n: number }>(
@@ -376,16 +387,23 @@ export async function getBooking(ownerId: string, id: string, whole = true) {
  */
 export async function refundIfCancelled(ownerId: string, id: string) {
   const ids = await ticketBookingIds(id);
-  const r = await one<{ back: string; paid: string | null; all: boolean }>(
+  const r = await one<{ back: string; paid: string | null; all: boolean; pool: string }>(
     `select coalesce(sum(coalesce(b.paid_online, b.total)) filter (where b.status = 'confirmed' and upper(b.during) > now()), 0) back,
             (select max(p.amount) from payments p where p.booking_id = any($1::uuid[]) and p.status = 'completed') paid,
             -- every time still on the ticket would be cancelled: the whole payment goes back (fee too)
-            bool_and(b.status = 'cancelled' or (b.status = 'confirmed' and upper(b.during) > now())) "all"
+            bool_and(b.status = 'cancelled' or (b.status = 'confirmed' and upper(b.during) > now()))
+              and not exists (select 1 from pool_bookings p where p.order_id = any(array_agg(b.order_id)) and p.source <> 'walkin' and p.status = 'confirmed'
+                               and (p.came > 0 or upper(p.during) <= now())) "all",
+            -- The swimming pool paid with it that would be cancelled too (no turf time left on its day).
+            coalesce((select sum(p.paid_online) from pool_bookings p where p.order_id = any(array_agg(b.order_id)) and p.source <> 'walkin' and p.status = 'confirmed'
+                        and p.came = 0 and upper(p.during) > now()
+                        and not exists (select 1 from bookings x where x.order_id = p.order_id and x.day = p.day and x.status not in ('cancelled', 'expired')
+                                          and not (x.status = 'confirmed' and upper(x.during) > now()))), 0) pool
        from bookings b join venues v on v.id = b.venue_id where v.owner_id = $2 and b.id = any($1::uuid[])`,
     [ids, ownerId],
   );
   if (!r?.paid) return null;
-  const amount = r.all ? Number(r.paid) : Math.min(Number(r.back), Number(r.paid));
+  const amount = r.all ? Number(r.paid) : Math.min(Number(r.back) + Number(r.pool), Number(r.paid));
   return { amount: taka(amount), whole: amount >= Number(r.paid) };
 }
 
@@ -1096,8 +1114,16 @@ export async function cancelBooking(
     // Paid in the app: the player gets back what they paid for the cancelled times (payments marks it;
     // finance pays it out). Times already played aren't refunded: the turf still earns those.
     // Nothing of the ticket is left (no time played): everything paid goes back, service fee included.
-    const nothingLeft = !(await c.query("select 1 from bookings where id = any($1::uuid[]) and status <> 'cancelled' limit 1", [ids])).rowCount;
-    const back = done.rows.reduce((n, r) => n + Number(r.paid), 0);
+    // The swimming pool paid with it was cancelled by the database just now, unless people already swam.
+    const pool = (
+      await c.query<{ back: string; kept: number }>(
+        `select coalesce(sum(paid_online) filter (where status = 'cancelled' and cancelled_at = now()), 0) back, count(*) filter (where status = 'confirmed')::int kept
+           from pool_bookings where order_id = $1 and source <> 'walkin'`,
+        [b.orderId],
+      )
+    ).rows[0]!;
+    const nothingLeft = !pool.kept && !(await c.query("select 1 from bookings where id = any($1::uuid[]) and status <> 'cancelled' limit 1", [ids])).rowCount;
+    const back = done.rows.reduce((n, r) => n + Number(r.paid), 0) + Number(pool.back);
     const pay = (
       await c.query<{ amount: string; refund_amount: string }>(
         `update payments set status = 'refund_required', refund_amount = case when $3 then amount else least(amount, $2::bigint) end, updated_at = now()
@@ -1910,11 +1936,14 @@ export async function notifications(ownerId: string, limit = 40, viewerId = owne
               coalesce(u.name, b.guest_name, 'A player') || ' booked ' || to_char(b.day, 'Dy DD Mon') || ' · ' ||
                 lpad(((b.start_min / 60) % 24)::text, 2, '0') || ':' || lpad((b.start_min % 60)::text, 2, '0') ||
                 coalesce(' +' || nullif(o.n - 1, 0) || ' more', '') ||
-                ' (৳' || to_char(coalesce(o.total, b.total) / 100.0, 'FM999,999,990') || ')' body, b.id::text ref
+                coalesce(' + swimming pool, ' || sp.people || case when sp.people = 1 then ' person' else ' people' end, '') ||
+                ' (৳' || to_char((coalesce(o.total, b.total) + coalesce(sp.total, 0)) / 100.0, 'FM999,999,990') || ')' body, b.id::text ref
          from bookings b join venues v on v.id = b.venue_id left join users u on u.id = b.user_id
          -- One item per booking: its first slot, with the count and amount of all its slots.
          left join lateral (select count(*)::int n, sum(x.total) total, (array_agg(x.id order by x.day, x.start_min))[1] first
                               from bookings x where x.order_id = b.order_id) o on b.order_id is not null
+         left join lateral (select sum(p.people)::int people, sum(p.order_amount) total from pool_bookings p
+                              where p.order_id = b.order_id and p.source <> 'walkin' and p.status in ('confirmed', 'cancelled')) sp on true
         where b.venue_id = any($1::text[]) and b.confirmed_at is not null and b.source <> 'walkin' and b.confirmed_at > now() - interval '30 days'
           and (b.order_id is null or b.id = o.first)
        union all

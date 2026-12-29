@@ -109,7 +109,13 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
 
   // Bookings
   // Staff (without full access) see bookings without what the owner earns from them.
-  const forStaff = <B extends { earning?: unknown }>(req: FastifyRequest, b: B) => (req.user!.staff ? { ...b, earning: undefined } : b);
+  const forStaff = <B extends { earning?: unknown; pool?: unknown }>(req: FastifyRequest, b: B): B =>
+    req.user!.staff ? { ...b, earning: undefined, ...(Array.isArray(b.pool) ? { pool: b.pool.map((p) => ({ ...p, earning: null })) } : {}) } : b;
+  // Turf and swimming pool bookings in one list (the dashboard's Bookings page).
+  app.get('/v1/owner/bookings/all', owner, async (req) => {
+    const r = await pools.listAllBookings(me(req), parse(pools.allBookingsQuery, req.query));
+    return { ...r, items: (r.items as { earning?: unknown; pool?: unknown }[]).map((b) => forStaff(req, b)) };
+  });
   app.get('/v1/owner/bookings', owner, async (req) => {
     const r = await dash.listBookings(me(req), parse(dash.bookingQuery, req.query));
     return { ...r, items: r.items.map((b) => forStaff(req, b)) };
@@ -122,7 +128,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
       req.user!.staff || b.status !== 'confirmed' ? null : dash.refundIfCancelled(me(req), id(req)),
       pools.poolOnTicket(me(req), b.orderId),
     ]);
-    return { ...b, refundIfCancelled, pool };
+    return forStaff(req, { ...b, refundIfCancelled, pool });
   });
   app.post('/v1/owner/bookings', write, async (req) => {
     // The app sends an Idempotency-Key: a retry after a timeout gets the walk-in it already made.
@@ -242,9 +248,10 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   app.get('/v1/owner/pools', owner, async (req) => pools.poolVenues(me(req)));
   app.get('/v1/owner/venues/:id/pool', owner, async (req) => pools.getPool(me(req), parse(venueParam, req.params).id));
   app.put('/v1/owner/venues/:id/pool', write, async (req) => pools.savePool(me(req), parse(venueParam, req.params).id, parse(pools.poolInput, req.body), req.user!.userId));
-  app.get('/v1/owner/venues/:id/pool/day', owner, async (req) =>
-    pools.poolDay(me(req), parse(venueParam, req.params).id, parse(z.object({ day: dash.dayKey }), req.query).day),
-  );
+  app.get('/v1/owner/venues/:id/pool/day', owner, async (req) => {
+    const d = await pools.poolDay(me(req), parse(venueParam, req.params).id, parse(z.object({ day: dash.dayKey }), req.query).day);
+    return { ...d, sessions: d.sessions.map((s) => ({ ...s, bookings: s.bookings.map((b) => forStaff(req, b)) })) };
+  });
   app.get('/v1/owner/venues/:id/pool/closures', owner, async (req) => {
     const p = parse(z.object({ from: dash.dayKey, to: dash.dayKey }), req.query);
     return pools.listPoolClosures(me(req), parse(venueParam, req.params).id, p.from, p.to);
@@ -258,9 +265,9 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     return typeof key === 'string' ? key : undefined;
   };
   app.post('/v1/owner/pool-bookings', write, async (req) =>
-    pools.createPoolBooking(me(req), parse(pools.poolBookingInput, req.body), req.user!.userId, idemKey(req)),
+    forStaff(req, await pools.createPoolBooking(me(req), parse(pools.poolBookingInput, req.body), req.user!.userId, idemKey(req))),
   );
-  app.get('/v1/owner/pool-bookings/:id', owner, async (req) => pools.getPoolBooking(me(req), id(req)));
+  app.get('/v1/owner/pool-bookings/:id', owner, async (req) => forStaff(req, await pools.getPoolBooking(me(req), id(req))));
   app.patch('/v1/owner/pool-bookings/:id', write, async (req) =>
     pools.updatePoolBooking(me(req), id(req), parse(pools.poolBookingPatch, req.body), req.user!.userId),
   );
@@ -268,11 +275,11 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
     pools.cancelPoolBooking(me(req), id(req), parse(pools.poolCancelInput, req.body ?? {}), req.user!.userId),
   );
   app.post('/v1/owner/pool-bookings/:id/check-in', write, async (req) =>
-    pools.poolCheckIn(me(req), id(req), parse(z.object({ came: z.number().int().min(0).max(500).optional() }), req.body ?? {}).came, req.user!.userId),
+    forStaff(req, await pools.poolCheckIn(me(req), id(req), parse(z.object({ came: z.number().int().min(0).max(500).optional() }), req.body ?? {}).came, req.user!.userId)),
   );
   app.post('/v1/owner/pool-bookings/:id/collect', write, async (req) => {
     const body = parse(dash.collectInput, req.body ?? {});
-    return pools.poolCollect(me(req), id(req), body.amount, { due: body.due, actorId: req.user!.userId, key: idemKey(req) });
+    return forStaff(req, await pools.poolCollect(me(req), id(req), body.amount, { due: body.due, actorId: req.user!.userId, key: idemKey(req) }));
   });
 
   // Promo codes players type at checkout (owners only).

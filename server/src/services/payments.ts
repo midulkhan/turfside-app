@@ -5,6 +5,7 @@ import * as bkash from '../lib/bkash';
 import { randomToken } from '../lib/crypto';
 import { advanceOf, payNow } from '../lib/partial';
 
+import { confirmPool, poolStillFits, startPoolPayment } from './pool-cart';
 import { HOLDING, expireUnpaid } from './matches';
 import { expireChallenges } from './challenges';
 import { refreshDays } from './venues';
@@ -121,10 +122,13 @@ export async function startPayment(
     if (mode === 'partial' && !adv.enabled)
       throw new ApiError('invalid', 'This turf now takes full payment only. Please choose Full payment.');
     // Partial only makes a difference when a slot costs more than the per-slot amount; otherwise it's a full payment.
-    const partial = mode === 'partial' && slots.some((x) => Number(x.total) > adv.perSlot);
+    const slotPartial = mode === 'partial' && slots.some((x) => Number(x.total) > adv.perSlot);
+    // The swimming pool in the cart: paid now, or at the turf with the rest when the player pays part.
+    const pool = await startPoolPayment(c, o.id, () => mode === 'partial');
+    const partial = slotPartial || (mode === 'partial' && pool.total > 0);
     // What the order costs beyond its slots (the service fee, when there is one) is paid now too.
-    const fee = Math.max(0, Number(o.total) - slots.reduce((t, x) => t + Number(x.total), 0));
-    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full', adv.perSlot), 0) + fee;
+    const fee = Math.max(0, Number(o.total) - pool.total - slots.reduce((t, x) => t + Number(x.total), 0));
+    const amount = slots.reduce((t, x) => t + payNow(Number(x.total), partial ? 'partial' : 'full', adv.perSlot), 0) + pool.now + fee;
     if (expected != null && expected !== amount)
       throw new ApiError('conflict', `Your total is now ${bdt(amount)}. Check it and slide again.`);
     const invoice = `TS${Date.now().toString(36).toUpperCase()}${randomToken(3).toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
@@ -383,8 +387,10 @@ export async function finalize(paymentId: string): Promise<Finalized> {
     ]);
     await c.query("insert into ledger_entries (payment_id, booking_id, kind, amount, note) values ($1,$2,'charge',$3,'bKash')", [p.id, p.booking_id, p.amount]);
 
-    let confirmed = slots.length > 0 && slots.every((x) => x.status === 'pending' || x.status === 'held');
-    if (!confirmed && slots.length && slots.every((x) => ['pending', 'held', 'expired'].includes(x.status))) {
+    // Turf and pool are one booking: if the pool filled up after the hold ran out, all of it goes back.
+    const fits = !p.order_id || (await poolStillFits(c, p.order_id));
+    let confirmed = fits && slots.length > 0 && slots.every((x) => x.status === 'pending' || x.status === 'held');
+    if (fits && !confirmed && slots.length && slots.every((x) => ['pending', 'held', 'expired'].includes(x.status))) {
       // Paid after the hold ran out: re-confirm only if every slot is still free (all or nothing).
       await c.query('savepoint late');
       try {
@@ -395,16 +401,17 @@ export async function finalize(paymentId: string): Promise<Finalized> {
       }
     }
     if (confirmed) {
+      const poolDue = p.order_id ? await confirmPool(c, p.order_id) : null;
       await c.query("update bookings set status = 'confirmed', confirmed_at = now(), hold_expires_at = null where id = any($1::uuid[])", [ids]);
       const due = Number(
         (await c.query<{ due: string }>('select coalesce(sum(total - coalesce(paid_online, total)), 0) due from bookings where id = any($1::uuid[])', [ids])).rows[0].due,
-      );
+      ) + (poolDue ?? 0);
       if (p.order_id) await c.query("update orders set status = 'confirmed', confirmed_at = now(), hold_expires_at = null where id = $1", [p.order_id]);
       await c.query(
         "insert into notifications (user_id, kind, title, body, data) values ($1, 'payment', 'Payment received', $2, $3)",
         [
           p.user_id,
-          `${bdt(p.amount)} via bKash. ${ids.length > 1 ? `Your ${ids.length} slots are` : 'Your booking is'} confirmed.${
+          `${bdt(p.amount)} via bKash. ${ids.length > 1 ? `Your ${ids.length} slots${poolDue == null ? '' : ' and swimming pool'} are` : poolDue == null ? 'Your booking is' : 'Your turf and swimming pool are'} confirmed.${
             due > 0 ? ` Pay the remaining ${bdt(due)} at the turf.` : ''
           }`,
           // Opens the ticket in the app and on the website.
@@ -414,6 +421,7 @@ export async function finalize(paymentId: string): Promise<Finalized> {
     } else {
       // Never double-book: money is flagged for refund and support is notified via the audit log.
       await c.query("update payments set status = 'refund_required' where id = $1", [p.id]);
+      if (!fits) await c.query("update bookings set status = 'expired' where id = any($1::uuid[]) and status in ('pending', 'held')", [ids]);
       if (p.order_id) await c.query("update orders set status = 'expired' where id = $1 and status <> 'confirmed'", [p.order_id]);
       await c.query("insert into audit_log(action, entity, entity_id, data) values ('payment.late_refund', 'payment', $1, $2)", [p.id, JSON.stringify({ bookingIds: ids, orderId: p.order_id })]);
       await c.query(

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
 import { dhakaToday, isDayKey } from '../lib/time';
+import { cartPoolLine } from './pool-cart';
 import { priceOf } from './bookings';
 
 /**
@@ -339,17 +340,20 @@ async function reprice(c: PoolClient, orderId: string, promo: PromoRow | null) {
       offer: x.offer_percent ? { percent: x.offer_percent } : null,
     })),
   );
+  // The swimming pool booked with it: its own price, after the turf's code and extras.
+  const pool = await cartPoolLine(c, orderId);
   const fee = lines.filter((l) => l.label === 'Service fee');
   const all = [
     ...lines.filter((l) => l.label !== 'Service fee'),
     ...addons.map((a) => ({ label: a.qty > 1 ? `${a.name} × ${a.qty}` : a.name, amount: a.price * a.qty })),
     ...(promo && discount ? [{ label: platform ? `TurfSides offer ${promo.code}` : `Promo ${promo.code}`, amount: -discount }] : []),
+    ...(pool ? [pool.line] : []),
     ...fee,
   ];
   await c.query('update orders set price_lines = $2, total = $3, promo_id = $4, promo_discount = $5 where id = $1', [
     orderId,
     JSON.stringify(all),
-    total + extras - discount,
+    total + extras - discount + (pool?.total ?? 0),
     promo && discount ? promo.id : null,
     discount,
   ]);
