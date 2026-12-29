@@ -104,7 +104,7 @@ export function registerOwnerRoutes(app: FastifyInstance, { requireOwner, parse,
   );
   app.delete('/v1/owner/payout-account', write, async (req) => payoutAccount.removePayoutAccount(me(req), payoutCtx(req)));
   app.get('/v1/owner/payout-account/history', owner, async (req) => payoutAccount.payoutAccountHistory(me(req)));
-  app.get('/v1/owner/payouts', owner, async (req) => payouts.ownerPayouts(me(req), parse(payouts.listQuery, req.query)));
+  app.get('/v1/owner/payouts', owner, async (req) => payouts.ownerPayouts(me(req), parse(payouts.payoutsQuery, req.query)));
   app.get('/v1/owner/payouts/:id', owner, async (req) => payouts.ownerPayout(me(req), id(req)));
 
   // Bookings
