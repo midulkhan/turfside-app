@@ -24,7 +24,7 @@ import type { DayFilter } from '@/lib/games';
 import { haptic } from '@/lib/haptics';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { createStyles } from '@/theme/styles';
-import { colors, gutter, radius, space } from '@/theme/tokens';
+import { colors, gutter, space } from '@/theme/tokens';
 
 const LABEL: Record<GamesTabKey, { short: string; full: string }> = {
   players: { short: 'Players', full: 'Join as a player' },
@@ -66,14 +66,9 @@ export default function Games() {
       <StickyHeader progress={scrolled.progress}>
         <View style={styles.sticky}>
           <View style={styles.titleRow}>
-            <View style={styles.flex}>
-              <Text variant="pageTitle" accessibilityRole="header">
-                Games
-              </Text>
-              <Text variant="label" color={colors.textMuted}>
-                Join a team, find an opponent, or host your own game.
-              </Text>
-            </View>
+            <Text variant="pageTitle" accessibilityRole="header" style={styles.flex}>
+              Games
+            </Text>
             <IconButton
               icon={Bell}
               label="Notifications"
@@ -92,24 +87,26 @@ export default function Games() {
                   accessibilityState={{ selected: on }}
                   accessibilityLabel={count ? `${LABEL[t].full}, ${count} waiting for your answer` : LABEL[t].full}
                   onPress={() => open(t)}
-                  style={[styles.tab, on && styles.tabOn]}>
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={styles.tab}>
                   <Text
-                    variant="labelStrong"
-                    color={on ? colors.lime : colors.text}
+                    variant="bodyStrong"
+                    color={on ? colors.text : colors.textMuted}
                     style={styles.tabText}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.8}
-                    maxFontSizeMultiplier={1.05}>
+                    maxFontSizeMultiplier={1.1}>
                     {LABEL[t].short}
                   </Text>
                   {count ? (
-                    <View style={styles.badge} pointerEvents="none">
-                      <Text variant="caption" color={colors.charcoal} style={styles.badgeText}>
+                    <View style={styles.badge}>
+                      <Text variant="caption" color={colors.charcoal} style={styles.badgeText} maxFontSizeMultiplier={1.1}>
                         {count > 9 ? '9+' : count}
                       </Text>
                     </View>
                   ) : null}
+                  {on ? <View style={styles.tabLine} /> : null}
                 </PressableScale>
               );
             })}
@@ -200,32 +197,13 @@ function Page({
 const styles = createStyles(() => ({
   root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1, minWidth: 0, gap: 2 },
-  sticky: { paddingHorizontal: gutter, paddingTop: space[4], paddingBottom: space[3], gap: space[4] },
+  sticky: { paddingHorizontal: gutter, paddingTop: space[4], gap: space[2] },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  tabs: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tab: { flexGrow: 1, flexShrink: 1, minHeight: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  tabOn: { backgroundColor: colors.inverse },
-  tabText: { fontSize: 13.5 },
-  badge: {
-    position: 'absolute',
-    top: -5,
-    right: 2,
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 4,
-    borderRadius: 10,
-    backgroundColor: colors.lime,
-    borderWidth: 2,
-    borderColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  // Underlined like the turf page's tabs: these are pages, not filters.
+  tabs: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border },
+  tab: { flexShrink: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  tabText: { fontSize: 15, flexShrink: 1 },
+  tabLine: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 3, borderRadius: 2, backgroundColor: colors.lime },
+  badge: { minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 11, lineHeight: 13, fontFamily: 'Geist_700Bold' },
 }));

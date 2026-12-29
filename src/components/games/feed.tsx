@@ -1,14 +1,14 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { useScrollToTop } from 'expo-router';
-import { MapPin } from 'lucide-react-native';
-import { useMemo, useRef } from 'react';
-import { RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { CalendarDays, ChevronDown, MapPin, X, type LucideIcon } from 'lucide-react-native';
+import { useMemo, useRef, useState } from 'react';
+import { RefreshControl, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { GameCard } from '@/components/games/game-card';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Chip } from '@/components/ui/chip';
+import { OptionSheet } from '@/components/ui/option-sheet';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/states';
@@ -16,13 +16,15 @@ import { Text } from '@/components/ui/text';
 import { useGamesFeed, useNow, type FeedItem } from '@/features/games/hooks';
 import { openGames } from '@/features/games/open-games';
 import { useSession } from '@/features/session/session';
-import { DAY_FILTERS, type DayFilter } from '@/lib/games';
+import { DAY_FILTERS, plural, type DayFilter } from '@/lib/games';
 import { haptic } from '@/lib/haptics';
 import { Columns, inRows, useTurfsAcross } from '@/lib/layout';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { createStyles } from '@/theme/styles';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 
+/** Every day first, then the closest. */
+const DAY_OPTIONS = [...DAY_FILTERS].sort((a, b) => Number(b.key === 'any') - Number(a.key === 'any')).map((d) => ({ value: d.key, label: d.label }));
 const NO_ANCHOR = { disabled: true };
 type Row = { type: 'cards'; key: string; items: FeedItem[] } | { type: 'promo'; key: string };
 
@@ -88,25 +90,29 @@ export function GamesFeed({
             </Text>
             <Text variant="label" color={colors.textMuted}>
               {players
-                ? 'Ask to join, the host says yes, and you pay your share at the turf.'
-                : 'Challenge a team. Some have the turf booked; others pick a time with you first.'}
+                ? 'Ask to join and pay your share at the turf.' : 'Pick a team and send a challenge.'}
             </Text>
           </View>
-          <DayPills value={day} onChange={onDay} />
-          <View style={styles.count}>
-            <Text variant="label" color={colors.textMuted} style={styles.flex} accessibilityLiveRegion="polite">
-              {items && n > 0 ? (
-                <>
-                  <Text variant="labelStrong">{n}</Text>
-                  {` ${players ? (n === 1 ? 'game needs' : 'games need') : n === 1 ? 'team wants' : 'teams want'} ${players ? 'players' : 'a challenge'}${when}, soonest first`}
-                </>
-              ) : items || error ? (
-                ''
-              ) : (
-                'Finding games…'
-              )}
-            </Text>
-            {placeSet ? <Chip small label="Nearby" icon={MapPin} active={nearby} tone="dark" onPress={() => onNearby(!nearby)} /> : null}
+          {/* One quiet row: which day, how near, and how many that leaves. */}
+          <View style={styles.filters}>
+            <DayFilterButton value={day} onChange={onDay} />
+            {placeSet ? (
+              <FilterButton
+                icon={MapPin}
+                label="Nearby"
+                on={nearby}
+                toggle
+                onPress={() => {
+                  haptic.select();
+                  onNearby(!nearby);
+                }}
+              />
+            ) : null}
+            {n > 0 ? (
+              <Text variant="label" color={colors.textMuted} style={styles.count} accessibilityLiveRegion="polite">
+                {players ? plural(n, 'game') : plural(n, 'team')}
+              </Text>
+            ) : null}
           </View>
           {error ? (
             <ErrorState message={`Couldn’t load games. ${error.message}`} onRetry={() => void refetch()} />
@@ -149,31 +155,33 @@ export function GamesFeed({
   );
 }
 
-/** Today · Tomorrow · This weekend · Any day, in one bar that fills the width. */
-function DayPills({ value, onChange }: { value: DayFilter; onChange: (d: DayFilter) => void }) {
-  // Four pills share one row: a touch tighter on the narrowest phones.
-  const narrow = useWindowDimensions().width < 380;
+/** White pill; a dark outline when it narrows the list. The tabs above stay the only solid control. */
+function FilterButton({ icon: Icon, label, hint, on, toggle, onPress }: { icon: LucideIcon; label: string; hint?: string; on: boolean; toggle?: boolean; onPress: () => void }) {
   return (
-    <View style={styles.days} accessibilityRole="radiogroup" accessibilityLabel="When">
-      {DAY_FILTERS.map((d) => {
-        const on = d.key === value;
-        return (
-          <PressableScale
-            key={d.key}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-            onPress={() => {
-              haptic.select();
-              onChange(d.key);
-            }}
-            style={[styles.day, narrow && styles.dayNarrow, on && styles.dayOn]}>
-            <Text variant="labelStrong" color={on ? colors.lime : colors.text} style={[styles.dayText, narrow && styles.dayTextNarrow]} maxFontSizeMultiplier={1.05}>
-              {d.label}
-            </Text>
-          </PressableScale>
-        );
-      })}
-    </View>
+    <PressableScale
+      accessibilityRole={toggle ? 'switch' : 'button'}
+      accessibilityState={toggle ? { checked: on } : undefined}
+      accessibilityLabel={hint ?? label}
+      hitSlop={4}
+      onPress={onPress}
+      style={[styles.filter, on && styles.filterOn]}>
+      <Icon size={16} color={on ? colors.text : colors.textMuted} strokeWidth={2.1} />
+      <Text variant="labelStrong" maxFontSizeMultiplier={1.2}>
+        {label}
+      </Text>
+      {toggle ? on ? <X size={15} color={colors.textMuted} strokeWidth={2.2} /> : null : <ChevronDown size={16} color={colors.textMuted} strokeWidth={2.2} />}
+    </PressableScale>
+  );
+}
+
+function DayFilterButton({ value, onChange }: { value: DayFilter; onChange: (d: DayFilter) => void }) {
+  const [open, setOpen] = useState(false);
+  const label = DAY_FILTERS.find((d) => d.key === value)?.label ?? '';
+  return (
+    <>
+      <FilterButton icon={CalendarDays} label={label} hint={`Day: ${label}. Change`} on={value !== 'any'} onPress={() => setOpen(true)} />
+      <OptionSheet visible={open} title="When do you want to play?" options={DAY_OPTIONS} value={value} onSelect={onChange} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -199,21 +207,20 @@ const styles = createStyles(() => ({
   flex: { flex: 1, minWidth: 0 },
   head: { paddingHorizontal: gutter, paddingTop: space[5], gap: space[4], paddingBottom: space[4] },
   title: { gap: space[1] },
-  days: {
+  filters: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
+  filter: {
+    minHeight: 40,
     flexDirection: 'row',
-    padding: 4,
-    gap: 2,
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: space[3],
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  day: { flexGrow: 1, minHeight: 44, paddingHorizontal: 9, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
-  dayOn: { backgroundColor: colors.inverse },
-  dayText: { fontSize: 13.5 },
-  dayNarrow: { paddingHorizontal: 5 },
-  dayTextNarrow: { fontSize: 12.5 },
-  count: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 34 },
+  filterOn: { borderColor: colors.text },
+  count: { marginLeft: 'auto' },
   skeletons: { gap: space[4] },
   empty: { alignItems: 'center', gap: space[2], paddingVertical: space[6] },
   emptyRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space[2], marginTop: space[2] },
