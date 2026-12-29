@@ -146,11 +146,11 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
         <View style={styles.infoRow}>
           <MapPin size={20} color={colors.ink} strokeWidth={1.8} />
           <View style={styles.flex}>
-            <Text variant="bodyStrong" numberOfLines={1}>
+            <Text variant="bodyStrong">
               {m.venue.name}
             </Text>
             {place ? (
-              <Text variant="label" color={colors.textMuted} numberOfLines={1}>
+              <Text variant="label" color={colors.textMuted}>
                 {place}
               </Text>
             ) : null}
@@ -286,19 +286,16 @@ function Body({ m, canAsk, spots, onSpots }: { m: Match; canAsk: boolean; spots:
               <Text variant="caption" color={colors.textMuted}>
                 Hosted by
               </Text>
-              <Text variant="title" numberOfLines={1}>
+              <Text variant="title">
                 {m.my === 'owner' ? 'You' : host.name}
               </Text>
+              <View style={styles.confirmed}>
+                <CircleCheck size={15} color={colors.limeText} strokeWidth={2.2} />
+                <Text variant="labelStrong" color={colors.limeText}>
+                  Booking confirmed
+                </Text>
+              </View>
             </View>
-          </View>
-          <View style={styles.vline} />
-          <View style={styles.confirmed}>
-            <View style={styles.check}>
-              <CircleCheck size={18} color={colors.charcoal} strokeWidth={2.2} />
-            </View>
-            <Text variant="labelStrong" color={colors.limeText} style={styles.confirmedText}>
-              Booking confirmed
-            </Text>
           </View>
         </Card>
       ) : null}
@@ -508,10 +505,7 @@ const styles = createStyles(() => ({
   point: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
   hostCard: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   host: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3], minWidth: 0 },
-  vline: { width: 1, alignSelf: 'stretch', backgroundColor: colors.border },
-  confirmed: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 1 },
-  check: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
-  confirmedText: { flexShrink: 1 },
+  confirmed: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   bar: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,

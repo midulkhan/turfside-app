@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { CalendarDays, CircleCheck, Info, MapPin, Pause, Pencil, Phone, Play, Share2, UsersRound } from 'lucide-react-native';
+import { CircleCheck, Info, MapPin, Pause, Pencil, Phone, Play, Share2, UsersRound } from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, Share, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,7 +16,7 @@ import {
   positionLabel,
   shareMatchContent,
   versusLabel,
-  whenLabel,
+  WhenLine,
 } from '@/components/match/match-ui';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -185,7 +185,7 @@ function Body({
       <Card style={styles.bookingCard}>
         <Photo source={m.venue.photo} style={styles.bookingPhoto} />
         <View style={styles.flex}>
-          <Text variant="title" numberOfLines={1}>
+          <Text variant="title">
             {m.venue.name}
           </Text>
           <View style={styles.line}>
@@ -194,15 +194,12 @@ function Body({
               Booking confirmed
             </Text>
           </View>
-          <View style={styles.line}>
-            <CalendarDays size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1}>
-              {whenLabel(m)}
-            </Text>
+          <View style={styles.whenGap}>
+            <WhenLine m={m} />
           </View>
           <View style={styles.line}>
-            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1}>
+            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
+            <Text variant="label" color={colors.textMuted} style={styles.flex}>
               {m.venue.area}
             </Text>
           </View>
@@ -217,7 +214,7 @@ function Body({
           onPress={onEditTitle}
           style={styles.titleRow}
           hitSlop={6}>
-          <Text variant="h2" numberOfLines={1} style={styles.titleText}>
+          <Text variant="h2" style={styles.titleText}>
             {matchTitle(m)}
           </Text>
           <Pencil size={18} color={colors.ink} strokeWidth={1.8} />
@@ -291,7 +288,7 @@ function Body({
               <Avatar name={p.name} uri={p.avatar} size={52} />
               <View style={styles.flex}>
                 <View style={styles.nameRow}>
-                  <Text variant="bodyStrong" numberOfLines={1} style={styles.shrink}>
+                  <Text variant="bodyStrong" style={styles.shrink}>
                     {p.teamName ?? p.name}
                   </Text>
                   {p.teamName ? null : <SpotsTag n={p.spots} />}
@@ -358,10 +355,10 @@ function Body({
               <View style={styles.person}>
                 <Avatar name={p.name} uri={p.avatar} size={44} />
                 <View style={styles.flex}>
-                  <Text variant="bodyStrong" numberOfLines={1}>
+                  <Text variant="bodyStrong">
                     {p.teamName ?? p.name}
                   </Text>
-                  <Text variant="label" color={colors.textMuted} numberOfLines={1}>
+                  <Text variant="label" color={colors.textMuted}>
                     {p.teamName ? `Captain ${p.name}` : `${positionLabel(p.position)} · ${levelLabel(p.level)}`}
                   </Text>
                 </View>
@@ -396,8 +393,8 @@ function Body({
 function Stat({ value, label, text }: { value: string; label: string; text?: boolean }) {
   return (
     <View style={styles.stat}>
-      {/* `text`: a name rather than a number (opponent posts); one line, never pushing others out. */}
-      <Text variant={text ? 'title' : 'number'} numberOfLines={1}>
+      {/* `text`: a name rather than a number (opponent posts); wraps inside its own column. */}
+      <Text variant={text ? 'title' : 'number'} align="center">
         {value}
       </Text>
       <Text variant="label" color={colors.textMuted}>
@@ -480,9 +477,11 @@ const styles = createStyles(() => ({
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.limeText },
   dotMuted: { backgroundColor: colors.textMuted },
   headline: { gap: space[1], marginBottom: space[1] },
-  bookingCard: { flexDirection: 'row', gap: space[4], alignItems: 'center' },
-  bookingPhoto: { width: 116, height: 96, borderRadius: radius.md },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  bookingCard: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
+  bookingPhoto: { width: 88, height: 88, borderRadius: radius.md },
+  whenGap: { marginTop: 4 },
+  lineIcon: { marginTop: 1.5 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 4 },
   matchCard: { gap: space[4] },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   titleText: { flexShrink: 1 },

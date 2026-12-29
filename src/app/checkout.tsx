@@ -78,7 +78,7 @@ function PayOption({
       <View style={[styles.radio, selected && styles.radioSel]}>{selected ? <View style={styles.radioDot} /> : null}</View>
       <View style={styles.flex}>
         <View style={styles.modeHead}>
-          <Text variant="labelStrong" style={styles.flex} numberOfLines={2}>
+          <Text variant="labelStrong" style={styles.flex}>
             {title}
           </Text>
           <Text variant="labelStrong">{amount}</Text>
@@ -461,11 +461,11 @@ export default function Checkout() {
                   {h.slots.map((sl, i) => (
                     <View key={sl.id || i} style={[styles.slotRow, i > 0 && styles.slotRowDivider]}>
                       <CalendarDays size={16} color={colors.textMuted} strokeWidth={1.6} />
-                      <Text variant="labelStrong" style={[styles.whenMain, styles.flex]} numberOfLines={1}>
+                      <Text variant="labelStrong" style={[styles.whenMain, styles.flex]}>
                         {formatDay(calendarDay(sl.day, sl.start), { year: false })}
                       </Text>
                       <Clock3 size={16} color={colors.textMuted} strokeWidth={1.6} />
-                      <Text variant="labelStrong" style={styles.whenMain} numberOfLines={1}>
+                      <Text variant="labelStrong" style={styles.whenMain}>
                         {formatRange(sl.start, sl.end)}
                       </Text>
                       {sl.id ? (
@@ -804,9 +804,9 @@ const styles = createStyles(() => ({
   totalAmount: { fontFamily: 'Geist_700Bold', fontSize: 19, lineHeight: 24 },
   venueName: { fontSize: 18, lineHeight: 23, letterSpacing: -0.2 },
   section: { fontSize: 16, lineHeight: 21 },
-  whenMain: { fontSize: 14.5, lineHeight: 19 },
+  whenMain: { fontSize: 14, lineHeight: 19 },
   small: { fontSize: 13, lineHeight: 17 },
-  slotList: { paddingHorizontal: space[5], paddingVertical: space[3] },
+  slotList: { paddingHorizontal: space[4], paddingVertical: space[3] },
   slotRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingVertical: space[3] },
   remove: {
     width: 26,

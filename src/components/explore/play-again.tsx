@@ -60,10 +60,10 @@ function AgainCard({ item: { venue, lastPlayed, times } }: { item: PlayAgainItem
       <PressableScale accessibilityRole="button" accessibilityLabel={`${venue.name}. ${last}. Open turf`} onPress={() => open()} scaleTo={0.985} style={styles.head}>
         <Photo source={venue.photo} style={styles.photo} recyclingKey={venue.id} />
         <View style={styles.flex}>
-          <Text variant="bodyStrong" numberOfLines={1}>
+          <Text variant="bodyStrong">
             {venue.name}
           </Text>
-          <Text variant="label" color={colors.textMuted} numberOfLines={1}>
+          <Text variant="label" color={colors.textMuted}>
             {last}
           </Text>
         </View>
@@ -101,6 +101,8 @@ const styles = createStyles(() => ({
     width: CARD_W,
     padding: space[3],
     gap: space[3],
+    // Cards share the tallest height; the times stay on the bottom edge.
+    justifyContent: 'space-between',
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,

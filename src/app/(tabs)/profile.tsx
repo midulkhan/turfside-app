@@ -64,11 +64,11 @@ function Row({
       <View style={[styles.rowIcon, danger && styles.rowIconDanger]}>
         <Icon size={20} color={danger ? colors.danger : colors.ink} strokeWidth={1.8} />
       </View>
-      <Text variant="body" color={danger ? colors.danger : colors.text} style={styles.flex} numberOfLines={1}>
+      <Text variant="body" color={danger ? colors.danger : colors.text} style={styles.flex}>
         {label}
       </Text>
       {detail ? (
-        <Text variant="label" color={colors.textMuted} numberOfLines={1} style={styles.detail}>
+        <Text variant="label" color={colors.textMuted} style={styles.detail}>
           {detail}
         </Text>
       ) : null}
@@ -225,7 +225,7 @@ function Profile() {
             onPress={() => router.push('/edit-profile')}
             style={({ pressed }) => [styles.meText, pressed && styles.meTextPressed]}>
             <View style={styles.flex}>
-              <Text variant="h3" numberOfLines={1}>
+              <Text variant="h3">
                 {user?.name}
               </Text>
               <Text variant="label" color={colors.textMuted}>
@@ -319,7 +319,7 @@ const styles = createStyles(() => ({
   meText: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3], borderRadius: radius.md },
   meTextPressed: { opacity: 0.7 },
   editBtn: { width: 36, height: 36, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], minHeight: 60 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], minHeight: 60, paddingVertical: space[2] },
   pressed: { backgroundColor: colors.bg },
   rowIcon: {
     width: 36,
@@ -330,6 +330,6 @@ const styles = createStyles(() => ({
     justifyContent: 'center',
   },
   rowIconDanger: { backgroundColor: colors.dangerSoft },
-  detail: { maxWidth: '45%' },
+  detail: { maxWidth: '45%', textAlign: 'right' },
   footer: { alignItems: 'center', gap: space[2], marginTop: space[4] },
 }));

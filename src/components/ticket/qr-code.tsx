@@ -76,10 +76,10 @@ export function QRPopup({
         <View style={popup.card}>
           <View style={popup.head}>
             <View style={popup.flex}>
-              <Text variant="title" color={QR_FG} numberOfLines={1}>
+              <Text variant="title" color={QR_FG}>
                 {title}
               </Text>
-              <Text variant="label" color="#5C6468" numberOfLines={1}>
+              <Text variant="label" color="#5C6468">
                 {subtitle}
               </Text>
             </View>

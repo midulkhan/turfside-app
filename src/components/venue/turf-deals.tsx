@@ -65,10 +65,10 @@ export function TurfDeals({ offers, promos }: { offers: TurfOffer[]; promos: Tur
             <Percent size={13} color={colors.charcoal} strokeWidth={2.6} />
           </View>
           <View style={styles.chipText}>
-            <Text variant="labelStrong" numberOfLines={1}>
+            <Text variant="labelStrong">
               {o.percent}% off
             </Text>
-            <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
+            <Text variant="caption" color={colors.textMuted}>
               {offerLine(o)}
             </Text>
           </View>
@@ -110,16 +110,16 @@ function PromoChip({ p }: { p: TurfPromo }) {
         <TicketPercent size={14} color={colors.ink} strokeWidth={2} />
       </View>
       <View style={styles.chipText}>
-        <Text variant="labelStrong" style={styles.code} numberOfLines={1}>
+        <Text variant="labelStrong" style={styles.code}>
           {p.code}
         </Text>
         {/* The terms line always sets the width; "Copied" sits over it, so the chip never resizes. */}
         <View>
-          <Text variant="caption" color={colors.textMuted} numberOfLines={1} style={copied && styles.hidden}>
+          <Text variant="caption" color={colors.textMuted} style={copied && styles.hidden}>
             {promoLine(p)}
           </Text>
           {copied ? (
-            <Text variant="caption" color={colors.limeText} numberOfLines={1} style={styles.overlay}>
+            <Text variant="caption" color={colors.limeText} style={styles.overlay}>
               Copied
             </Text>
           ) : null}

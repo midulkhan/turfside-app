@@ -35,7 +35,7 @@ export function ScreenHeader({
       )}
       <View style={styles.center}>
         {center ?? (
-          <Text variant="title" numberOfLines={1}>
+          <Text variant="title" align="center">
             {title}
           </Text>
         )}
@@ -49,7 +49,7 @@ export function ScreenHeader({
 export function SectionTitle({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={styles.section}>
-      <Text variant="title" style={styles.sectionTitle} numberOfLines={1}>
+      <Text variant="title" style={styles.sectionTitle}>
         {title}
       </Text>
       {right}

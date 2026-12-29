@@ -42,7 +42,7 @@ export function Chip({ label, active, icon: Icon, dropdown, onPress, tone = 'lim
         style,
       ]}>
       {Icon ? <Icon size={size.iconSm} color={fg} strokeWidth={2} /> : null}
-      <Text variant="labelStrong" color={fg} numberOfLines={1} style={small ? styles.smallText : undefined}>
+      <Text variant="labelStrong" color={fg} style={[styles.label, small && styles.smallText]}>
         {label}
       </Text>
       {dropdown ? <ChevronDown size={16} color={fg} strokeWidth={2.2} /> : null}
@@ -62,5 +62,6 @@ const styles = createStyles(() => ({
     gap: space[2],
   },
   small: { minHeight: 34, paddingHorizontal: space[3] + 2 },
+  label: { flexShrink: 1 },
   smallText: { fontSize: 14, lineHeight: 18 },
 }));

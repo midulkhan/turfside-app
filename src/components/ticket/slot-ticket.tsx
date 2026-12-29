@@ -1,6 +1,6 @@
 import { Check, Swords, UsersRound } from 'lucide-react-native';
 import { memo, useEffect } from 'react';
-import { View } from 'react-native';
+import { Dimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Extrapolation,
@@ -20,11 +20,14 @@ import { Text } from '@/components/ui/text';
 import type { Slot } from '@/features/api/types';
 import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
-import { formatRangeSpaced } from '@/lib/time';
+import { formatRange, formatRangeSpaced } from '@/lib/time';
 import { colors, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
 import { TicketDivider, TicketSurface } from './notch';
+
+/** Small phones: slot times one step smaller, so "11:00 AM – 12:00 PM" still shows in full. */
+const NARROW = Dimensions.get('window').width < 380;
 
 const TONES = () => ({
   available: { fill: colors.surface, stroke: colors.borderStrong, sw: 1, fg: colors.ink, sub: colors.textMuted, dash: colors.border },
@@ -122,9 +125,10 @@ export const SlotTicket = memo(function SlotTicket({
           ? 'selected'
           : slot.status;
   const tone = TONES()[kind];
-  const range = formatRangeSpaced(slot.start, slot.end);
+  const spaced = formatRangeSpaced(slot.start, slot.end);
+  const range = NARROW && spaced.length > 17 ? formatRange(slot.start, slot.end) : spaced;
   // Size by length so long ranges ("11:00 PM – 12:00 AM") fit identically on iOS, Android and web.
-  const timeSize = range.length <= 15 ? 13.5 : range.length <= 17 ? 12.5 : 11.5;
+  const timeSize = (spaced.length <= 14 ? 13.5 : spaced.length <= 15 ? 13 : spaced.length <= 17 ? 12.5 : 11.5) - (NARROW ? (spaced.length > 17 ? 1.5 : 1) : 0);
   const minutes = slot.end - slot.start;
   // An open (or picked) time shows its price; one on offer shows the offer price over the usual one.
   const deal = !loading && (kind === 'available' || kind === 'selected') && slot.offer ? slot.offer : null;
@@ -174,7 +178,7 @@ export const SlotTicket = memo(function SlotTicket({
             style={[styles.time, { fontSize: timeSize }]}
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.85}
+            minimumFontScale={0.75}
             align="center">
             {range}
           </Text>
@@ -203,11 +207,11 @@ export const SlotTicket = memo(function SlotTicket({
                 </Text>
               </Text>
             ) : kind === 'available' || kind === 'selected' ? (
-              <Text variant="labelStrong" color={kind === 'available' ? colors.limeText : tone.fg} numberOfLines={1}>
+              <Text variant="labelStrong" color={kind === 'available' ? colors.limeText : tone.fg} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 {status}
               </Text>
             ) : (
-              <Text variant="label" color={tone.sub} numberOfLines={1}>
+              <Text variant="label" color={tone.sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
                 {status}
               </Text>
             )}
@@ -268,7 +272,7 @@ function SquadFlip({ spots, sub, opponent }: { spots: number; sub: string; oppon
       ) : (
         <UsersRound size={13} color={colors.lime} strokeWidth={2.2} />
       )}
-      <Text variant="labelStrong" color={colors.lime} numberOfLines={1}>
+      <Text variant="labelStrong" color={colors.lime} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
         {opponent ? 'Opponent wanted' : spots === 1 ? '1 spot open' : `${spots} spots open`}
       </Text>
     </View>
@@ -279,7 +283,7 @@ function SquadFlip({ spots, sub, opponent }: { spots: number; sub: string; oppon
       <Animated.View style={[styles.face, a]}>
         <View style={styles.row}>
           <Check size={12} color={sub} strokeWidth={3} />
-          <Text variant="label" color={sub} numberOfLines={1}>
+          <Text variant="label" color={sub} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
             Booked
           </Text>
         </View>

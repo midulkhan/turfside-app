@@ -66,6 +66,25 @@ export function dayLabel(day: DayKey) {
 // On the real date: a 1:00 AM game listed under Friday is "Saturday" (or "Tomorrow").
 export const whenLabel = (m: Pick<Match, 'day' | 'start' | 'end'>) =>
   `${dayLabel(calendarDay(m.day as DayKey, m.start))}, ${formatRange(m.start, m.end)}`;
+/** Day and time as two icon pairs: side by side when they fit, else one under the other. */
+export function WhenLine({ m }: { m: Pick<Match, 'day' | 'start' | 'end'> }) {
+  return (
+    <View style={styles.when}>
+      <View style={styles.line}>
+        <CalendarDays size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
+        <Text variant="label" color={colors.textMuted}>
+          {dayLabel(calendarDay(m.day as DayKey, m.start))}
+        </Text>
+      </View>
+      <View style={styles.line}>
+        <Clock3 size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
+        <Text variant="label" color={colors.textMuted}>
+          {formatRange(m.start, m.end)}
+        </Text>
+      </View>
+    </View>
+  );
+}
 export const spotsLabel = (n: number) => (n === 1 ? '1 spot left' : `${n} spots left`);
 /** Looking for a whole opposing team (not single players). */
 export const isOpponent = (m: Pick<Match, 'type'>) => m.type === 'opponent';
@@ -102,8 +121,8 @@ export function shareMatchContent(m: Match, host = false) {
 export function Tag({ label }: { label: string }) {
   return (
     <View style={styles.tag}>
-      {/* One line, and capped growth with large system text, so pills stay even. */}
-      <Text variant="caption" style={styles.tagText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+      {/* Sized to its label, and capped growth with large system text, so pills stay even. */}
+      <Text variant="caption" style={styles.tagText} maxFontSizeMultiplier={1.3}>
         {label}
       </Text>
     </View>
@@ -161,7 +180,7 @@ export function MatchAction({ m, onJoin, compact, fill }: { m: Match; onJoin: (m
   const state = (label: string, inSquad = false) => (
     <View style={[styles.state, compact && styles.stateSm, inSquad && styles.stateIn, fill && styles.flex]}>
       {inSquad ? <CircleCheck size={18} color={colors.limeText} strokeWidth={2} /> : null}
-      <Text variant={inSquad ? 'labelStrong' : 'label'} color={inSquad ? colors.limeText : colors.textMuted} numberOfLines={1}>
+      <Text variant={inSquad ? 'labelStrong' : 'label'} color={inSquad ? colors.limeText : colors.textMuted}>
         {label}
       </Text>
     </View>
@@ -258,7 +277,7 @@ export function VsTag() {
   return (
     <View style={[styles.tag, styles.vsTag]}>
       <Swords size={12} color={colors.charcoal} strokeWidth={2.2} />
-      <Text variant="caption" style={styles.vsText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+      <Text variant="caption" style={styles.vsText} maxFontSizeMultiplier={1.3}>
         Team vs Team
       </Text>
     </View>
@@ -272,10 +291,10 @@ function TeamLine({ m }: { m: Match }) {
     <View style={styles.faces}>
       <Avatar name={host?.name ?? m.teamName ?? 'Team'} uri={host?.avatar ?? null} size={36} ring={colors.surface} />
       <View style={styles.teamText}>
-        <Text variant="labelStrong" numberOfLines={1}>
+        <Text variant="labelStrong">
           {m.teamName ?? 'Host team'}
         </Text>
-        <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
+        <Text variant="caption" color={colors.textMuted}>
           {m.opponent ? `vs ${m.opponent.teamName}` : 'vs your team?'}
         </Text>
       </View>
@@ -318,10 +337,10 @@ function VersusSide({ name, caption, avatar, muted }: Side) {
           </Text>
         </View>
       )}
-      <Text variant="title" numberOfLines={2} align="center" color={muted ? colors.textMuted : colors.ink} style={styles.vsName}>
+      <Text variant="title" align="center" color={muted ? colors.textMuted : colors.ink} style={styles.vsName}>
         {name}
       </Text>
-      <Text variant="caption" color={colors.textMuted} numberOfLines={1} align="center">
+      <Text variant="caption" color={colors.textMuted} align="center">
         {caption}
       </Text>
     </View>
@@ -347,29 +366,20 @@ export const MatchCard = memo(function MatchCard({ m }: { m: Match }) {
         accessibilityLabel={`View ${m.title}`}>
         <Photo source={m.venue.photo} style={styles.photo} recyclingKey={m.id} />
         <View style={styles.info}>
-          <View style={styles.titleRow}>
-            <Text variant="title" numberOfLines={1} style={styles.titleText}>
-              {matchTitle(m)}
+          <Text variant="title">{matchTitle(m)}</Text>
+          <View style={styles.line}>
+            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
+            <Text variant="label" color={colors.textMuted} style={styles.flex}>
+              {m.venue.name}
             </Text>
+          </View>
+          <WhenLine m={m} />
+          <View style={styles.tags}>
             <View style={[styles.spots, muted && styles.spotsMuted]}>
               <Text variant="caption" style={styles.spotsText} color={muted ? colors.textMuted : colors.limeText}>
                 {pill}
               </Text>
             </View>
-          </View>
-          <View style={styles.line}>
-            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1} style={styles.flex}>
-              {m.venue.name}
-            </Text>
-          </View>
-          <View style={styles.line}>
-            <CalendarDays size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1} style={styles.flex}>
-              {whenLabel(m)}
-            </Text>
-          </View>
-          <View style={styles.tags}>
             {isOpponent(m) ? <VsTag /> : null}
             <Tag label={isOpponent(m) ? versusLabel(m.format) : m.format} />
             <Tag label={levelLabel(m.level)} />
@@ -379,7 +389,7 @@ export const MatchCard = memo(function MatchCard({ m }: { m: Match }) {
       <Divider style={styles.divider} />
       <View style={styles.bottom}>
         {isOpponent(m) ? <TeamLine m={m} /> : <Faces m={m} />}
-        <Text variant="title">
+        <Text variant="title" style={styles.share}>
           {formatTaka(m.share)}
           <Text variant="label" color={colors.textMuted}>
             {' '}
@@ -883,9 +893,9 @@ const styles = createStyles(() => ({
   top: { flexDirection: 'row', gap: space[3], padding: space[3] },
   photo: { width: 104, height: 104, borderRadius: radius.md },
   info: { flex: 1, gap: 5, paddingTop: 2 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  titleText: { flex: 1, minWidth: 0 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  when: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[3], rowGap: 5 },
+  lineIcon: { marginTop: 1.5 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   tags: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: 3, flexWrap: 'wrap' },
   // Every pill the same height (with or without an icon), never squeezed into two lines.
   tag: {
@@ -921,7 +931,8 @@ const styles = createStyles(() => ({
   vsBadge: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   vsBadgeText: { color: colors.charcoal, fontFamily: font.bold, fontSize: 17, lineHeight: 20, letterSpacing: 0.3 },
   teamText: { flexShrink: 1, minWidth: 0, maxWidth: 170 },
-  spots: { flexShrink: 0, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.limeSoft },
+  share: { flexShrink: 0 },
+  spots: { flexShrink: 0, minHeight: 28, justifyContent: 'center', paddingHorizontal: 11, borderRadius: radius.pill, backgroundColor: colors.limeSoft },
   spotsText: { fontFamily: font.semibold },
   spotsMuted: { backgroundColor: colors.surfaceMuted },
   divider: { marginHorizontal: space[3] },
@@ -929,10 +940,11 @@ const styles = createStyles(() => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: space[3],
     paddingHorizontal: space[3],
     paddingTop: space[3],
   },
-  faces: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  faces: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   faceRow: { flexDirection: 'row', alignItems: 'center' },
   action: { padding: space[3], paddingTop: space[3], gap: space[2] },
   state: {

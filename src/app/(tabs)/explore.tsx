@@ -185,7 +185,7 @@ export default function Explore() {
               {placeSet ? 'PLAYING NEAR' : 'SEE TURFS NEAR YOU'}
             </Text>
             <View style={styles.placeRow}>
-              <Text variant="labelStrong" numberOfLines={1} style={styles.placeName}>
+              <Text variant="labelStrong" align="center" style={styles.placeName}>
                 {!placeSet ? 'Set your location' : place.label ? `${place.label} · ${place.name}` : [place.name, place.city].filter(Boolean).join(', ')}
               </Text>
               <ChevronDown size={14} color={colors.textMuted} strokeWidth={2.4} />

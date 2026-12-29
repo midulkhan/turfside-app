@@ -63,7 +63,7 @@ function OtherTickets({ tickets }: { tickets: OtherTicket[] }) {
           <Card style={styles.otherRow}>
             <Ticket size={20} color={colors.ink} strokeWidth={1.8} />
             <View style={styles.flex}>
-              <Text variant="bodyStrong" numberOfLines={1} style={t.status === 'cancelled' && styles.struck}>
+              <Text variant="bodyStrong" style={t.status === 'cancelled' && styles.struck}>
                 {weekday(t.day)} {dayOfMonth(t.day)} · {formatRange(t.start, t.end)}
               </Text>
               <Text variant="caption" color={colors.textMuted}>
@@ -161,7 +161,7 @@ export default function BookingTicket() {
                 </View>
                 <View style={styles.ticketBody}>
                   <View style={styles.titleRow}>
-                    <Text variant="h3" style={[styles.venueName, styles.flex]} numberOfLines={2}>
+                    <Text variant="h3" style={[styles.venueName, styles.flex]}>
                       {b?.venue.name ?? ' '}
                     </Text>
                     <IconButton icon={PinDrop} label="Directions" size={44} onPress={directions} />
@@ -176,7 +176,7 @@ export default function BookingTicket() {
                     <View style={styles.whenCol}>
                       <CalendarDays size={22} color={colors.ink} strokeWidth={1.7} />
                       <View style={styles.whenText}>
-                        <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
+                        <Text variant="bodyStrong" style={styles.caps}>
                           {first
                             ? `${weekday(first.day).toUpperCase()}, ${dayOfMonth(first.day)} ${MONTHS[Number(first.day.slice(5, 7)) - 1]}`
                             : ' '}
@@ -190,7 +190,7 @@ export default function BookingTicket() {
                     <View style={styles.whenCol}>
                       <Clock3 size={22} color={colors.ink} strokeWidth={1.7} />
                       <View style={styles.whenText}>
-                        <Text variant="bodyStrong" style={styles.caps} numberOfLines={1}>
+                        <Text variant="bodyStrong" style={styles.caps}>
                           {b && first ? (times.length > 1 ? `${times.length} SESSIONS` : formatRange(first.start, first.end)) : ' '}
                         </Text>
                         <Text variant="label" color={colors.textMuted}>
@@ -427,7 +427,7 @@ const styles = createStyles(() => ({
     paddingVertical: 3,
     marginBottom: space[2],
   },
-  passBadgeText: { fontFamily: 'Geist_800ExtraBold', letterSpacing: 1.6, color: colors.charcoal },
+  passBadgeText: { fontFamily: 'Geist_800ExtraBold', letterSpacing: 0.8, color: colors.charcoal },
   onLimeMuted: { opacity: 0.7 },
   code: { fontFamily: 'Geist_700Bold', fontSize: 18, lineHeight: 24, letterSpacing: -0.2 },
   passRule: { width: 1, alignSelf: 'stretch', backgroundColor: colors.borderOnDark },

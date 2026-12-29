@@ -101,6 +101,7 @@ import {
   formatDay,
   formatDuration,
   calendarDay,
+  formatRange,
   formatRangeSpaced,
   monthYear,
   weekday,
@@ -487,7 +488,7 @@ export default function VenueScreen() {
               </Text>
               {/* Name on the left, rating on the right, sharing one baseline row. */}
               <View style={styles.nameRow}>
-                <Text variant="h2" style={[styles.name, styles.flex]} numberOfLines={2}>
+                <Text variant="h2" style={[styles.name, styles.flex]}>
                   {v.name}
                 </Text>
                 {v.reviewCount > 0 ? (
@@ -501,7 +502,7 @@ export default function VenueScreen() {
                     <Text variant="bodyStrong" style={styles.ratingNum}>
                       {v.rating.toFixed(1)}
                     </Text>
-                    <Text variant="body" color={colors.textMuted} style={styles.address} numberOfLines={1}>
+                    <Text variant="body" color={colors.textMuted} style={styles.address}>
                       ({v.reviewCount} reviews)
                     </Text>
                   </Pressable>
@@ -521,7 +522,7 @@ export default function VenueScreen() {
                 </View>
                 <View style={styles.metaRow}>
                   <Banknote size={16} color={colors.textMuted} strokeWidth={1.7} />
-                  <Text variant="body" color={colors.textMuted} style={styles.address} numberOfLines={1}>
+                  <Text variant="body" color={colors.textMuted} style={styles.address}>
                     Starting at{'  '}
                     <Text variant="bodyStrong" style={styles.fromPrice}>
                       {formatTaka(startingPriceOf(v).amount)}
@@ -663,7 +664,7 @@ export default function VenueScreen() {
             onPress={() => router.back()}
           />
           <Animated.View style={[styles.barTitle, titleStyle]} pointerEvents="none">
-            <Text variant="title" numberOfLines={1} align="center">
+            <Text variant="title" align="center" style={styles.barName}>
               {v?.name ?? ''}
             </Text>
           </Animated.View>
@@ -750,7 +751,7 @@ function PriceBar({
     content = {
       key: 'picks',
       summary: one
-        ? `${formatDay(calendarDay(one.day, one.start), { year: false })}  ·  ${formatRangeSpaced(one.start, one.end)}`
+        ? `${formatDay(calendarDay(one.day, one.start), { year: false })} · ${formatRange(one.start, one.end)}`
         : `${picks.length} slots  ·  ${days.length === 1 ? formatDay(days[0], { year: false }) : `${days.length} days`}`,
       total: picks.reduce((n, p) => n + p.price, 0),
       // Before the turf's offer, shown struck through when there is one.
@@ -781,7 +782,7 @@ function PriceBar({
     <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[styles.priceWrap, { left: edge, right: edge, bottom: Math.max(bottomInset, space[3]) }, anim]}>
       <View style={[styles.priceBar, shadow.float]}>
         <View style={styles.priceText}>
-          <Text variant="caption" color={colors.textOnDarkMuted} numberOfLines={1}>
+          <Text variant="caption" color={colors.textOnDarkMuted}>
             {shown?.summary ?? ''}
           </Text>
           <Text variant="h3" color={colors.textOnDark} style={styles.price}>
@@ -824,7 +825,7 @@ function AmenityStrip({ v }: { v: VenueDetail }) {
       {items.map((it, i) => (
         <View key={it.label} style={[styles.stripItem, i > 0 && styles.stripDivider]}>
           <it.icon size={20} color={colors.ink} strokeWidth={1.4} />
-          <Text variant="body" color={colors.textMuted} numberOfLines={2} align="center" style={styles.stripLabel}>
+          <Text variant="body" color={colors.textMuted} align="center" style={styles.stripLabel}>
             {it.label}
           </Text>
         </View>
@@ -1062,7 +1063,7 @@ const Timeline = memo(function Timeline({
               <View style={[styles.railLine, first && styles.railFirst, last && styles.railLast]} />
               <View style={styles.partLabel}>
                 <p.icon size={20} color={active ? colors.limeText : colors.ink} strokeWidth={1.6} />
-                <Text variant="caption" color={active ? colors.limeText : colors.textMuted} numberOfLines={1} style={styles.partText}>
+                <Text variant="caption" color={active ? colors.limeText : colors.textMuted} style={styles.partText}>
                   {p.label}
                 </Text>
               </View>
@@ -1133,7 +1134,7 @@ const DetailsTab = memo(function DetailsTab({ v, onDirections }: { v: VenueDetai
         </View>
         <View style={styles.flex}>
           <Text variant="labelStrong">Location</Text>
-          <Text variant="label" color={colors.textMuted} numberOfLines={2}>
+          <Text variant="label" color={colors.textMuted}>
             {v.address}
           </Text>
         </View>
@@ -1187,7 +1188,7 @@ function TurfId({ value }: { value: string }) {
   return (
     <View style={styles.metaRow}>
       <IdCard size={16} color={colors.textMuted} strokeWidth={1.7} />
-      <Text variant="body" color={colors.textMuted} style={styles.address} numberOfLines={1}>
+      <Text variant="body" color={colors.textMuted} style={styles.address}>
         ID:{' '}
         <Text variant="bodyStrong" color={colors.text} selectable>
           {value}
@@ -1235,6 +1236,7 @@ const styles = createStyles(() => ({
   stickyBar: { paddingHorizontal: gutter, paddingBottom: space[2] },
   heroBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], paddingTop: space[2] },
   barTitle: { flex: 1 },
+  barName: { fontSize: 15.5, lineHeight: 19 },
   errorBar: { alignItems: 'flex-start', paddingBottom: space[6] },
   counter: {
     position: 'absolute',
@@ -1281,7 +1283,7 @@ const styles = createStyles(() => ({
   metaRowTop: { alignItems: 'flex-start' },
   metaIconTop: { marginTop: 1 },
   name: { fontFamily: font.semibold, fontSize: 21, lineHeight: 26, letterSpacing: -0.4 },
-  address: { fontSize: 13.5, lineHeight: 18 },
+  address: { fontSize: 13.5, lineHeight: 18, flexShrink: 1 },
   dateNum: { fontSize: 16, lineHeight: 20 },
   mapLink: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: space[2] },
   copyIcon: { padding: 2, marginLeft: 2 },
@@ -1363,14 +1365,15 @@ const styles = createStyles(() => ({
     alignItems: 'center',
     backgroundColor: colors.inverse,
     borderRadius: radius.pill,
-    paddingLeft: space[6],
+    paddingLeft: space[5],
     paddingRight: 8,
-    height: 68,
+    minHeight: 68,
+    paddingVertical: 8,
     gap: space[3],
   },
   priceText: { flex: 1, gap: 3 },
   price: { fontSize: 18, lineHeight: 22 },
   was: { textDecorationLine: 'line-through' },
   offerTag: { backgroundColor: colors.lime, borderRadius: radius.pill, paddingHorizontal: space[2], paddingVertical: 2 },
-  continue: { minWidth: 136, height: 52 },
+  continue: { minWidth: 120, height: 52, paddingHorizontal: space[4] },
 }));

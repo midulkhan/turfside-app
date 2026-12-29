@@ -182,7 +182,7 @@ function Devices() {
                 <Icon size={19} color={colors.ink} strokeWidth={1.8} />
               </View>
               <View style={styles.flex}>
-                <Text variant="body" numberOfLines={1}>
+                <Text variant="body">
                   {s.device}
                 </Text>
                 <Text variant="caption" color={s.current ? colors.limeText : colors.textMuted}>

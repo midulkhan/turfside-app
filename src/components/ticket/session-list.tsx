@@ -26,7 +26,7 @@ export function SessionList({ times }: { times: { day: DayKey; start: number; en
                 {weekday(t.day)} {dayOfMonth(t.day)}
               </Text>
             ) : null}
-            <Text variant="bodyStrong" numberOfLines={1}>
+            <Text variant="bodyStrong">
               {formatRange(t.start, t.end)}
             </Text>
           </View>

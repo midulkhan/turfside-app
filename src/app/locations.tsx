@@ -126,12 +126,12 @@ export default function Locations() {
                         </View>
                         <View style={styles.flex}>
                           <View style={styles.labelRow}>
-                            <Text variant="bodyStrong" numberOfLines={1}>
+                            <Text variant="bodyStrong" style={styles.shrink}>
                               {p.label}
                             </Text>
                             {active ? <Check size={16} color={colors.limeText} strokeWidth={3} /> : null}
                           </View>
-                          <Text variant="label" color={colors.textMuted} numberOfLines={2}>
+                          <Text variant="label" color={colors.textMuted}>
                             {placeLine(p)}
                           </Text>
                         </View>
@@ -182,7 +182,7 @@ function ActionRow({
       </View>
       <View style={styles.flex}>
         <Text variant="bodyStrong">{title}</Text>
-        <Text variant="label" color={colors.textMuted} numberOfLines={1}>
+        <Text variant="label" color={colors.textMuted}>
           {detail}
         </Text>
       </View>
@@ -206,6 +206,7 @@ const styles = createStyles(() => ({
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: space[4],
+    paddingVertical: space[3],
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[3],
@@ -235,6 +236,7 @@ const styles = createStyles(() => ({
   pressed: { backgroundColor: colors.bg },
   icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   iconActive: { backgroundColor: colors.limeSoft },
+  shrink: { flexShrink: 1 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   edit: { width: 56, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1, gap: 2 },

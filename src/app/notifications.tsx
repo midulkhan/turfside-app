@@ -100,7 +100,7 @@ function NotificationRow({ n }: { n: NotificationItem }) {
       </View>
       <View style={styles.flex}>
         <View style={styles.top}>
-          <Text variant="bodyStrong" style={styles.flex} numberOfLines={1}>
+          <Text variant="bodyStrong" style={styles.flex}>
             {n.title}
           </Text>
           <Text variant="caption" color={colors.textSubtle}>
@@ -143,5 +143,5 @@ const styles = createStyles(() => ({
     justifyContent: 'center',
   },
   iconUnread: { backgroundColor: colors.lime },
-  top: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginBottom: 2 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], marginBottom: 2 },
 }));

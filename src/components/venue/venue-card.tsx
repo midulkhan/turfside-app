@@ -51,16 +51,16 @@ export const VenueCard = memo(function VenueCard({ venue }: { venue: VenueSummar
           <View style={styles.body}>
             <View style={styles.titleRow}>
               <View style={styles.flex}>
-                <Text variant="bodyStrong" numberOfLines={1} style={styles.name}>
+                <Text variant="bodyStrong" style={styles.name}>
                   {venue.name}
                 </Text>
-                <Text variant="body" color={colors.textMuted} numberOfLines={2} style={styles.meta}>
+                <Text variant="body" color={colors.textMuted} style={styles.meta}>
                   {venue.area}
                   {venue.distanceKm != null ? ` · ${formatDistance(venue.distanceKm)} away` : ''}
                 </Text>
               </View>
               <View style={styles.price}>
-                <Text variant="bodyStrong" numberOfLines={1}>
+                <Text variant="bodyStrong">
                   {formatTaka(from.amount)}
                   <Text variant="caption" color={colors.textMuted}>
                     {' '}/{priceUnit(from)}
@@ -69,9 +69,9 @@ export const VenueCard = memo(function VenueCard({ venue }: { venue: VenueSummar
               </View>
             </View>
             <View style={styles.tags}>
-              <View style={styles.tag}>
-                <UsersRound size={14} color={colors.textMuted} strokeWidth={1.6} />
-                <Text variant="body" color={colors.textMuted} style={styles.tagText} numberOfLines={1}>
+              <View style={[styles.tag, styles.tagTop]}>
+                <UsersRound size={14} color={colors.textMuted} strokeWidth={1.6} style={styles.tagIcon} />
+                <Text variant="body" color={colors.textMuted} style={styles.tagText}>
                   {sportsLine(venue)}
                 </Text>
               </View>
@@ -165,6 +165,9 @@ const styles = createStyles(() => ({
   ctaText: { fontSize: 13, lineHeight: 16 },
   tags: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  // Many sports wrap onto a second line; the icon stays on the first.
+  tagTop: { alignItems: 'flex-start' },
+  tagIcon: { marginTop: 1 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   avail: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#A8D52B', borderWidth: 2, borderColor: colors.limeTint },
   availOff: { backgroundColor: colors.borderStrong, borderColor: colors.surfaceMuted },

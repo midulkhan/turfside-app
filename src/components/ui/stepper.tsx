@@ -31,6 +31,8 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
                 variant="caption"
                 color={active ? colors.text : colors.textMuted}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
                 style={active ? styles.labelActive : null}>
                 {label}
               </Text>
@@ -43,12 +45,12 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
 }
 
 const styles = createStyles(() => ({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
   labelActive: { fontFamily: 'Geist_700Bold' },
   dot: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
     borderRadius: 13,
     borderWidth: 1,
     borderColor: colors.borderStrong,

@@ -241,7 +241,7 @@ export function CalendarModal({
           <Calendar mode={mode} value={draft} onChange={setDraft} min={min} max={max} limit={limit} />
           <View style={styles.footer}>
             <Animated.View key={summary} entering={FadeIn.duration(160)} style={styles.flex}>
-              <Text variant="labelStrong" numberOfLines={1}>
+              <Text variant="labelStrong">
                 {summary}
               </Text>
             </Animated.View>

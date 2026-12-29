@@ -250,10 +250,10 @@ export default function PickLocation() {
               <MapPin size={20} color={colors.ink} strokeWidth={2} />
             </View>
             <View style={styles.flex}>
-              <Text variant="bodyStrong" numberOfLines={1} color={resolving ? colors.textSubtle : colors.text}>
+              <Text variant="bodyStrong" color={resolving ? colors.textSubtle : colors.text}>
                 {label ? [label.name, label.city].filter(Boolean).join(', ') : 'Finding address…'}
               </Text>
-              <Text variant="label" color={colors.textMuted} numberOfLines={2}>
+              <Text variant="label" color={colors.textMuted}>
                 {label?.full ?? ' '}
               </Text>
             </View>

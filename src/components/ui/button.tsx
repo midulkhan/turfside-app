@@ -74,7 +74,7 @@ export function Button({
           {spread ? <View style={styles.spacer} /> : null}
           <View style={styles.row}>
             {Icon ? <Icon size={small ? size.iconSm : size.icon} color={p.fg} strokeWidth={2} /> : null}
-            <Text variant={small ? 'labelStrong' : 'bodyStrong'} color={p.fg} style={[!small && styles.label, styles.shrink]} numberOfLines={1}>
+            <Text variant={small ? 'labelStrong' : 'bodyStrong'} color={p.fg} align="center" style={[!small && styles.label, styles.shrink]}>
               {label}
             </Text>
             {Trailing && !spread ? <Trailing size={size.icon} color={p.accent} strokeWidth={2.2} /> : null}
@@ -90,7 +90,8 @@ export function Button({
 
 const styles = createStyles(() => ({
   base: {
-    height: size.control,
+    minHeight: size.control,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
     paddingHorizontal: space[6],
@@ -98,10 +99,10 @@ const styles = createStyles(() => ({
     justifyContent: 'center',
     flexDirection: 'row',
   },
-  small: { height: size.controlSm, paddingHorizontal: space[4] },
+  small: { minHeight: size.controlSm, paddingHorizontal: space[3] },
   spread: { justifyContent: 'space-between' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[2], maxWidth: '100%', minWidth: 0 },
-  // A long label is cut with … inside the button rather than spilling past its edge.
+  row: { flexDirection: 'row', alignItems: 'center', gap: space[2], maxWidth: '100%', minWidth: 0, flexShrink: 1 },
+  // A long label wraps to a second line and the button grows with it; never cut with ….
   shrink: { flexShrink: 1 },
   label: { fontSize: 16.5 },
   spacer: { width: 28, alignItems: 'flex-end' },

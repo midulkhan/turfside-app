@@ -1,11 +1,11 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { ArrowLeft, Bell, CalendarDays, Info, MapPin, UsersRound } from 'lucide-react-native';
+import { ArrowLeft, Bell, Info, MapPin, UsersRound } from 'lucide-react-native';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CreateMatchSheet, MatchCard, whenLabel } from '@/components/match/match-ui';
+import { CreateMatchSheet, MatchCard, WhenLine } from '@/components/match/match-ui';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { IconButton } from '@/components/ui/icon-button';
@@ -46,10 +46,10 @@ export default function FindPlayers() {
         <View style={styles.topBar}>
           <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
           <View style={styles.titleBlock}>
-            <Text variant="title" numberOfLines={1}>
+            <Text variant="title">
               Find players
             </Text>
-            <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
+            <Text variant="caption" color={colors.textMuted}>
               For your bookings
             </Text>
           </View>
@@ -148,21 +148,16 @@ function BookingRow({ b, onOpen }: { b: Booking; onOpen: () => void }) {
       <View style={styles.bookingTop}>
         <Photo source={b.venue.photo} style={styles.photo} recyclingKey={b.id} />
         <View style={styles.info}>
-          <Text variant="title" numberOfLines={1}>
+          <Text variant="title">
             {b.venue.name}
           </Text>
           <View style={styles.line}>
-            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1} style={styles.flex}>
+            <MapPin size={15} color={colors.textMuted} strokeWidth={1.7} style={styles.lineIcon} />
+            <Text variant="label" color={colors.textMuted} style={styles.flex}>
               {b.venue.area || b.format}
             </Text>
           </View>
-          <View style={styles.line}>
-            <CalendarDays size={15} color={colors.textMuted} strokeWidth={1.7} />
-            <Text variant="label" color={colors.textMuted} numberOfLines={1} style={styles.flex}>
-              {whenLabel(b)}
-            </Text>
-          </View>
+          <WhenLine m={b} />
           <Text variant="caption" color={colors.textMuted}>
             {b.format} · {formatTaka(b.amountPaid)} booking
           </Text>
@@ -195,6 +190,7 @@ const styles = createStyles(() => ({
   bookingTop: { flexDirection: 'row', gap: space[3], padding: space[3] },
   photo: { width: 88, height: 88, borderRadius: radius.md },
   info: { flex: 1, gap: 4, paddingTop: 2, minWidth: 0 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  lineIcon: { marginTop: 1.5 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   bookingAction: { paddingHorizontal: space[3], paddingBottom: space[3] },
 }));

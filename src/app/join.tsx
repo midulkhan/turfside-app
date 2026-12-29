@@ -165,12 +165,12 @@ export default function JoinSquad() {
           <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
           {/* Same header as the rest of the app: centred title, place underneath. */}
           <View style={styles.titleBlock}>
-            <Text variant="title" numberOfLines={1}>
+            <Text variant="title">
               Join a squad
             </Text>
             <View style={styles.placeRow}>
               <MapPin size={12} color={colors.textMuted} strokeWidth={1.8} />
-              <Text variant="caption" color={colors.textMuted} numberOfLines={1}>
+              <Text variant="caption" color={colors.textMuted} align="center" style={styles.placeText}>
                 {[place.name, place.city].filter(Boolean).join(', ')}
               </Text>
             </View>
@@ -264,6 +264,7 @@ const styles = createStyles(() => ({
   flex: { flex: 1 },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: gutter, paddingVertical: space[2] },
   titleBlock: { flex: 1, alignItems: 'center', gap: 1 },
+  placeText: { flexShrink: 1 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
   headerBlock: { paddingHorizontal: gutter, paddingTop: space[3], gap: space[4] },
   banner: { height: 152, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: '#06361A', justifyContent: 'center' },

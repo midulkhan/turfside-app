@@ -72,7 +72,8 @@ export function formatClock(minutes: number, withPeriod = true) {
 /** "7:00–8:00 PM" — drops the first period when both are the same. */
 export function formatRange(start: number, end: number) {
   const samePeriod = Math.floor((start % 1440) / 720) === Math.floor((end % 1440) / 720);
-  return `${formatClock(start, !samePeriod)}–${formatClock(end)}`;
+  // No-break spaces: when the line wraps, it breaks at the dash and "PM" stays with its time.
+  return `${formatClock(start, !samePeriod)}–${formatClock(end)}`.replace(/ /g, '\u00a0');
 }
 
 /** "7:00 – 8:00 PM" (spaced, for prominent labels). */

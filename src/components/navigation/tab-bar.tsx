@@ -74,13 +74,13 @@ const TabItem = memo(function TabItem({
       style={styles.item}>
       <Animated.View style={[styles.content, offPill]}>
         <Icon size={20} color={colors.textOnDarkMuted} strokeWidth={1.6} />
-        <Text variant="caption" color={colors.textOnDarkMuted} numberOfLines={1} style={styles.label}>
+        <Text variant="caption" color={colors.textOnDarkMuted} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.label}>
           {meta.label}
         </Text>
       </Animated.View>
       <Animated.View style={[styles.content, styles.overlay, onPill]}>
         <Icon size={20} color={colors.lime} strokeWidth={2} />
-        <Text variant="caption" color={colors.lime} numberOfLines={1} style={[styles.label, styles.labelActive]}>
+        <Text variant="caption" color={colors.lime} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.label, styles.labelActive]}>
           {meta.label}
         </Text>
       </Animated.View>

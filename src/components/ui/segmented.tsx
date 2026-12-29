@@ -76,6 +76,6 @@ const styles = createStyles(() => ({
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
-  seg: { flex: 1, minWidth: 54, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  seg: { flex: 1, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   on: { fontFamily: 'Geist_600SemiBold' },
 }));

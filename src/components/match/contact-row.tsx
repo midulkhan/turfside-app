@@ -39,10 +39,10 @@ export function ContactRow({ name, phone, avatar, caption }: { name: string; pho
             {caption}
           </Text>
         ) : null}
-        <Text variant="bodyStrong" numberOfLines={1}>
+        <Text variant="bodyStrong">
           {name}
         </Text>
-        <Text variant="label" color={colors.textMuted} selectable numberOfLines={1}>
+        <Text variant="label" color={colors.textMuted} selectable>
           {formatPhone(phone)}
         </Text>
       </View>

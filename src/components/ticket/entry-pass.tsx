@@ -94,7 +94,7 @@ const styles = createStyles(() => ({
     paddingVertical: 3,
     marginBottom: space[2],
   },
-  badgeText: { fontFamily: 'Geist_800ExtraBold', letterSpacing: 1.6, color: colors.charcoal },
+  badgeText: { fontFamily: 'Geist_800ExtraBold', letterSpacing: 0.8, color: colors.charcoal },
   code: { fontFamily: 'Geist_700Bold', fontSize: 18, lineHeight: 24, letterSpacing: -0.2 },
   rule: { width: 1, alignSelf: 'stretch', backgroundColor: colors.borderOnDark },
   qrTap: { position: 'relative' },
