@@ -57,6 +57,7 @@ import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
 import { registerAdminRoutes } from './routes/admin';
 import { registerOwnerRoutes } from './routes/owner';
+import { registerPoolRoutes } from './routes/pools';
 import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, photoUrl, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
@@ -796,6 +797,7 @@ export async function buildApp() {
   app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.ownerId!, venueId(req)));
   // Owner dashboard: bookings, day sheet, closures, stats, reviews, tournaments, inbox.
   registerOwnerRoutes(app, { requireOwner, parse, meta });
+  registerPoolRoutes(app, parse);
   registerAdminRoutes(app, { parse });
 
   // ── Photo uploads (Cloudflare R2, direct from the app) ──────────────────────
