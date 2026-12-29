@@ -48,7 +48,7 @@ const matches = (v: VenueSummary, q: string) => {
 
 export default function Search() {
   const insets = useSafeAreaInsets();
-  const { place, setPlace } = useSession();
+  const { place, placeSet, setPlace } = useSession();
   const [text, setText] = useState('');
   const typed = norm(text);
   const q = useDebouncedValue(typed, 300);
@@ -67,12 +67,14 @@ export default function Search() {
     s.length >= 2 &&
     s.includes(base.q) &&
     !/\d/.test(s) &&
-    !/^[a-hj-np-z2-9]{7}$/i.test(s);
+    !/^[a-hj-np-z2-9]{7}$/i.test(s) &&
+    // Nothing left after narrowing: ask the server, which then also sends turfs to suggest.
+    base.venues.some((v) => matches(v, s));
 
   const enabled = q.length >= 2 && !covers(q); // no request until there's a query, or when we can narrow locally
   const params = useMemo(
-    () => ({ lat: place.lat, lng: place.lng, day: dhakaToday(), format: 'any' as const, query: q }),
-    [place.lat, place.lng, q],
+    () => ({ lat: place.lat, lng: place.lng, day: dhakaToday(), format: 'any' as const, query: q, located: placeSet }),
+    [place.lat, place.lng, q, placeSet],
   );
   const { data, isFetching, isPlaceholderData, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useExploreFeed(
     params,
@@ -99,7 +101,9 @@ export default function Search() {
       ? [...data.near, ...data.further]
       : [];
   const across = useTurfsAcross();
-  const rows = inRows(results, across);
+  // Nothing matched: turfs close by (or popular ones) instead of an empty page.
+  const suggested = !local && enabled && data && !searching && !isError && !results.length ? (data.suggested ?? []).flatMap((g) => g.items) : [];
+  const rows = inRows(results.length ? results : suggested, across);
   const shownQ = local ? typed : q;
   const hasQuery = typed.length >= 2;
   const areas = hasQuery ? KNOWN_AREAS.filter((a) => a.name.toLowerCase().includes(typed)) : KNOWN_AREAS.slice(0, 6);
@@ -167,6 +171,14 @@ export default function Search() {
               ))}
             </View>
             {results.length ? <Overline>Turfs</Overline> : null}
+            {suggested.length ? (
+              <View style={styles.suggest}>
+                <Text variant="title">You may also like</Text>
+                <Text variant="label" color={colors.textMuted}>
+                  {`Nothing matches “${shownQ}”. ${placeSet ? `These are the closest turfs to ${place.name}.` : 'These turfs are popular with players.'}`}
+                </Text>
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -192,6 +204,7 @@ const styles = createStyles(() => ({
   flex: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: gutter, paddingBottom: space[3] },
   areas: { paddingHorizontal: gutter, gap: space[3], paddingTop: space[3], paddingBottom: space[3] },
+  suggest: { gap: 2, paddingTop: space[2] },
   areaWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   area: {
     flexDirection: 'row',

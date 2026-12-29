@@ -31,6 +31,8 @@ type SessionState = {
   /** Replace the cached profile after an edit (e.g. a new photo). */
   updateUser: (u: User) => void;
   setPlace: (p: Place) => void;
+  /** False until they choose a location: `place` is then only a default, so never show distances from it. */
+  placeSet: boolean;
   /** Explore's distance filter (km): remembered across tabs and app restarts. */
   radiusKm: number;
   setRadiusKm: (km: number) => void;
@@ -54,6 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [onboarded, setOnboarded] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [place, setPlaceState] = useState<Place>(DEFAULT_PLACE);
+  const [placeSet, setPlaceSet] = useState(false);
   const [radiusKm, setRadiusState] = useState(DEFAULT_RADIUS_KM);
 
   useEffect(() => {
@@ -66,7 +69,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // A cached profile only counts if there is a refresh token to back it.
         if (u && tokens.refresh) setUser(JSON.parse(u));
         else if (u) prefs.remove('ts.user');
-        if (p) setPlaceState(JSON.parse(p));
+        if (p) {
+          setPlaceState(JSON.parse(p));
+          setPlaceSet(true);
+        }
       })
       .catch(() => {})
       .finally(() => setReady(true));
@@ -131,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setPlace = useCallback((p: Place) => {
     setPlaceState(p);
+    setPlaceSet(true);
     prefs.set('ts.place', JSON.stringify(p));
   }, []);
 
@@ -140,8 +147,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ ready, onboarded, user, place, completeOnboarding, signIn, signOut, updateUser, setPlace, radiusKm, setRadiusKm }),
-    [ready, onboarded, user, place, completeOnboarding, signIn, signOut, updateUser, setPlace, radiusKm, setRadiusKm],
+    () => ({ ready, onboarded, user, place, completeOnboarding, signIn, signOut, updateUser, setPlace, placeSet, radiusKm, setRadiusKm }),
+    [ready, onboarded, user, place, completeOnboarding, signIn, signOut, updateUser, setPlace, placeSet, radiusKm, setRadiusKm],
   );
   return <SessionContext value={value}>{children}</SessionContext>;
 }

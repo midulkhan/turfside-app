@@ -449,19 +449,16 @@ export async function daySlots(v: VenueRow, day: string, viewerId?: string): Pro
 
 /** For explore: is anything still bookable on `day`, for each venue? One read for all of them. */
 export async function availabilityFor(rows: VenueRow[], day: string): Promise<Map<string, boolean>> {
-  const out = new Map<string, boolean>();
-  if (!inBookingWindow(day)) {
-    rows.forEach((v) => out.set(v.id, false));
-    return out;
-  }
+  const free = await freeTimes(rows, day);
+  return new Map(rows.map((v) => [v.id, !!free.get(v.id)?.length]));
+}
+
+/** The sessions still free on `day`, for each venue. One read for all of them. */
+export async function freeTimes(rows: VenueRow[], day: string): Promise<Map<string, SlotOut[]>> {
+  if (!rows.length || !inBookingWindow(day)) return new Map(rows.map((v) => [v.id, []]));
   const maxClose = rows.reduce((m, v) => Math.max(m, dayWindow(v, day).to), 0);
-  const taken = await queryTaken(day, null, maxClose);
-  for (const v of rows)
-    out.set(
-      v.id,
-      buildSlots(v, day, taken.get(v.pitch_id) ?? []).some((s) => s.status === 'available'),
-    );
-  return out;
+  const taken = await queryTaken(day, rows.length > 60 ? null : rows.map((v) => v.pitch_id), maxClose);
+  return new Map(rows.map((v) => [v.id, buildSlots(v, day, taken.get(v.pitch_id) ?? []).filter((s) => s.status === 'available')]));
 }
 
 export function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number) {

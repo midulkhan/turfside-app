@@ -138,11 +138,12 @@ const FIRST_BATCH = 8;
 
 export default function VenueScreen() {
   // `day`: open on that date (e.g. from a "slot is free" notification), if it's today or later.
-  const { id, day: dayParam } = useLocalSearchParams<{ id: string; day?: string }>();
+  // `slot`: a time to pick for them once that day has loaded ("Play there again"), if it's still free.
+  const { id, day: dayParam, slot: slotParam } = useLocalSearchParams<{ id: string; day?: string; slot?: string }>();
   const insets = useSafeAreaInsets();
   const edge = usePageInset(gutter); // tablets: the photo fills the window, the content stays in the middle
   const { width, height: windowH } = useWindowDimensions();
-  const { place } = useSession();
+  const { place, placeSet } = useSession();
   const { requireAuth } = useAuthGate();
   const qc = useQueryClient();
   const today = dhakaToday();
@@ -168,6 +169,7 @@ export default function VenueScreen() {
   );
   // Picked slots, kept across day changes (one order can span days at this turf).
   const [picked, setPicked] = useState<Picked[]>([]);
+  const [wanted, setWanted] = useState(slotParam);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [tab, setTabRaw] = useState<Tab>('book');
   // Panes are mounted on first visit and then kept alive (hidden), so switching back never rebuilds them.
@@ -238,6 +240,12 @@ export default function VenueScreen() {
         : shownDay !== day || !checked
           ? 'loading'
           : 'ready';
+  if (wanted && slotState === 'ready' && slots.data) {
+    // Once only: after this the picks are theirs. If it was just taken, the day simply opens.
+    setWanted(undefined);
+    const s = slots.data.slots.find((x) => x.id === wanted);
+    if (s && (s.status === 'available' || s.status === 'mine')) setPicked((cur) => (cur.length ? cur : [{ ...s, day: slots.data.day }]));
+  }
   const reviews = useReviews(id, visited.reviews);
   const toggle = useToggleSaved();
   const v = venue.data;
@@ -326,7 +334,7 @@ export default function VenueScreen() {
     },
     [day, requireAuth, offerWaitlist],
   );
-  const distance = v ? formatDistance(haversineKm(place.lat, place.lng, v.latitude, v.longitude)) : '';
+  const distance = v && placeSet ? formatDistance(haversineKm(place.lat, place.lng, v.latitude, v.longitude)) : '';
 
   const hold = useMutation({
     mutationFn: (list: Picked[]) => {
@@ -504,7 +512,7 @@ export default function VenueScreen() {
                 <View style={[styles.metaRow, styles.metaRowTop]}>
                   <MapPin size={16} color={colors.textMuted} strokeWidth={1.7} style={styles.metaIconTop} />
                   <Text variant="body" color={colors.textMuted} style={[styles.flex, styles.address]}>
-                    {v.shortAddress} · {distance} away
+                    {distance ? `${v.shortAddress} · ${distance} away` : v.shortAddress}
                   </Text>
                   <Pressable accessibilityRole="link" onPress={openMap} hitSlop={8} style={styles.mapLink}>
                     <Text variant="labelStrong">Map</Text>

@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, useRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { BannerSlider } from '@/components/explore/banner-slider';
+import { PlayAgain } from '@/components/explore/play-again';
 import { Chip } from '@/components/ui/chip';
 import { SideMenu } from '@/components/navigation/side-menu';
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
@@ -25,6 +26,7 @@ import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import { Columns, inRows, useTurfsAcross } from '@/lib/layout';
 import { dhakaToday } from '@/lib/time';
+import { suggestedCopy } from '@/lib/suggested';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { colors, gutter, radius, size, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
@@ -41,13 +43,13 @@ const SPORTS: { key: Sport | 'any'; label: string }[] = [
   { key: 'badminton', label: '🏸 Badminton' },
 ];
 
-type Row = { type: 'header'; key: string; title: string; hint?: string } | { type: 'venue'; key: string; venues: VenueSummary[] };
+type Row = { type: 'header'; key: string; title: string; hint?: string; body?: string; change?: boolean } | { type: 'venue'; key: string; venues: VenueSummary[] };
 
 export default function Explore() {
   const listRef = useRef<FlashListRef<Row>>(null);
   useScrollToTop(listRef as never); // tap the active tab again → back to top
   const bottom = useTabBarSpace();
-  const { place, radiusKm, setRadiusKm, user } = useSession(); // distance is remembered (tabs, restarts)
+  const { place, placeSet, radiusKm, setRadiusKm, user } = useSession(); // distance is remembered (tabs, restarts)
   const unread = useHasUnread(!!user);
   const { requireAuth } = useAuthGate();
   const day = dhakaToday(); // Explore shows today's availability; the turf page picks other days
@@ -58,8 +60,8 @@ export default function Explore() {
   useLiveExplore(day);
 
   const params = useMemo(
-    () => ({ lat: place.lat, lng: place.lng, day, format: 'any' as const, sport, radiusKm }),
-    [place.lat, place.lng, day, sport, radiusKm],
+    () => ({ lat: place.lat, lng: place.lng, day, format: 'any' as const, sport, radiusKm, located: placeSet }),
+    [place.lat, place.lng, day, sport, radiusKm, placeSet],
   );
   const { data: fetched, isPending, isPlaceholderData, isError, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useExploreFeed(params);
   // New distance / place: show skeletons at once instead of the old list, then the new results.
@@ -75,7 +77,7 @@ export default function Explore() {
     const further = data.further.filter(fits);
     const out: Row[] = [];
     if (near.length) {
-      out.push({ type: 'header', key: 'h-near', title: 'Recommended nearby', hint: `Within ${radiusKm} km` });
+      out.push({ type: 'header', key: 'h-near', title: placeSet ? 'Recommended nearby' : 'Popular turfs', hint: placeSet ? `Within ${radiusKm} km` : undefined });
       inRows(near, across).forEach((r) => out.push({ type: 'venue', key: r[0].id, venues: r }));
     }
     if (further.length) {
@@ -83,8 +85,15 @@ export default function Explore() {
       if (!near.length) out.push({ type: 'header', key: 'h-far', title: 'Closest to you', hint: `Within ${radiusKm} km` });
       inRows(further, across).forEach((r) => out.push({ type: 'venue', key: r[0].id, venues: r }));
     }
+    // Few or no matches: the closest suitable turfs follow, so there is always something to book.
+    data.suggested?.forEach((g, i) => {
+      const empty = !near.length && !further.length;
+      const copy = suggestedCopy(g.kind, { sport, km: placeSet ? radiusKm : undefined, area: placeSet ? place.name : null, empty: empty && i === 0 });
+      out.push({ type: 'header', key: `h-${g.kind}`, title: copy.title, body: copy.body, change: empty && i === 0 && placeSet });
+      inRows(g.items, across).forEach((r) => out.push({ type: 'venue', key: `s-${r[0].id}`, venues: r }));
+    });
     return out;
-  }, [data, radiusKm, sport, across]);
+  }, [data, radiusKm, sport, across, placeSet, place.name]);
 
   const renderItem = useCallback(({ item }: { item: Row }) => {
     if (item.type === 'header')
@@ -97,9 +106,20 @@ export default function Explore() {
                 <Text variant="caption" color={colors.textMuted}>
                   {item.hint}
                 </Text>
+              ) : item.change ? (
+                <Pressable accessibilityRole="button" onPress={() => setSheet('distance')} hitSlop={14}>
+                  <Text variant="labelStrong" color={colors.limeText}>
+                    Change distance
+                  </Text>
+                </Pressable>
               ) : undefined
             }
           />
+          {item.body ? (
+            <Text variant="label" color={colors.textMuted}>
+              {item.body}
+            </Text>
+          ) : null}
         </View>
       );
     return (
@@ -129,12 +149,14 @@ export default function Explore() {
         </PressableScale>
         <IconButton
           icon={Radar}
-          label={`Distance, within ${radiusKm} km. Change`}
-          variant={radiusKm !== DEFAULT_DISTANCE ? 'lime' : 'light'}
+          label={placeSet ? `Distance, within ${radiusKm} km. Change` : 'Set your location to search by distance'}
+          variant={placeSet && radiusKm !== DEFAULT_DISTANCE ? 'lime' : 'light'}
           size={SEARCH_H}
-          onPress={() => setSheet('distance')}
+          onPress={() => (placeSet ? setSheet('distance') : router.push('/locations'))}
         />
       </View>
+
+      <PlayAgain signedIn={!!user} />
 
       <ScrollView
         horizontal
@@ -156,15 +178,15 @@ export default function Explore() {
           <IconButton icon={Menu} label="Menu" size={HEADER_BTN} onPress={() => setSheet('menu')} />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Playing near ${place.name}. Change location`}
+            accessibilityLabel={placeSet ? `Playing near ${place.name}. Change location` : 'Set your location'}
             onPress={() => router.push('/locations')}
             style={styles.place}>
             <Text variant="caption" color={colors.textMuted} style={styles.placeKicker}>
-              PLAYING NEAR
+              {placeSet ? 'PLAYING NEAR' : 'SEE TURFS NEAR YOU'}
             </Text>
             <View style={styles.placeRow}>
               <Text variant="labelStrong" numberOfLines={1} style={styles.placeName}>
-                {place.label ? `${place.label} · ${place.name}` : [place.name, place.city].filter(Boolean).join(', ')}
+                {!placeSet ? 'Set your location' : place.label ? `${place.label} · ${place.name}` : [place.name, place.city].filter(Boolean).join(', ')}
               </Text>
               <ChevronDown size={14} color={colors.textMuted} strokeWidth={2.4} />
             </View>
@@ -233,7 +255,7 @@ const styles = createStyles(() => ({
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
   banners: { paddingTop: space[3], paddingBottom: space[4] },
   searchRow: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter },
-  sports: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter, paddingTop: space[3] },
+  sports: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter, paddingTop: space[4] },
   search: {
     flex: 1,
     height: SEARCH_H,
@@ -247,7 +269,7 @@ const styles = createStyles(() => ({
     paddingHorizontal: space[5],
   },
   flex: { flex: 1, gap: 2 },
-  section: { paddingHorizontal: gutter, paddingTop: space[6], paddingBottom: space[3] },
+  section: { paddingHorizontal: gutter, paddingTop: space[6], paddingBottom: space[3], gap: 2 },
   card: { paddingHorizontal: gutter, paddingBottom: space[4] },
   skeletons: { paddingHorizontal: gutter, paddingTop: space[7], gap: space[4] },
 }));
