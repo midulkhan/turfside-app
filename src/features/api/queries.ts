@@ -31,6 +31,7 @@ export const qk = {
   // Under 'explore' so realtime refreshes and the optimistic favourite reach the paged lists too.
   exploreFeed: (p: ExploreParams) => ['explore', 'feed', p] as const,
   bookingPages: (f: BookingFilter) => ['bookings', 'pages', f] as const,
+  playAgain: ['play-again'] as const,
   matches: (p: MatchFeedParams) => ['matches', p] as const,
   match: (id: string) => ['match', id] as const,
   matchManage: (id: string) => ['match-manage', id] as const,
@@ -150,7 +151,7 @@ export function useToggleSaved() {
         ...qc.getQueriesData({ queryKey: qk.venue(venueId) }),
       ];
       const flip = (v: VenueSummary) => (v.id === venueId ? { ...v, isSaved: value } : v);
-      const flipPage = (p: api.ExploreLike) => ({ ...p, near: p.near.map(flip), further: p.further.map(flip) });
+      const flipPage = (p: api.ExploreLike) => ({ ...p, near: p.near.map(flip), further: p.further.map(flip), ...(p.suggested ? { suggested: p.suggested.map((g) => ({ ...g, items: g.items.map(flip) })) } : {}) });
       qc.setQueriesData<api.ExploreLike | InfiniteData<api.ExploreLike>>({ queryKey: ['explore'] }, (old) =>
         !old ? old : 'pages' in old ? { ...old, pages: old.pages.map(flipPage) } : flipPage(old),
       );
@@ -346,7 +347,7 @@ export function useExploreFeed(p: ExploreParams, enabled = true) {
   const q = useExplorePages(p, enabled);
   const pages = q.data?.pages;
   const data = useMemo<ExploreResult | undefined>(
-    () => (pages?.length ? { radiusKm: pages[0].radiusKm, near: pages.flatMap((x) => x.near), further: pages.flatMap((x) => x.further) } : undefined),
+    () => (pages?.length ? { radiusKm: pages[0].radiusKm, near: pages.flatMap((x) => x.near), further: pages.flatMap((x) => x.further), suggested: pages[0].suggested } : undefined),
     [pages],
   );
   return { ...q, data };
@@ -361,6 +362,23 @@ function useExplorePages(p: ExploreParams, enabled: boolean) {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** "Play there again" on the home page. Free times change, so it is refreshed whenever the page is opened again. */
+export function usePlayAgain(signedIn: boolean) {
+  return useQuery({
+    queryKey: qk.playAgain,
+    enabled: signedIn,
+    queryFn: ({ signal }) =>
+      api.getPlayAgain(signal).then(
+        (r) => r.items,
+        (e) => {
+          if (e instanceof ApiError && e.code === 'not_found') return [];
+          throw e;
+        },
+      ),
+    staleTime: 60_000,
   });
 }
 

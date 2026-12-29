@@ -130,6 +130,7 @@ export function useLiveExplore(today: DayKey) {
         t = setTimeout(() => {
           t = null;
           qc.invalidateQueries({ queryKey: ['explore'] });
+          qc.invalidateQueries({ queryKey: ['play-again'] });
         }, 1500);
       })
       .subscribe();

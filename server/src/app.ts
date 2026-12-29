@@ -35,6 +35,7 @@ import * as addons from './services/addons';
 import * as platformOffers from './services/platform-offers';
 import * as promos from './services/promos';
 import { remindersForTests, sendWalkinReminders } from './services/walkin-reminders';
+import * as suggest from './services/suggest';
 import * as waitlist from './services/waitlist';
 import { TICKET_HEADERS, ticketPage } from './services/ticket-page';
 import { pdfName, ticketByToken } from './services/tickets';
@@ -56,7 +57,7 @@ import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
 import { registerAdminRoutes } from './routes/admin';
 import { registerOwnerRoutes } from './routes/owner';
-import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
+import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, photoUrl, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
 
@@ -547,16 +548,22 @@ export async function buildApp() {
         /** Paging (10 at a time in the app). Without `limit` the old single response (up to 60). */
         cursor: z.coerce.number().int().min(0).max(1000).optional(),
         limit: z.coerce.number().int().min(1).max(30).optional(),
+        /** false = the player hasn't chosen a location: popular turfs, no distances, no radius. */
+        located: z.enum(['true', 'false']).default('true'),
+        /** true = also send `suggested` turfs when there are few or no results (services/suggest.ts). */
+        suggest: z.enum(['true', 'false']).default('false'),
       }),
       req.query,
     );
+    const located = p.located === 'true';
     const day = p.day ?? dhakaToday();
     // Everything here comes from the cached catalog (memory, re-checked once a minute) and one
     // shared availability read for the day: searching and filtering cost no database queries.
     const lat = p.lat;
     const lng = p.lng;
     const ql = p.q?.toLowerCase();
-    const rows = (await allVenueRows())
+    const catalog = await allVenueRows();
+    const rows = catalog
       .filter((v) => (p.format === 'any' ? true : v.formats.includes(p.format)))
       .filter((v) => (p.sport === 'any' ? true : venueSports(v).includes(p.sport)))
       .filter((v) => (p.floodlit === 'true' ? v.floodlit : true))
@@ -564,7 +571,7 @@ export async function buildApp() {
       .filter((x) => x.m.hit)
       .map(({ v, m }) => ({ v, exact: m.exact, d: haversineKm(lat, lng, v.lat, v.lng) }))
       // A full turf ID match comes first, then nearest.
-      .sort((a, b) => Number(b.exact) - Number(a.exact) || a.d - b.d || Number(b.v.rating) - Number(a.v.rating));
+      .sort((a, b) => Number(b.exact) - Number(a.exact) || (located ? a.d - b.d || Number(b.v.rating) - Number(a.v.rating) : suggest.byPopularity(a.v, b.v)));
     let radiusKm = p.radius ?? RADIUS_STEPS[RADIUS_STEPS.length - 1];
     if (!p.radius) for (const r of RADIUS_STEPS) {
       if (rows.filter((x) => x.d <= r).length >= MIN_RESULTS) {
@@ -572,22 +579,37 @@ export async function buildApp() {
         break;
       }
     }
-    const matching = rows.filter((x) => x.d <= radiusKm || !!ql);
+    const matching = rows.filter((x) => x.d <= radiusKm || !!ql || !located);
     const from = p.limit ? (p.cursor ?? 0) : 0;
     const inRange = matching.slice(from, p.limit ? from + p.limit : 60);
     const nextCursor = p.limit && from + p.limit < matching.length ? from + p.limit : null;
-    const avail = await availabilityFor(inRange.map((x) => x.v), day);
-    const withAvail = inRange.map(({ v }) => summary(v, { lat, lng, availableToday: avail.get(v.id) ?? false }));
+    // Few or no results: also the closest turfs that do fit, so the page is never empty. A search
+    // only gets them when nothing matched; the list itself always comes first and stays unchanged.
+    const place = located ? { lat, lng } : null;
+    const short = p.suggest === 'true' && from === 0 && matching.length < (ql ? 1 : MIN_RESULTS);
+    const pool = short
+      ? suggest.suggestCandidates(catalog, new Set(matching.map((x) => x.v.id)), place, { sport: p.sport, format: p.format, floodlit: p.floodlit === 'true' })
+      : null;
+    const avail = await availabilityFor([...inRange.map((x) => x.v), ...(pool ? [...pool.more, ...pool.other] : [])], day);
+    const card = (v: (typeof catalog)[number]) => summary(v, { ...(place ?? {}), availableToday: avail.get(v.id) ?? false });
+    const withAvail = inRange.map(({ v }) => card(v));
+    const suggested = pool ? suggest.rankSuggestions(pool, place, avail).map((g) => ({ kind: g.kind, items: g.venues.map(card) })) : undefined;
     const base = {
       radiusKm,
       near: withAvail.filter((x) => (x.distanceKm ?? 0) <= RADIUS_STEPS[0]),
       further: withAvail.filter((x) => (x.distanceKm ?? 0) > RADIUS_STEPS[0]),
       ...(p.limit ? { nextCursor, total: matching.length } : {}),
+      ...(suggested ? { suggested } : {}),
     };
     if (!req.user) return base;
     const saved = new Set((await q<{ venue_id: string }>('select venue_id from saved_venues where user_id = $1', [req.user.userId])).map((r) => r.venue_id));
     const mark = (v: { id: string }) => ({ ...v, isSaved: saved.has(v.id) });
-    return { ...base, near: base.near.map(mark), further: base.further.map(mark) };
+    return {
+      ...base,
+      near: base.near.map(mark),
+      further: base.further.map(mark),
+      ...(suggested ? { suggested: suggested.map((g) => ({ ...g, items: g.items.map(mark) })) } : {}),
+    };
   });
 
   // Share links: turfsides.com/FDJV346. The app resolves the code to the turf; people without the
@@ -838,6 +860,15 @@ export async function buildApp() {
     await q('delete from user_places where id = $1 and user_id = $2', [id, req.user!.userId]);
     return { ok: true };
   });
+
+  // "Play there again" on the home page: turfs they've played at, with the next free times near their usual hour.
+  app.get('/v1/me/play-again', { preHandler: requireUser }, async (req) => ({
+    items: (await suggest.playAgain(req.user!.userId)).map(({ v, lastPlayed, times }) => ({
+      venue: { id: v.id, name: v.name, area: v.area, photo: v.photos?.[0] ? photoUrl(v.photos[0]) : null },
+      lastPlayed,
+      times: times.map((s) => ({ id: s.id, day: s.day, start: s.start, end: s.end, price: s.price, ...(s.offer ? { offer: s.offer } : {}) })),
+    })),
+  }));
 
   app.get('/v1/me/bookings', { preHandler: requireUser }, async (req) => {
     const p = parse(

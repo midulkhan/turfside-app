@@ -12,6 +12,7 @@ import type { DayKey } from '@/lib/time';
 
 import { request } from './http';
 import type {
+  PlayAgainItem,
   VenueDeals, MatchType,
   AppConfig,
   AuthResult,
@@ -89,10 +90,15 @@ export const explore = (p: ExploreParams, signal?: AbortSignal, page?: { cursor:
       floodlit: p.floodlitOnly ? 'true' : undefined,
       q: p.query?.trim(),
       radius: p.radiusKm,
+      located: p.located === false ? 'false' : undefined,
+      suggest: 'true',
       cursor: page?.cursor,
       limit: page?.limit,
     },
   });
+
+/** Turfs you've played at, with their next free times. 404 on older servers. */
+export const getPlayAgain = (signal?: AbortSignal) => request<{ items: PlayAgainItem[] }>('GET', '/v1/me/play-again', { auth: 'required', signal });
 
 /** The turf's promo codes (to copy at checkout) and extras. Live on the server; 404 on older servers. */
 export const getVenueDeals = (id: string, signal?: AbortSignal) => request<VenueDeals>('GET', `/v1/venues/${enc(id)}/deals`, { signal });

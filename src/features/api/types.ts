@@ -167,6 +167,18 @@ export type ExploreParams = {
   query?: string;
   /** Fixed search radius from the distance slider (km). */
   radiusKm?: number;
+  /** false = no location chosen yet: popular turfs, no distances. Older servers ignore it. */
+  located?: boolean;
+};
+
+/** Turfs to show when there are few or no results. more = what was asked for, further away; other = other sports or sizes. */
+export type SuggestedGroup = { kind: 'more' | 'other'; items: VenueSummary[] };
+
+/** "Play there again": a turf you've played at and its next free times near your usual hour. */
+export type PlayAgainItem = {
+  venue: { id: string; name: string; area: string; photo: string | null };
+  lastPlayed: { day: DayKey; start: number };
+  times: { id: string; day: DayKey; start: number; end: number; price: Poisha; offer?: { percent: number; was: Poisha } }[];
 };
 
 export type ExploreResult = {
@@ -176,6 +188,8 @@ export type ExploreResult = {
   /** Paged requests only: where the next page starts (null = no more). */
   nextCursor?: number | null;
   total?: number;
+  /** First page only, when there are few or no results. Older servers omit it. */
+  suggested?: SuggestedGroup[];
 };
 
 export type User = { id: string; name: string; phone: string; email?: string; roles: ('player' | 'owner')[]; avatarUrl?: string | null };
