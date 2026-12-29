@@ -43,7 +43,7 @@ export async function usages(): Promise<Map<string, Use[]>> {
     if (list) list.push(u);
     else map.set(k, [u]);
   };
-  const [photos, covers, players, partners, promos, receipts] = await Promise.all([
+  const [photos, covers, players, partners, promos, receipts, poolPhotos] = await Promise.all([
     q<{ url: string; venue_id: string; name: string }>('select p.url, p.venue_id, v.name from venue_photos p join venues v on v.id = p.venue_id'),
     q<{ cover_url: string; id: string; title: string; venue_id: string }>('select cover_url, id::text, title, venue_id from tournaments where cover_url is not null'),
     q<{ avatar_key: string; id: string; name: string }>('select avatar_key, id::text, name from users where avatar_key is not null'),
@@ -54,8 +54,10 @@ export async function usages(): Promise<Map<string, Use[]>> {
     q<{ receipt_url: string; owner_id: string; name: string; amount: string }>(
       'select p.receipt_url, p.owner_id::text, o.name, p.amount from payouts p join owners o on o.id = p.owner_id where p.receipt_url is not null',
     ),
+    q<{ url: string; venue_id: string; name: string }>('select unnest(p.photos) url, p.venue_id, v.name from pools p join venues v on v.id = p.venue_id'),
   ]);
   for (const r of photos) add(keyOf(r.url), { kind: 'turf', id: r.venue_id, label: r.name, href: `/turfs/${r.venue_id}` });
+  for (const r of poolPhotos) add(keyOf(r.url), { kind: 'turf', id: r.venue_id, label: `${r.name} pool`, href: `/turfs/${r.venue_id}` });
   for (const r of covers) add(keyOf(r.cover_url), { kind: 'tournament', id: r.id, label: r.title, href: `/turfs/${r.venue_id}` });
   for (const r of players) add(r.avatar_key, { kind: 'player', id: r.id, label: r.name, href: `/players/${r.id}` });
   for (const r of partners) add(r.avatar_key, { kind: 'partner', id: r.id, label: r.name, href: `/partners/${r.id}` });
@@ -286,6 +288,7 @@ export async function replace(by: AdminAuth, key: string, body: Uint8Array) {
     await c.query('update users set avatar_key = $2 where avatar_key = $1', [key, next]);
     await c.query('update owners set avatar_key = $2 where avatar_key = $1', [key, next]);
     await c.query('update promo_codes set image_url = $2 where image_url = $1', [oldUrl, newUrl]);
+    await c.query('update pools set photos = array_replace(photos, $1, $2) where $1 = any(photos)', [oldUrl, newUrl]);
     // Anything that pointed at the old key (an earlier replace) follows too.
     await c.query('update media_moves set new_key = $2 where new_key = $1', [key, next]);
     await c.query(

@@ -196,4 +196,50 @@ d('owner earnings and payouts', () => {
     expect(sum.owedNow).toBeGreaterThanOrEqual(242403 + 244527);
     expect(sum.unit).toBe('poisha');
   });
+
+  it('keeps each turf’s money apart: its own next payout and its own past payouts', async () => {
+    const o = await newUser('owner', 'Two Turfs');
+    const turf = async (name: string, hourly: number) =>
+      (
+        await call(
+          'POST',
+          '/v1/owner/venues',
+          {
+            name, area: 'Savar', city: 'Dhaka', address: 'Savar Road 2', lat: 23.85, lng: 90.26, formats: ['5-a-side'],
+            schedule: { opens: '06:00', closes: '23:00', sessionMinutes: 60, breakMinutes: 0 },
+            pricing: { hourly, per: 'slot' },
+          },
+          o.accessToken,
+        )
+      ).json.id as string;
+    const [a, b, c] = [await turf('Turf A', 2500), await turf('Turf B', 1000), await turf('Turf C', 1000)];
+    const day = dayIn(5);
+    const slots = async (v: string) => (await call('GET', `/v1/venues/${v}/slots?day=${day}`)).json.slots as Json[];
+    const p = await newUser('player', 'Rafi');
+    const [sa, sb] = [await slots(a), await slots(b)];
+    await pay(p.accessToken, [sa[0]!.id]);
+    await pay(p.accessToken, [sa[2]!.id]);
+    await pay(p.accessToken, [sb[0]!.id]);
+    const get = async (path: string) => (await call('GET', path, undefined, o.accessToken)).json;
+    const earn = (v?: string) => get(`/v1/owner/earnings?range=24h${v ? `&venueId=${v}` : ''}`);
+    const [all, ea, eb, ec] = [await earn(), await earn(a), await earn(b), await earn(c)];
+    expect(all.turfBalance).toBeNull();
+    expect(ea.turfBalance).toMatchObject({ pending: 489250, pendingEntries: 2, nextPayout: 489250, paid: 0, payouts: 0 });
+    expect(eb.turfBalance).toMatchObject({ pending: 97850, pendingEntries: 1, nextPayout: 97850 });
+    expect(ec.turfBalance).toMatchObject({ pending: 0, pendingEntries: 0, nextPayout: 0 });
+    // The whole balance is as before, with or without a turf, and the turfs add up to it.
+    for (const e of [all, ea, eb]) expect(e.balance).toMatchObject({ pending: 587100, pendingEntries: 3 });
+
+    const paid = await admin('POST', '/v1/admin/payouts', { ownerId: o.user.id, cutoff: now(), expectedAmount: 587100 });
+    expect(paid.json.paid, JSON.stringify(paid.json)).toBe(true);
+    const list = async (v?: string) => (await get(`/v1/owner/payouts${v ? `?venueId=${v}` : ''}`)).items as Json[];
+    expect(await list()).toMatchObject([{ amount: 587100, total: 587100, bookings: 3 }]);
+    expect(await list(a)).toMatchObject([{ amount: 489250, total: 587100, bookings: 2, gross: 500000 }]);
+    expect(await list(b)).toMatchObject([{ amount: 97850, total: 587100, bookings: 1 }]);
+    expect(await list(c)).toEqual([]);
+    expect((await earn(a)).turfBalance).toMatchObject({ pending: 0, paid: 489250, payouts: 1 });
+    // Another partner's turf isn't readable.
+    const other = await newUser('owner', 'Someone Else');
+    expect((await call('GET', `/v1/owner/payouts?venueId=${a}`, undefined, other.accessToken)).json.items).toEqual([]);
+  });
 });

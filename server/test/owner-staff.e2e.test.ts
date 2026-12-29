@@ -126,6 +126,14 @@ d('partner staff', () => {
     expect(await no('POST', `/v1/owner/bookings/${bid}/cancel`, { reason: 'x' })).toBe(403);
     expect(await no('PATCH', `/v1/owner/bookings/${bid}`, { amount: 1 })).toBe(403);
     expect(await no('POST', '/v1/owner/blocks', { venueId: v.id, from: day })).toBe(403);
+    // The swimming pool, the same way: they see the day and add people; settings, changes and closing are the owner's.
+    expect((await call('GET', '/v1/owner/pools', undefined, s.accessToken)).status).toBe(200);
+    const noPool = '/v1/owner/venues/v_none/pool';
+    expect((await call('GET', noPool, undefined, s.accessToken)).status).toBe(404); // allowed in; no such turf
+    expect(await no('PUT', noPool, {})).toBe(403);
+    expect(await no('POST', `${noPool}/closures`, {})).toBe(403);
+    expect(await no('PATCH', '/v1/owner/pool-bookings/00000000-0000-4000-8000-000000000000', { people: 2 })).toBe(403);
+    expect(await no('POST', '/v1/owner/pool-bookings/00000000-0000-4000-8000-000000000000/cancel', {})).toBe(403);
     expect(await no('GET', '/v1/owner/staff')).toBe(403);
     expect(await no('POST', '/v1/owner/staff', { name: 'Friend', email: freshEmail('f') })).toBe(403);
     // Their own account still works.

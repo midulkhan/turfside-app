@@ -30,6 +30,15 @@ const STAFF_ROUTES = new Set([
   'POST /v1/owner/bookings/:id/no-show',
   'POST /v1/owner/bookings/:id/collect', // money taken at the gate
   'POST /v1/owner/bookings/:id/ticket/send',
+  // The swimming pool, the same way: who's coming, add people, let them in, take money.
+  'GET /v1/owner/pools',
+  'GET /v1/owner/venues/:id/pool',
+  'GET /v1/owner/venues/:id/pool/day',
+  'GET /v1/owner/venues/:id/pool/closures',
+  'POST /v1/owner/pool-bookings',
+  'GET /v1/owner/pool-bookings/:id',
+  'POST /v1/owner/pool-bookings/:id/check-in',
+  'POST /v1/owner/pool-bookings/:id/collect',
   'GET /v1/owner/notifications',
   'POST /v1/owner/notifications/seen',
   'GET /v1/owner/reviews',

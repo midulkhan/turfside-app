@@ -80,6 +80,11 @@ export async function deleteOwnerAccount(ownerId: string, opts: { now?: boolean 
           where venue_id = any($1::text[]) and source = 'walkin' and status = 'confirmed' and upper(during) > now()`,
         [vs],
       );
+      await c.query(
+        `update pool_bookings set status = 'cancelled', cancelled_at = now(), cancel_reason = 'The turf closed.'
+          where venue_id = any($1::text[]) and source = 'walkin' and status = 'confirmed' and upper(during) > now()`,
+        [vs],
+      );
       // Draft tournaments that never went out are cancelled with the turf.
       await c.query("update tournaments set status = 'cancelled', updated_at = now() where venue_id = any($1::text[]) and status = 'draft'", [vs]);
       // Hidden from players; bookings, reviews and the ledger keep pointing at them.
@@ -116,11 +121,13 @@ export async function purgeOwner(ownerId: string) {
   // The photos of their turfs (all off the app by now) go with the account.
   const files = await q<{ url: string }>(
     `select p.url from venue_photos p join venues v on v.id = p.venue_id where v.owner_id = $1 and v.status = 'suspended'
-     union all select t.cover_url from tournaments t join venues v on v.id = t.venue_id where v.owner_id = $1 and v.status = 'suspended' and t.cover_url is not null`,
+     union all select t.cover_url from tournaments t join venues v on v.id = t.venue_id where v.owner_id = $1 and v.status = 'suspended' and t.cover_url is not null
+     union all select unnest(p.photos) from pools p join venues v on v.id = p.venue_id where v.owner_id = $1 and v.status = 'suspended'`,
     [ownerId],
   );
   await tx(async (c) => {
     await c.query("delete from venue_photos where venue_id in (select id from venues where owner_id = $1 and status = 'suspended')", [ownerId]);
+    await c.query("update pools set photos = '{}' where venue_id in (select id from venues where owner_id = $1 and status = 'suspended')", [ownerId]);
     // Staff lose access to this owner's turfs for good.
     await c.query('delete from owner_staff where owner_id = $1 or staff_id = $1', [ownerId]);
     // Personal data the account holds.

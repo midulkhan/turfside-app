@@ -62,6 +62,20 @@ async function balanceOf(ownerId: string): Promise<Balance> {
   return { pending: n(r?.pending), pendingEntries: n(r?.pending_entries), paid: n(r?.paid), payouts: n(r?.payouts) };
 }
 
+/** The same for one turf: what it adds to (or takes off) the next payout, and what it has been paid. */
+async function turfBalanceOf(ownerId: string, venueId: string): Promise<Balance> {
+  const r = await one<{ pending: string; pending_entries: string; paid: string; payouts: string }>(
+    `select coalesce(sum(e.payable) filter (where e.payout_id is null), 0) pending,
+            count(*) filter (where e.payout_id is null) pending_entries,
+            coalesce(sum(e.payable) filter (where p.status = 'paid'), 0) paid,
+            count(distinct p.id) filter (where p.status = 'paid') payouts
+       from (select payout_id, ${PAYABLE} payable from owner_earnings where owner_id = $1 and venue_id = $2) e
+       left join payouts p on p.id = e.payout_id`,
+    [ownerId, venueId],
+  );
+  return { pending: n(r?.pending), pendingEntries: n(r?.pending_entries), paid: n(r?.paid), payouts: n(r?.payouts) };
+}
+
 type PayoutRow = {
   id: string;
   owner_id: string;
@@ -157,8 +171,9 @@ export const earningsQuery = z.object({
  * The overview's money card: sales, commission and earnings over the last 24 hours / 7 days /
  * 30 days / 365 days (rolling, up to now), today / this calendar month so far (Dhaka time) or all
  * time, cancellations and what they cost, walk-ins, and the
- * payout balance (paid so far, pending for the next payout). The balance is always for all the
- * owner's turfs (payouts are per owner); the rest follows `venueId`.
+ * payout balance (paid so far, pending for the next payout). `balance` is always for all the
+ * owner's turfs (one transfer per owner); `turfBalance` is the chosen turf's part of it, null
+ * without `venueId`. The rest follows `venueId`.
  */
 export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQuery>, venueIds: string[]) {
   const to = new Date();
@@ -204,6 +219,7 @@ export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQ
     [venueIds, from, to],
   );
   const bal = await balanceOf(ownerId);
+  const turf = f.venueId ? await turfBalanceOf(ownerId, f.venueId) : null;
   const last = await one<PayoutRow>(`select ${PAYOUT_COLS} from payouts where owner_id = $1 and status = 'paid' order by paid_at desc limit 1`, [ownerId]);
   const rateBp = await currentRate(ownerId);
   const salesNet = n(e?.sales_net);
@@ -234,6 +250,8 @@ export async function ownerEarnings(ownerId: string, f: z.infer<typeof earningsQ
       nextPayout: Math.max(0, bal.pending),
       lastPayout: last ? payoutOut(last) : null,
     },
+    /** One turf's part of the balance. Below zero: its refunds come off the next payout. */
+    turfBalance: turf ? { ...turf, nextPayoutAt: nextMidnight(), nextPayout: Math.max(0, turf.pending) } : null,
   };
 }
 
@@ -242,13 +260,33 @@ export const listQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 
-export async function ownerPayouts(ownerId: string, f: z.infer<typeof listQuery>) {
-  const rows = await q<PayoutRow>(`select ${PAYOUT_COLS} from payouts where owner_id = $1 order by paid_at desc, id offset $2 limit $3`, [
-    ownerId,
-    f.cursor,
-    f.limit + 1,
-  ]);
-  return { unit: 'poisha' as const, items: rows.slice(0, f.limit).map(payoutOut), nextCursor: rows.length > f.limit ? f.cursor + f.limit : null };
+export const payoutsQuery = listQuery.extend({ venueId: z.string().max(60).optional() });
+
+/**
+ * Past payouts. With `venueId`: only those holding that turf's bookings, with the turf's part of
+ * the money and bookings (`amount` is then not the whole transfer; `total` is, always).
+ */
+export async function ownerPayouts(ownerId: string, f: z.infer<typeof payoutsQuery>) {
+  const rows = f.venueId
+    ? await q<PayoutRow & { total: string }>(
+        `select p.id, p.owner_id, p.cutoff, t.gross, t.commission, t.amount, t.entries, p.status, p.method, p.reference, p.note, p.receipt_url, p.paid_at,
+                p.created_by, p.voided_at, p.void_reason, p.amount total
+           from payouts p join lateral (
+             select sum(gross) gross, sum(commission) commission, sum(${PAYABLE}) amount, count(*)::int entries
+               from owner_earnings where payout_id = p.id and venue_id = $4) t on t.entries > 0
+          where p.owner_id = $1 order by p.paid_at desc, p.id offset $2 limit $3`,
+        [ownerId, f.cursor, f.limit + 1, f.venueId],
+      )
+    : await q<PayoutRow & { total: string }>(`select ${PAYOUT_COLS}, amount total from payouts where owner_id = $1 order by paid_at desc, id offset $2 limit $3`, [
+        ownerId,
+        f.cursor,
+        f.limit + 1,
+      ]);
+  return {
+    unit: 'poisha' as const,
+    items: rows.slice(0, f.limit).map((p) => ({ ...payoutOut(p), total: n(p.total) })),
+    nextCursor: rows.length > f.limit ? f.cursor + f.limit : null,
+  };
 }
 
 export const entriesQuery = listQuery.extend({

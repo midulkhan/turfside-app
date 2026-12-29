@@ -30,12 +30,12 @@ import { checkWalkinLimit } from './partner-terms';
 const ACTIVE = "('held','pending','confirmed','checked_in')";
 const PAID = "('confirmed','checked_in','completed')";
 const taka = (poisha: number | string | null | undefined) => Math.round(Number(poisha ?? 0)) / 100;
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour time like "06:00" or "23:30".');
-const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+export const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour time like "06:00" or "23:30".');
+export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 export const dayKey = z.string().refine(isDayKey, 'Use a date like 2026-12-16.');
 const MAX_RANGE_DAYS = 400;
 
-async function audit(c: PoolClient | null, actor: string, action: string, entity: string, id: string, data?: unknown) {
+export async function audit(c: PoolClient | null, actor: string, action: string, entity: string, id: string, data?: unknown) {
   const sql = 'insert into audit_log(actor_id, action, entity, entity_id, data) values ($1,$2,$3,$4,$5)';
   const args = [actor, action, entity, id, data == null ? null : JSON.stringify(data)];
   if (c) await c.query(sql, args);
@@ -518,7 +518,7 @@ export async function daySheet(ownerId: string, venueId: string, day: string) {
 // ── Walk-in / phone bookings ─────────────────────────────────────────────────────────────
 
 /** A Bangladesh mobile number in any usual form → "+8801XXXXXXXXX". */
-const guestPhone = z
+export const guestPhone = z
   .string({ message: 'Enter the customer’s phone number.' })
   .max(30)
   .transform((v) => {
@@ -609,7 +609,7 @@ class AlreadyMade extends Error {
     super('already made');
   }
 }
-const IDEM_KEY = /^[A-Za-z0-9_-]{8,100}$/;
+export const IDEM_KEY = /^[A-Za-z0-9_-]{8,100}$/;
 type KeyRow = { user_id: string | null; route: string; response: WalkinKey };
 function sameCaller(prev: KeyRow | undefined, actorId: string) {
   if (prev && (prev.user_id !== actorId || prev.route !== 'owner-walkin')) throw new ApiError('conflict', 'This request key was already used.');
@@ -702,7 +702,7 @@ export async function createWalkin(ownerId: string, b: z.infer<typeof walkinInpu
 }
 
 /** One walk-in (one order, one ticket) on `day` (and any `moreDays`), at the session starts the owner picked. */
-async function walkinOn(
+export async function walkinOn(
   ownerId: string,
   v: Awaited<ReturnType<typeof getOwnedVenueRow>>,
   b: z.infer<typeof walkinInput>,
@@ -714,6 +714,8 @@ async function walkinOn(
   actorId: string = ownerId,
   /** Idempotency-Key to save with this week (the first week only). */
   key?: string,
+  /** Already inside a transaction (a turf + pool package): book in it, all or nothing. */
+  client?: PoolClient,
 ) {
   const prices = rules(v);
   const picks = [{ day, starts: b.starts }, ...(b.moreDays ?? [])]
@@ -734,7 +736,7 @@ async function walkinOn(
   const shares = picks.map((p) => (listed ? Math.floor((p.price * charged) / listed) : Math.floor(charged / picks.length)));
   shares[shares.length - 1]! += charged - shares.reduce((n, x) => n + x, 0);
 
-  return tx(async (c) => {
+  const run = async (c: PoolClient) => {
     if (key) {
       await c.query('select pg_advisory_xact_lock(hashtextextended($1, 727))', [`idem:${key}`]);
       const prev = (await c.query<KeyRow>('select user_id, route, response from idempotency_keys where key = $1', [key])).rows[0];
@@ -829,7 +831,8 @@ async function walkinOn(
     });
     if (key) await c.query('insert into idempotency_keys(key, user_id, route, response) values ($1,$2,$3,$4)', [key, actorId, 'owner-walkin', JSON.stringify(seriesId ? { bookingId: out[0], seriesId, body: b, done: false } : { bookingId: out[0], seriesId })]);
     return out;
-  });
+  };
+  return client ? run(client) : tx(run);
 }
 
 // ── Edit a walk-in ────────────────────────────────────────────────────────────────────────
@@ -1021,7 +1024,7 @@ export async function moveBooking(ownerId: string, id: string, m: z.infer<typeof
  * summary agree. What was paid stays paid: more than the new amount = paid in full; a ticket that
  * was paid in full and now costs more owes the difference.
  */
-async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[], amount: number) {
+export async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[], amount: number) {
   const slots = (
     await c.query<{ id: string; total: string }>(
       "select id, total from bookings where id = any($1::uuid[]) and status <> 'cancelled' order by day, start_min",
@@ -1052,7 +1055,14 @@ async function repriceTicket(c: PoolClient, orderId: string | null, ids: string[
 
 // ── Cancel / check in ────────────────────────────────────────────────────────────────────
 
-export async function cancelBooking(ownerId: string, id: string, reason: string, actorId: string = ownerId, opts: { email?: boolean } = {}) {
+export async function cancelBooking(
+  ownerId: string,
+  id: string,
+  reason: string,
+  actorId: string = ownerId,
+  /** `before`: something else to change in the same transaction, first (keeping the pool). */
+  opts: { email?: boolean; before?: (c: PoolClient) => Promise<void> } = {},
+) {
   const b = await getBooking(ownerId, id);
   if (b.status !== 'confirmed')
     throw new ApiError('conflict', b.status === 'cancelled' ? 'Already cancelled.' : 'Only upcoming bookings can be cancelled.');
@@ -1060,6 +1070,7 @@ export async function cancelBooking(ownerId: string, id: string, reason: string,
   // already over (played, just not checked in) stay as they are.
   const ids = await ticketBookingIds(id);
   const res = await tx(async (c) => {
+    await opts.before?.(c);
     const done = await c.query<{ id: string; user_id: string | null; venue_id: string; day: string; paid: string }>(
       `update bookings b set status = 'cancelled', cancelled_at = now()
          from venues v where v.id = b.venue_id and v.owner_id = $2 and b.id = any($1::uuid[]) and b.status = 'confirmed'
