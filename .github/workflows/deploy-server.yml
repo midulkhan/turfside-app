@@ -13,6 +13,8 @@ concurrency:
 
 jobs:
   test-and-deploy:
+    # turfside-app is only a copy of this code (no FTP secrets there); the main repo is the one that deploys.
+    if: github.repository != 'midulkhan/turfside-app'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
