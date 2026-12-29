@@ -297,6 +297,37 @@ d('swimming pool', () => {
     await pool({ packages: [PKG] });
   });
 
+  it('players browse pools on their own: list, filters, page and times, without names', async () => {
+    const day = dayIn(17);
+    await add({ day, people: 20 });
+    await add({ day, start: 660, people: 5 });
+    await new Promise((r) => setTimeout(r, 300));
+    const list = async (x = '') => (await call('GET', `/v1/pools?limit=30&q=Pool%20Arena&day=${day}${x}`)).json;
+    const mine = (l: Json) => (l.items as Json[]).find((p) => p.venueId === v);
+    const near = '&lat=23.86&lng=90.26';
+    expect(mine(await list(near))).toMatchObject({ name: 'Pool Arena', distanceKm: 0, price: 20000, turfPrice: 10000, turfLimit: 14, capacity: 20, freeSessions: 11, nextFree: { start: 480, left: 20 } });
+    expect(mine(await list())!.distanceKm).toBeNull();
+    expect(mine(await list('&lat=22.35&lng=91.80&radius=50'))).toBeUndefined();
+    expect(mine(await list('&maxPrice=19900'))).toBeUndefined();
+    expect(mine(await list('&available=true'))).toBeDefined();
+    const page = (await call('GET', `/v1/venues/${v}/pool`)).json;
+    expect(page).toMatchObject({ venueId: v, opens: '08:00', closes: '20:00', photos: [], rules: [] });
+    const slots = (await call('GET', `/v1/venues/${v}/pool/slots?day=${day}`)).json;
+    expect(slots.slots.slice(2, 4)).toEqual([{ start: 600, end: 660, left: 0, status: 'full' }, { start: 660, end: 720, left: 15, status: 'available' }]);
+    expect(JSON.stringify([page, slots, await list()])).not.toContain('Rahim');
+    expect((await call('GET', `/v1/venues/${v}/pool/slots?day=${dayIn(-1)}`)).status).toBe(400);
+    // Closed that day: nothing free, so the filter leaves it out.
+    const c = (await api('POST', `/v1/owner/venues/${v}/pool/closures`, { from: dayIn(18) })).json;
+    expect((await call('GET', `/v1/venues/${v}/pool/slots?day=${dayIn(18)}`)).json.slots[0]).toMatchObject({ status: 'closed', left: 0 });
+    expect(mine((await call('GET', `/v1/pools?limit=30&q=Pool%20Arena&available=true&day=${dayIn(18)}`)).json)).toBeUndefined();
+    await api('DELETE', `/v1/owner/pool-closures/${c.id}`);
+    // Switched off or not published: gone for players.
+    await pool({ active: false });
+    expect((await call('GET', `/v1/venues/${v}/pool`)).status).toBe(404);
+    expect(mine(await list())).toBeUndefined();
+    await pool({ packages: [PKG] });
+  });
+
   it('is private to the owner', async () => {
     const a = (await add({ day: dayIn(16) })).json;
     const o = (await newUser('owner')).accessToken;

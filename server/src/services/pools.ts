@@ -6,9 +6,10 @@ import { z } from 'zod';
 import { config } from '../config';
 import { one, q, tx } from '../db';
 import { ApiError } from '../errors';
+import { poolPrice, type PoolLine, type PoolPrices } from '../lib/pool-price';
 import { addDays, dayOfWeek, dhakaToday, generateSessions, instant } from '../lib/time';
 
-import { audit, cancelBooking, collectPayment, dayKey, getBooking, guestPhone, hhmm, IDEM_KEY, PAY_METHODS, repriceTicket, toMin, walkinInput, walkinOn } from './owner-dash';
+import { audit, bookingQuery, bookingWhere, cancelBooking, collectPayment, dayKey, getBooking, guestPhone, hhmm, IDEM_KEY, PAY_METHODS, repriceTicket, ticketsById, toMin, venueScope, walkinInput, walkinOn } from './owner-dash';
 import { dropUnused } from './media';
 import { photo } from './owner';
 import { CHECK_IN_EARLY_MS } from './ticket-groups';
@@ -196,32 +197,7 @@ export async function savePool(ownerId: string, venueId: string, b: z.infer<type
 
 // ── Prices ───────────────────────────────────────────────────────────────────
 
-export type PoolPrices = { price: number; turfPrice: number | null; turfLimit: number | null };
-export type PoolLine = { label: string; people?: number; each?: number; amount: number };
-
-/**
- * What `people` cost (poisha). `turf` = they have a turf booking that day, on which `used` people
- * already got the lower price. `pkg` = a package: its price covers its people; anyone more pays the
- * with-turf price while the limit (which counts everyone on that turf booking) allows, then the normal one.
- */
-export function poolPrice(p: PoolPrices, people: number, o: { turf?: boolean; used?: number; pkg?: { name: string; price: number; people: number } } = {}) {
-  const lines: PoolLine[] = [];
-  let rest = people;
-  let low = 0;
-  if (o.pkg) {
-    lines.push({ label: o.pkg.name, people: o.pkg.people, amount: o.pkg.price });
-    rest = Math.max(0, people - o.pkg.people);
-    low = Math.min(people, o.pkg.people);
-  }
-  if ((o.turf || o.pkg) && p.turfPrice != null) {
-    const n = p.turfLimit == null ? rest : Math.min(rest, Math.max(0, p.turfLimit - (o.used ?? 0) - low));
-    if (n) lines.push({ label: 'With turf booking', people: n, each: p.turfPrice, amount: n * p.turfPrice });
-    rest -= n;
-    low += n;
-  }
-  if (rest) lines.push({ label: 'Swimming pool', people: rest, each: p.price, amount: rest * p.price });
-  return { total: lines.reduce((n, l) => n + l.amount, 0), turfPeople: low, lines };
-}
+export { poolPrice, type PoolLine, type PoolPrices };
 const prices = (p: PoolRow): PoolPrices => ({ price: Number(p.price), turfPrice: p.turf_price == null ? null : Number(p.turf_price), turfLimit: p.turf_limit });
 
 // ── Bookings: reading ───────────────────────────────────────────────────────────
@@ -266,6 +242,10 @@ type Row = {
   turf_times: { start: number; end: number }[] | null;
   order_total: string | null;
   order_paid: string | null;
+  paid_online: string | null;
+  e_gross: string | null;
+  e_commission: string | null;
+  e_net: string | null;
 };
 
 const SELECT = `
@@ -273,10 +253,11 @@ const SELECT = `
          p.package_id, p.package_name, p.package_total, p.turf_list, p.price_lines, p.total, p.paid_amount, p.pay_method, p.status, p.came,
          p.checked_in_at, p.source, p.user_id, u.name user_name, u.phone user_phone, p.guest_name, p.guest_phone, p.note, p.created_at,
          p.cancelled_at, p.cancel_reason, t.id turf_id, t.code turf_code, t.source turf_source, t.status turf_status, t.times turf_times,
-         o.total order_total, o.paid_amount order_paid
+         o.total order_total, o.paid_amount order_paid, p.paid_online, es.gross e_gross, es.commission e_commission, es.net e_net
     from pool_bookings p join venues v on v.id = p.venue_id
     left join users u on u.id = p.user_id
     left join orders o on o.id = p.order_id
+    left join owner_earnings es on es.pool_booking_id = p.id and es.kind = 'sale'
     left join lateral (
       select (array_agg(b.id order by (b.status = 'cancelled'), b.start_min))[1] id,
              (array_agg(b.code order by (b.status = 'cancelled'), b.start_min))[1] code,
@@ -316,6 +297,10 @@ function out(r: Row) {
       : null,
     balance: { total: taka(total), paid: taka(Math.min(paid, total)), due: taka(Math.max(0, total - paid)) },
     payMethod: r.pay_method,
+    /** Booked in the app or on the website: what was paid there (taka). 0 = all of it is paid at the turf. */
+    paidOnline: taka(r.paid_online),
+    /** Online bookings: the price, TurfSides' commission and what the turf gets. Null when the turf added it. */
+    earning: r.e_net == null ? null : { price: taka(r.e_gross), commission: taka(r.e_commission), youGet: taka(r.e_net), refunded: r.status === 'cancelled' },
     source: r.source as 'app' | 'web' | 'walkin',
     customer: { name: r.guest_name ?? r.user_name ?? 'Guest', phone: r.guest_phone ?? (r.user_phone ? `+880${r.user_phone}` : null) },
     note: r.note,
@@ -430,6 +415,71 @@ export async function poolTotals(venueIds: string[], from: string, to: string) {
   );
   if (!r?.pools) return null;
   return { bookings: r.bookings, people: r.people, revenue: taka(r.total), taken: taka(r.taken), due: taka(Number(r.total) - Number(r.taken)) };
+}
+
+// ── The bookings list with the pool in it ────────────────────────────────────────
+
+export const allBookingsQuery = bookingQuery.extend({
+  /** all = turf bookings (each with its pool) and pools booked on their own; turf; pool = every pool booking. */
+  place: z.enum(['all', 'turf', 'pool']).default('all'),
+});
+
+/**
+ * One list, one paging, for turf tickets and pool bookings. A pool that goes with a turf booking is
+ * on that turf's item (`pool`), not an item of its own, unless place = pool.
+ */
+export async function listAllBookings(ownerId: string, f: z.infer<typeof allBookingsQuery>) {
+  const venues = await venueScope(ownerId, f.venueId);
+  if (!venues.length) return { items: [], total: 0, nextCursor: null };
+  const { w, args, arg } = bookingWhere(venues, { ...f, group: 'ticket' });
+  const pw = ['p.venue_id = any($1::text[])', "p.status in ('confirmed','cancelled')"];
+  if (f.from) pw.push(`p.day >= ${arg(f.from)}::date`);
+  if (f.to) pw.push(`p.day <= ${arg(f.to)}::date`);
+  const ends = "p.status = 'confirmed' and upper(p.during)";
+  if (f.status === 'upcoming') pw.push(`${ends} >= now()`);
+  else if (f.status === 'confirmed') pw.push(`${ends} >= now() and p.came = 0`);
+  else if (f.status === 'checked_in') pw.push("p.status = 'confirmed' and p.came > 0");
+  else if (f.status === 'completed') pw.push(`${ends} < now()`);
+  else if (f.status === 'cancelled') pw.push("p.status = 'cancelled'");
+  if (f.source === 'walkin' || f.source === 'web') pw.push(`p.source = ${arg(f.source)}`);
+  else if (f.source === 'mobile') pw.push("p.source = 'app'");
+  else if (f.source === 'app') pw.push("p.source <> 'walkin'");
+  if (f.customer) pw.push(`right(regexp_replace(coalesce(p.guest_phone, u.phone, ''), '[^0-9]', '', 'g'), 10) = ${arg(f.customer)}`);
+  const like = f.q ? arg(`%${f.q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`) : null;
+  if (like) pw.push(`(p.code ilike ${like} or p.guest_name ilike ${like} or p.guest_phone ilike ${like} or u.name ilike ${like} or u.phone ilike ${like})`);
+  // On its turf's item already; searched for by its own code, it's shown by itself.
+  if (f.place === 'all') pw.push(like ? `(p.order_id is null or p.code ilike ${like})` : 'p.order_id is null');
+  const all = `select * from (
+      select 'turf' place, b.id, b.day, b.start_min, b.created_at from bookings b left join users u on u.id = b.user_id where ${w}
+      union all
+      select 'pool', p.id, p.day, p.start_min, p.created_at from pool_bookings p left join users u on u.id = p.user_id where ${pw.join(' and ')}
+    ) x where ${f.place === 'all' ? 'true' : `x.place = '${f.place}'`}`;
+  const order = f.sort === 'day_asc' ? 'day, start_min' : f.sort === 'created_desc' ? 'created_at desc' : 'day desc, start_min desc';
+  const upTo = args.length;
+  const page$ = `${all} order by ${order}, id offset ${arg(f.cursor)} limit ${arg(f.limit + 1)}`;
+  const [keys, count] = await Promise.all([
+    q<{ place: 'turf' | 'pool'; id: string }>(page$, args),
+    one<{ n: number }>(`select count(*)::int n from (${all}) y`, args.slice(0, upTo)),
+  ]);
+  const page = keys.slice(0, f.limit);
+  const idsOf = (place: string) => page.filter((k) => k.place === place).map((k) => k.id);
+  const turfs = await ticketsById(idsOf('turf'));
+  const orders = turfs.map((b) => b.orderId).filter((x): x is string => !!x);
+  const poolIds = idsOf('pool');
+  const rows =
+    orders.length || poolIds.length
+      ? await q<Row>(`${SELECT} where (p.id = any($1::uuid[]) or p.order_id = any($2::uuid[])) and p.status in ('confirmed','cancelled') order by p.day, p.start_min`, [poolIds, orders])
+      : [];
+  type PoolItem = { place: 'pool' } & PoolBooking;
+  type TurfItem = { place: 'turf'; pool: PoolBooking[] } & (typeof turfs)[number];
+  const items = page.flatMap((k): (PoolItem | TurfItem)[] => {
+    if (k.place === 'pool') return rows.filter((r) => r.id === k.id).map((r) => ({ place: 'pool' as const, ...out(r) }));
+    const b = turfs.find((x) => x.id === k.id);
+    if (!b) return [];
+    const want = b.status === 'cancelled' ? 'cancelled' : 'confirmed';
+    return [{ place: 'turf' as const, ...b, pool: rows.filter((r) => b.orderId && r.order_id === b.orderId && r.status === want).map(out) }];
+  });
+  return { items, total: count?.n ?? 0, nextCursor: keys.length > f.limit ? f.cursor + f.limit : null };
 }
 
 // ── Bookings: adding ───────────────────────────────────────────────────────────
@@ -667,6 +717,10 @@ export async function updatePoolBooking(ownerId: string, id: string, e: z.infer<
     const b = await lockBooking(c, ownerId, id);
     const p = (await c.query<PoolRow>('select * from pools where venue_id = $1', [b.venue_id])).rows[0]!;
     const people = e.people ?? b.people;
+    const online = before.source !== 'walkin';
+    if (online && (e.amount !== undefined || e.turfBookingId !== undefined)) throw new ApiError('conflict', 'This was booked and priced in the app, so its price can’t be changed.');
+    if (online && people < b.people) throw new ApiError('conflict', 'This was booked in the app for more people, so it can’t be made smaller. Let in the people who came.');
+    if (online && e.day !== undefined && e.day !== b.day) throw new ApiError('conflict', 'This goes with a turf booking, so its pool time has to stay on the same day.');
     if (people < b.came) throw new ApiError('invalid', `${plural(b.came)} already went in.`);
     const moving = e.day !== undefined && (e.day !== b.day || e.start !== b.start_min);
     const day = moving ? e.day! : b.day;
@@ -711,7 +765,8 @@ export async function updatePoolBooking(ownerId: string, id: string, e: z.infer<
       if (pkgTotal !== Number(b.package_total)) await repriceTicket(c, orderId, await ticketIds(c, orderId!), pkgTotal!);
     } else if (repriced) {
       const next = poolPrice(prices(p), people, { turf: !!orderId, used: orderId ? await usedOn(c, orderId, day, id) : 0 });
-      total = next.total;
+      // Someone who booked in the app never owes less than they agreed to; extra people are added on top.
+      total = online ? Math.max(Number(b.total), next.total) : next.total;
       lines = next.lines;
       turfPeople = next.turfPeople;
     }
@@ -806,6 +861,8 @@ export async function cancelPoolBooking(ownerId: string, id: string, b: z.infer<
   if (row.status === 'cancelled') throw new ApiError('conflict', 'Already cancelled.');
   if (instant(row.day, row.end_min).getTime() < Date.now()) throw new ApiError('conflict', 'This time is over, so it can’t be cancelled.');
   if (row.came) throw new ApiError('conflict', 'People already went in, so it can’t be cancelled.');
+  if (Number(row.paid_online ?? 0) > 0)
+    throw new ApiError('conflict', 'The pool was paid online together with the turf. Move it to another time, or cancel the turf booking to refund both.');
   const withTurf = row.kind === 'package' && row.turf_id && row.turf_status === 'confirmed';
   if (withTurf && !b.turf) throw new ApiError('invalid', 'Say what happens to the turf booking in this package.');
   if (withTurf && b.turf === 'cancel') await cancelBooking(ownerId, row.turf_id!, b.reason, actorId); // its pool goes with it
@@ -851,6 +908,8 @@ async function keepPool(c: PoolClient, orderId: string | null, actorId: string) 
 export async function cancelTurf(ownerId: string, id: string, b: { reason: string; pool: 'cancel' | 'keep' }, actorId: string = ownerId) {
   if (b.pool !== 'keep') return cancelBooking(ownerId, id, b.reason, actorId);
   const { orderId } = await getBooking(ownerId, id);
+  if (orderId && (await one("select 1 from pool_bookings where order_id = $1 and source <> 'walkin' and status = 'confirmed' limit 1", [orderId])))
+    throw new ApiError('conflict', 'The pool was booked in the app together with the turf, so both are cancelled and refunded together.');
   return cancelBooking(ownerId, id, b.reason, actorId, { before: (c) => keepPool(c, orderId, actorId) });
 }
 

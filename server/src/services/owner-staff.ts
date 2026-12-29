@@ -23,6 +23,7 @@ const STAFF_ROUTES = new Set([
   'GET /v1/owner/venues/:id/day',
   'GET /v1/owner/venues/:id/blocks',
   'GET /v1/owner/bookings',
+  'GET /v1/owner/bookings/all',
   'GET /v1/owner/bookings/:id',
   'GET /v1/owner/bookings/:id/ticket',
   'POST /v1/owner/bookings',

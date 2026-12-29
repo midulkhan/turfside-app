@@ -57,6 +57,9 @@ import * as reviewReports from './services/review-reports';
 import * as payments from './services/payments';
 import { registerAdminRoutes } from './routes/admin';
 import { registerOwnerRoutes } from './routes/owner';
+import { registerPoolRoutes } from './routes/pools';
+import * as poolCart from './services/pool-cart';
+import * as pools from './services/pools';
 import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, photoUrl, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
@@ -796,6 +799,7 @@ export async function buildApp() {
   app.delete('/v1/owner/venues/:id', { preHandler: requireOwner }, async (req) => owner.removeVenue(req.user!.ownerId!, venueId(req)));
   // Owner dashboard: bookings, day sheet, closures, stats, reviews, tournaments, inbox.
   registerOwnerRoutes(app, { requireOwner, parse, meta });
+  registerPoolRoutes(app, parse);
   registerAdminRoutes(app, { parse });
 
   // ── Photo uploads (Cloudflare R2, direct from the app) ──────────────────────
@@ -1147,6 +1151,7 @@ export async function buildApp() {
     challenges.link(req.user!.userId, challengeId(req), parse(z.object({ bookingId: z.string().uuid() }), req.body ?? {}).bookingId),
   );
 
+  const promoLimit = { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } };
   // ── Holds & checkout ──────────────────────────────────────────────────────
   app.post('/v1/holds', { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
     // One cart per player: a new selection replaces the old cart. `slotId` (single) is still accepted.
@@ -1170,9 +1175,19 @@ export async function buildApp() {
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     return bookings.releaseHold(req.user!.userId, id);
   });
+  // The turf's swimming pool in the same checkout: one hold, one payment, one QR code. The reply is the re-priced cart.
+  app.put('/v1/holds/:id/pool', promoLimit, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await poolCart.setCartPool(req.user!.userId, id, parse(poolCart.cartPoolInput, req.body ?? {}));
+    return bookings.getHold(req.user!.userId, id);
+  });
+  app.delete('/v1/holds/:id/pool', promoLimit, async (req) => {
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await poolCart.removeCartPool(req.user!.userId, id);
+    return bookings.getHold(req.user!.userId, id);
+  });
   app.get('/v1/me/holds', { preHandler: requireUser }, async (req) => bookings.listHolds(req.user!.userId));
   // A turf's promo code on the cart (one at a time; the reply is the re-priced cart).
-  const promoLimit = { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute', keyGenerator: perSession } } };
   app.put('/v1/holds/:id/promo', promoLimit, async (req) => {
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     await promos.applyPromo(req.user!.userId, id, parse(promos.codeInput, req.body ?? {}).code);
@@ -1328,7 +1343,10 @@ export async function buildApp() {
       : { total: Number(m?.total ?? b.total), paid: Number(m?.paid ?? b.total), partial: !!m?.partial };
     // A pass for a later day (or later today) can't be used yet.
     const early = admit.state === 'ok' ? tooEarly(admit.block) : null;
-    return { b: { ...b, ...at, status, times, ...money }, admit, early, ticket: 'ticket' in pass ? pass.ticket : null };
+    // The swimming pool on the same ticket (taka, as on /v1/owner/pool-bookings; let them in there).
+    const o = await one<{ order_id: string | null }>('select order_id from bookings where id = $1', [b.id]);
+    const pool = (await pools.poolOnTicket(ownerId, o?.order_id ?? null)).filter((x) => x.status !== 'cancelled').map((x) => ({ ...x, earning: null }));
+    return { b: { ...b, ...at, status, times, ...money }, admit, early, pool, ticket: 'ticket' in pass ? pass.ticket : null };
   };
   const passView = (b: { id: string; code: string; status: string; day: string; start_min: number; end_min: number; times: { day: string; start: number; end: number }[]; total: number; paid: number; partial: boolean; venue_id: string; name: string; phone: string }) => ({
     bookingId: b.id,
@@ -1351,13 +1369,13 @@ export async function buildApp() {
 
   // Scanning passes at the gate: turf owners only (owner sign-in).
   app.post('/v1/passes/verify', { preHandler: requireOwner }, async (req) => {
-    const { b, early, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
+    const { b, early, pool, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
     // `early`: the ticket is good but not for now (ok stays false so no app offers a check-in).
-    return { ok: b.status === 'confirmed' && !early, booking: passView(b), ticket, ...(early ? { early } : {}) };
+    return { ok: b.status === 'confirmed' && !early, booking: passView(b), pool, ticket, ...(early ? { early } : {}) };
   });
 
   app.post('/v1/passes/check-in', { preHandler: requireOwner }, async (req) => {
-    const { b, admit, early, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
+    const { b, admit, early, pool, ticket } = await passLookup(parse(tokenBody, req.body).token, req.user!.ownerId!);
     if (early && b.status !== 'cancelled') throw new ApiError('conflict', early.message);
     // Admit the current time block only: the same QR works again for the booking's later times.
     const done = admit.ids.length && b.status !== 'cancelled'
@@ -1373,7 +1391,7 @@ export async function buildApp() {
         'conflict',
         b.status === 'cancelled' ? 'This booking is cancelled.' : admit.state === 'used' ? 'This pass was already used.' : admit.state === 'over' ? 'This booking is over.' : 'This booking is cancelled or no longer valid.',
       );
-    return { ok: true, code: b.code, booking: passView({ ...b, status: 'checked_in' }), ticket };
+    return { ok: true, code: b.code, booking: passView({ ...b, status: 'checked_in' }), pool, ticket };
   });
 
   // ── Internal jobs (called by Supabase pg_cron + pg_net every minute) ───────
