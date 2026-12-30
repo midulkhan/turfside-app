@@ -94,8 +94,9 @@ import { formatDistance } from '@/lib/geo';
 import { haptic } from '@/lib/haptics';
 import { newIdempotencyKey } from '@/lib/ids';
 import { formatTaka, priceUnit, startingPriceOf } from '@/lib/money';
-import { footballFormats, SPORT_EMOJI, SPORT_LABEL, sportsKicker, sportsOf } from '@/lib/sports';
-import { PayAndExtras, TurfDeals } from '@/components/venue/turf-deals';
+import { footballFormats, SPORT_EMOJI, SPORT_LABEL, sportsOf } from '@/lib/sports';
+import { SportTags } from '@/components/venue/sport-tags';
+import { PayAndExtras, TurfOffers } from '@/components/venue/turf-deals';
 import {
   addDays,
   dayOfMonth,
@@ -213,7 +214,7 @@ export default function VenueScreen() {
   const galleryRef = useRef<ComponentRef<typeof View>>(null); // Android: what the photo buttons blur
 
   const venue = useVenue(id);
-  // Promo codes and extras: live (codes start, end and run out on their own).
+  // The extras it sells.
   const deals = useVenueDeals(id);
   // Day handling, built for fast tapping:
   //  - `day` drives the date chips and updates instantly.
@@ -498,9 +499,7 @@ export default function VenueScreen() {
           {/* ── Title block ─────────────────────────────────────── */}
           {v ? (
             <Animated.View entering={titleWasMissing ? FadeIn.duration(180) : undefined} style={styles.titleBlock}>
-              <Text variant="overline" color={colors.limeText}>
-                {sportsKicker(v)}
-              </Text>
+              <SportTags venue={v} onPage />
               {/* Name on the left, rating on the right, sharing one baseline row. */}
               <View style={styles.nameRow}>
                 <Text variant="h2" style={[styles.name, styles.flex]}>
@@ -509,7 +508,7 @@ export default function VenueScreen() {
                 {v.reviewCount > 0 ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Rated ${v.rating.toFixed(1)} from ${v.reviewCount} reviews`}
+                    accessibilityLabel={`Rated ${v.rating.toFixed(1)} from ${v.reviewCount} ${v.reviewCount === 1 ? 'review' : 'reviews'}`}
                     onPress={() => setTab('reviews')}
                     style={styles.ratingBox}
                     hitSlop={8}>
@@ -518,7 +517,7 @@ export default function VenueScreen() {
                       {v.rating.toFixed(1)}
                     </Text>
                     <Text variant="body" color={colors.textMuted} style={styles.address}>
-                      ({v.reviewCount} reviews)
+                      ({v.reviewCount} {v.reviewCount === 1 ? 'review' : 'reviews'})
                     </Text>
                   </Pressable>
                 ) : null}
@@ -557,7 +556,7 @@ export default function VenueScreen() {
             </Animated.View>
           ) : (
             <View style={styles.titleBlock}>
-              <Skeleton width={120} height={12} />
+              <Skeleton width={180} height={28} r={radius.pill} />
               <Skeleton width="70%" height={28} />
               <Skeleton width="45%" height={16} />
               <Skeleton width="80%" height={16} />
@@ -584,8 +583,9 @@ export default function VenueScreen() {
           {/* ── Amenities strip ─────────────────────────────────── */}
           {v ? <AmenityStrip v={v} /> : <Skeleton height={84} r={radius.lg} />}
 
-          {/* ── Offers (already in the prices) and promo codes to copy ── */}
-          {v ? <TurfDeals offers={v.offers ?? []} promos={deals.data?.promos ?? []} /> : null}
+          {/* ── Offers (already in the prices). Promo codes are never shown: players get them from us and
+              type them at checkout. ── */}
+          {v ? <TurfOffers offers={v.offers ?? []} /> : null}
 
           {/* ── Tabs ────────────────────────────────────────────── */}
           <View style={styles.tabs} accessibilityRole="tablist">
@@ -829,18 +829,22 @@ function PriceBar({
 
 /* ── Pieces ─────────────────────────────────────────────────── */
 
+/** The football pitch size and the top amenities. One or two are small tiles; three or four share the full width. */
 function AmenityStrip({ v }: { v: VenueDetail }) {
+  const size = footballFormats(v)[0];
   const items: { icon: LucideIcon; label: string }[] = [
-    { icon: UsersRound, label: footballFormats(v)[0] ?? sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ') },
+    ...(size ? [{ icon: UsersRound, label: size }] : []),
     ...v.amenities
       .filter((a) => AMENITY_ICON[a])
       .slice(0, 3)
       .map((a) => ({ icon: AMENITY_ICON[a], label: a })),
   ];
+  if (!items.length) return null;
+  const few = items.length < 3;
   return (
-    <Card padded={false} style={styles.strip}>
+    <Card padded={false} style={[styles.strip, few && styles.stripFew]}>
       {items.map((it, i) => (
-        <View key={it.label} style={[styles.stripItem, i > 0 && styles.stripDivider]}>
+        <View key={it.label} style={[styles.stripItem, few && styles.stripItemFew, i > 0 && styles.stripDivider]}>
           <it.icon size={20} color={colors.ink} strokeWidth={1.4} />
           <Text variant="body" color={colors.textMuted} align="center" style={styles.stripLabel}>
             {it.label}
@@ -1346,6 +1350,8 @@ const styles = createStyles(() => ({
   strip: { flexDirection: 'row', paddingVertical: space[4] },
   // equal columns, equal inner padding: long labels wrap instead of touching the dividers
   stripItem: { flex: 1, flexBasis: 0, alignItems: 'center', gap: 6, paddingHorizontal: space[2] },
+  stripFew: { alignSelf: 'flex-start', paddingVertical: space[3] },
+  stripItemFew: { flex: 0, flexBasis: 'auto', minWidth: 96, maxWidth: 160, paddingHorizontal: space[4] },
   stripLabel: { fontSize: 11.5, lineHeight: 14 },
   stripDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
 

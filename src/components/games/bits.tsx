@@ -125,18 +125,6 @@ export function DateTile({ day }: { day: DayKey }) {
   );
 }
 
-/** A coloured dot and a few words. */
-export function DotTag({ color, text }: { color: string; text: string }) {
-  return (
-    <View style={styles.dotTag}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text variant="labelStrong" style={styles.shrink}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
 // ── Controls on the dark panel ─────────────────────────────────────────────
 
 export function FieldLabel({ children }: { children: string }) {
@@ -523,8 +511,6 @@ const styles = createStyles(() => ({
   step: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
   stepNo: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
   date: { width: 58, minHeight: 72, paddingVertical: space[1], borderRadius: radius.md, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  dotTag: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  dot: { width: 9, height: 9, borderRadius: 5 },
   fieldLabel: { marginBottom: -space[2] },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   pill: {
