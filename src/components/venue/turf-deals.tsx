@@ -1,13 +1,10 @@
-import * as Clipboard from 'expo-clipboard';
-import { Check, Copy, Package, Percent, TicketPercent, Wallet } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Package, Percent, Wallet } from 'lucide-react-native';
+import { ScrollView, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
-import type { TurfOffer, TurfPromo, VenueDeals } from '@/features/api/types';
+import type { TurfOffer, VenueDeals } from '@/features/api/types';
 import type { Poisha } from '@/lib/money';
-import { haptic } from '@/lib/haptics';
 import { formatTaka } from '@/lib/money';
 import { formatDay, formatRange } from '@/lib/time';
 import { colors, gutter, radius, space } from '@/theme/tokens';
@@ -36,23 +33,9 @@ function offerLine(o: TurfOffer) {
   return parts.join(' · ');
 }
 
-/** "20% off" / "৳100 off". */
-const promoValue = (p: TurfPromo) => (p.kind === 'percent' ? `${p.value}% off` : `${formatTaka(p.value)} off`);
-
-/** One short line under a code: "৳200 off · min ৳1,000 · till 31 Dec". */
-function promoLine(p: TurfPromo) {
-  const t = [promoValue(p)];
-  if (p.minSpend) t.push(`min ${formatTaka(p.minSpend)}`);
-  if (p.endsOn) t.push(`till ${shortDay(p.endsOn)}`);
-  return t.join(' · ');
-}
-
-/**
- * Offers and promo codes on the turf page, kept to one compact row of chips so the slots stay close:
- * offers (lime: already in the slot prices) and codes (dashed, tap to copy). Hidden when there are none.
- */
-export function TurfDeals({ offers, promos }: { offers: TurfOffer[]; promos: TurfPromo[] }) {
-  if (!offers.length && !promos.length) return null;
+/** The turf's automatic offers (lime: already in the slot prices), in one compact row. Hidden when there are none. */
+export function TurfOffers({ offers }: { offers: TurfOffer[] }) {
+  if (!offers.length) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.bleed}>
       {offers.map((o) => (
@@ -74,63 +57,7 @@ export function TurfDeals({ offers, promos }: { offers: TurfOffer[]; promos: Tur
           </View>
         </View>
       ))}
-      {promos.map((p) => (
-        <PromoChip key={`p:${p.code}`} p={p} />
-      ))}
     </ScrollView>
-  );
-}
-
-/** A code: tap anywhere on it to copy. */
-function PromoChip({ p }: { p: TurfPromo }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1800);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copy = () =>
-    Clipboard.setStringAsync(p.code)
-      .then(() => {
-        haptic.success();
-        setCopied(true);
-      })
-      .catch(() => {});
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        copied
-          ? `Code ${p.code} copied`
-          : `Copy promo code ${p.code}: ${promoLine(p)}, ${p.perPlayer === 1 ? 'once per player' : `${p.perPlayer} times per player`}`
-      }
-      onPress={copy}
-      style={({ pressed }) => [styles.chip, styles.coupon, pressed && styles.pressed]}>
-      <View style={styles.icon}>
-        <TicketPercent size={14} color={colors.ink} strokeWidth={2} />
-      </View>
-      <View style={styles.chipText}>
-        <Text variant="labelStrong" style={styles.code}>
-          {p.code}
-        </Text>
-        {/* The terms line always sets the width; "Copied" sits over it, so the chip never resizes. */}
-        <View>
-          <Text variant="caption" color={colors.textMuted} style={copied && styles.hidden}>
-            {promoLine(p)}
-          </Text>
-          {copied ? (
-            <Text variant="caption" color={colors.limeText} style={styles.overlay}>
-              Copied
-            </Text>
-          ) : null}
-        </View>
-      </View>
-      {copied ? (
-        <Check size={16} color={colors.limeText} strokeWidth={2.6} />
-      ) : (
-        <Copy size={16} color={colors.textMuted} strokeWidth={1.9} />
-      )}
-    </Pressable>
   );
 }
 
@@ -199,7 +126,6 @@ const styles = createStyles(() => ({
   },
   chipText: { flexShrink: 1, gap: 1 },
   offer: { backgroundColor: colors.limeSoft, borderColor: colors.limeSoft },
-  coupon: { backgroundColor: colors.surface, borderColor: colors.borderStrong, borderStyle: 'dashed' },
   icon: {
     width: 28,
     height: 28,
@@ -209,10 +135,6 @@ const styles = createStyles(() => ({
     justifyContent: 'center',
   },
   iconOffer: { backgroundColor: colors.lime },
-  code: { letterSpacing: 1 },
-  hidden: { opacity: 0 },
-  overlay: { position: 'absolute', left: 0, top: 0 },
-  pressed: { opacity: 0.7 },
   info: { gap: space[4] },
   infoRow: { flexDirection: 'row', gap: space[3], alignItems: 'flex-start' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[2] },

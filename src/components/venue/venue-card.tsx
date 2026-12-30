@@ -5,11 +5,11 @@ import { memo, useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
-import { SportIcon } from '@/components/icons/sport-icon';
 import { Card, Divider } from '@/components/ui/card';
 import { Photo } from '@/components/ui/photo';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Text } from '@/components/ui/text';
+import { SportTags } from '@/components/venue/sport-tags';
 import { prefetchVenue, useToggleSaved } from '@/features/api/queries';
 import { useIsSaved } from '@/features/api/saved-store';
 import type { VenueSummary } from '@/features/api/types';
@@ -72,16 +72,7 @@ export const VenueCard = memo(function VenueCard({ venue }: { venue: VenueSummar
               </View>
             </View>
             {/* What you can play there. Pitch sizes are on the turf page. */}
-            <View style={styles.sports}>
-              {sportsOf(venue).map((sport) => (
-                <View key={sport} style={styles.sport}>
-                  <SportIcon sport={sport} size={14} color={colors.text} />
-                  <Text variant="label" style={styles.sportText}>
-                    {SPORT_LABEL[sport]}
-                  </Text>
-                </View>
-              ))}
-            </View>
+            <SportTags venue={venue} />
             <Divider />
             <View style={styles.footer}>
               <View style={styles.tag}>
@@ -168,10 +159,6 @@ const styles = createStyles(() => ({
   name: { fontFamily: font.medium, fontSize: 15.5, lineHeight: 20 },
   meta: { fontSize: 13, lineHeight: 17 },
   ctaText: { fontSize: 13, lineHeight: 16 },
-  sports: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  // Barely darker than the card, so the row stays quiet.
-  sport: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingLeft: 9, paddingRight: 11, borderRadius: radius.pill, backgroundColor: colors.bg },
-  sportText: { fontSize: 12.5, lineHeight: 16 },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   avail: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#A8D52B', borderWidth: 2, borderColor: colors.limeTint },

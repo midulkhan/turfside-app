@@ -13,12 +13,3 @@ export const footballFormats = (v: HasSports): PitchFormat[] => (sportsOf(v).inc
 
 /** Tickets and checkout: the pitch size ("5-a-side"), or the sports at a turf without football. */
 export const playsLabel = (v: HasSports): string => footballFormats(v)[0] ?? sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ');
-
-/** Turf page kicker: "FOOTBALL · 5-A-SIDE / 7-A-SIDE · CRICKET". */
-export function sportsKicker(v: HasSports): string {
-  const sizes = footballFormats(v);
-  return sportsOf(v)
-    .map((s) => (s === 'football' && sizes.length ? `${SPORT_LABEL[s]} · ${sizes.join(' / ')}` : SPORT_LABEL[s]))
-    .join(' · ')
-    .toUpperCase();
-}
