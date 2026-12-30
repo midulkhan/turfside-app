@@ -1,16 +1,8 @@
-import * as Haptics from 'expo-haptics';
-import { Platform } from 'react-native';
+/**
+ * The app never vibrates the phone: every tap, choice, success and error is silent (owner's decision,
+ * 30 Dec 2026). The calls stay in place as markers, so touch feedback could come back from this one file.
+ * Don't use `expo-haptics` or `Vibration` anywhere else.
+ */
+const off = () => {};
 
-const enabled = Platform.OS === 'ios' || Platform.OS === 'android';
-const safe = (fn: () => Promise<void>) => {
-  if (enabled) fn().catch(() => {});
-};
-
-/** Centralised haptics so feedback feels the same everywhere. */
-export const haptic = {
-  tap: () => safe(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
-  select: () => safe(() => Haptics.selectionAsync()),
-  success: () => safe(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
-  error: () => safe(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)),
-  warning: () => safe(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)),
-};
+export const haptic = { tap: off, select: off, success: off, error: off, warning: off };

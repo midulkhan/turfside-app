@@ -4,6 +4,8 @@
 
 **API change log:** after any API, server, database, email or calculation change, add a row under today's date (newest first, right below the header) in the change log sheet: https://docs.google.com/spreadsheets/d/1YaDToPHfAKHcylcorPC4Kedg4v2Dbdz03s3cQYIkYX4/edit. Its top rows say how. Asked for "the latest changes"? Read the newest date block there. Never put secrets or customer data in it.
 
+**No vibration (player app):** no action may vibrate the phone. Never call `expo-haptics` or `Vibration`; `src/lib/haptics.ts` is switched off on purpose.
+
 **No cut-off text:** titles, names, addresses and details always show in full. Let them wrap (no `numberOfLines`), with `flexShrink: 1` inside rows and `minHeight` instead of `height`. Only short labels in fixed cells (tab bar, slot tickets, codes) stay on one line, with `adjustsFontSizeToFit`.
 
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
