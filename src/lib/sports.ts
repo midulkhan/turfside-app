@@ -11,14 +11,6 @@ export const sportsOf = (v: { sports?: Sport[] }): Sport[] => (v.sports?.length 
 /** Pitch sizes only describe football: none for a turf without it. */
 export const footballFormats = (v: HasSports): PitchFormat[] => (sportsOf(v).includes('football') ? v.formats : []);
 
-/** Turf cards: "Football 5-a-side · Cricket" (the first pitch size only). */
-export function sportsLine(v: HasSports): string {
-  const first = footballFormats(v)[0];
-  return sportsOf(v)
-    .map((s) => (s === 'football' && first ? `${SPORT_LABEL[s]} ${first}` : SPORT_LABEL[s]))
-    .join(' · ');
-}
-
 /** Tickets and checkout: the pitch size ("5-a-side"), or the sports at a turf without football. */
 export const playsLabel = (v: HasSports): string => footballFormats(v)[0] ?? sportsOf(v).map((s) => SPORT_LABEL[s]).join(' · ');
 

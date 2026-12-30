@@ -402,6 +402,8 @@ export default function VenueScreen() {
     if (y < 0) return { transform: [{ translateY: y / 2 }, { scale: 1 + -y / heroH }] };
     return { transform: [{ translateY: Math.min(y, heroH) * 0.45 }] };
   });
+  const [pageH, setPageH] = useState(windowH);
+  const edgeStripes = useAnimatedStyle(() => ({ transform: [{ translateY: scrollY.get() - (heroH - SHEET_OVERLAP) }] }));
   const titleStyle = useAnimatedStyle(() => ({ opacity: scrolled.progress.get() }));
   // Light status bar over the photo, dark once the header turns white; only while this
   // screen is in front, and always back to dark when leaving (checkout is white).
@@ -441,7 +443,9 @@ export default function VenueScreen() {
   const blurTarget = settled ? galleryRef : undefined;
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} onLayout={(e) => setPageH(e.nativeEvent.layout.height)}>
+      {/* Behind the scroller: fills the screen and never moves. */}
+      <Stripes />
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}
@@ -455,19 +459,21 @@ export default function VenueScreen() {
         contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}>
         {/* ── Gallery (full-bleed, parallax) ──────────────────── */}
         <View style={[styles.hero, { height: heroH }]}>
-          <Animated.View style={[StyleSheet.absoluteFill, parallax]}>
-            <BlurTargetView ref={galleryRef} style={StyleSheet.absoluteFill}>
-              <ScrollView
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                onMomentumScrollEnd={(e) => setPhotoIndex(Math.round(e.nativeEvent.contentOffset.x / width))}>
-                {gallery.map((p, i) => (
-                  <Photo key={i} source={p} style={{ width, height: heroH }} rounded={0} priority={i === 0 ? 'high' : 'low'} />
-                ))}
-              </ScrollView>
-            </BlurTargetView>
-          </Animated.View>
+          <View style={styles.heroClip}>
+            <Animated.View style={[styles.heroPhoto, { height: heroH }, parallax]}>
+              <BlurTargetView ref={galleryRef} style={StyleSheet.absoluteFill}>
+                <ScrollView
+                  horizontal
+                  pagingEnabled
+                  showsHorizontalScrollIndicator={false}
+                  onMomentumScrollEnd={(e) => setPhotoIndex(Math.round(e.nativeEvent.contentOffset.x / width))}>
+                  {gallery.map((p, i) => (
+                    <Photo key={i} source={p} style={{ width, height: heroH }} rounded={0} priority={i === 0 ? 'high' : 'low'} />
+                  ))}
+                </ScrollView>
+              </BlurTargetView>
+            </Animated.View>
+          </View>
           <View style={[styles.counter, { right: edge }]}>
             {!settled ? null : Platform.OS === 'ios' ? (
               <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
@@ -482,7 +488,13 @@ export default function VenueScreen() {
 
         {/* Content sheet: rounded top, overlaps the photo and slides over it. */}
         <View style={[styles.body, { paddingHorizontal: edge }]}>
-          <Stripes fill style={styles.stripes} />
+          {/* Only the rounded edge over the photo has its own background; its stripes are held in line
+              with the ones behind the page. */}
+          <View pointerEvents="none" style={styles.edge}>
+            <Animated.View style={[styles.edgeStripes, { height: pageH }, edgeStripes]}>
+              <Stripes />
+            </Animated.View>
+          </View>
           {/* ── Title block ─────────────────────────────────────── */}
           {v ? (
             <Animated.View entering={titleWasMissing ? FadeIn.duration(180) : undefined} style={styles.titleBlock}>
@@ -1260,8 +1272,10 @@ const styles = createStyles(() => ({
   mtSm: { marginTop: space[3] },
   mtLg: { marginTop: space[5] },
 
-  // Full-bleed photo. Not clipped, so the iOS pull-down stretch can grow upward; the sheet covers its bottom.
   hero: { backgroundColor: colors.surfaceMuted },
+  // The photo is cut at the bottom only (the page below is see-through); the iOS pull-down stretch can grow upward.
+  heroClip: { position: 'absolute', left: 0, right: 0, top: -1200, bottom: 0, overflow: 'hidden' },
+  heroPhoto: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   stickyBar: { paddingHorizontal: gutter, paddingBottom: space[2] },
   heroBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], paddingTop: space[2] },
   barTitle: { flex: 1 },
@@ -1283,14 +1297,22 @@ const styles = createStyles(() => ({
 
   body: {
     marginTop: -SHEET_OVERLAP,
-    borderTopLeftRadius: SHEET_OVERLAP,
-    borderTopRightRadius: SHEET_OVERLAP,
-    backgroundColor: colors.bg,
     paddingHorizontal: gutter,
     paddingTop: space[6],
     gap: space[4],
   },
-  stripes: { borderTopLeftRadius: SHEET_OVERLAP, borderTopRightRadius: SHEET_OVERLAP },
+  edge: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: SHEET_OVERLAP,
+    borderTopLeftRadius: SHEET_OVERLAP,
+    borderTopRightRadius: SHEET_OVERLAP,
+    backgroundColor: colors.bg,
+    overflow: 'hidden',
+  },
+  edgeStripes: { position: 'absolute', top: 0, left: 0, right: 0 },
   titleBlock: { gap: space[2] },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   ratingBox: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
