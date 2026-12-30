@@ -145,7 +145,7 @@ function Rich({ children, variant = 'body', ...rest }: Omit<AppTextProps, 'child
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   content: { paddingHorizontal: gutter, paddingTop: space[2] },
   contents: { marginTop: space[4], overflow: 'hidden' },

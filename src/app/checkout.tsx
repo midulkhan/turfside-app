@@ -701,7 +701,7 @@ export default function Checkout() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   center: { justifyContent: 'center' },

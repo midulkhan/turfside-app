@@ -29,6 +29,7 @@ const light = {
 
   // Neutrals
   bg: '#F4F5F0', // chalk app background
+  stripe: '#EDF0E5', // mown pitch stripes on the page background
   surface: '#FFFFFF',
   surfaceMuted: '#ECEEE8',
   text: '#161B1D',
@@ -75,6 +76,7 @@ const dark: typeof light = {
   orange: '#FF6A33',
 
   bg: '#0E1213',
+  stripe: '#13191A',
   surface: '#171C1E',
   surfaceMuted: '#222A2C',
   text: '#EEF1EA',

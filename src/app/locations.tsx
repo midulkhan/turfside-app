@@ -1,24 +1,30 @@
 import { router } from 'expo-router';
-import { Briefcase, Check, House, LocateFixed, MapPin, MapPinned, Pencil, Plus, X } from 'lucide-react-native';
+import { Briefcase, Check, House, LocateFixed, MapPin, MapPinned, Pencil, Plus, Trash2, X } from 'lucide-react-native';
+import { createElement, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { FadeOut, LinearTransition, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Alert } from '@/components/ui/dialog';
 import { Overline } from '@/components/ui/headers';
 import { IconButton } from '@/components/ui/icon-button';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
-import { usePlaces } from '@/features/api/queries';
+import { toast } from '@/components/ui/toast';
+import { useDeletePlace, usePlaces } from '@/features/api/queries';
 import type { SavedPlace } from '@/features/api/types';
+import { errorMessage } from '@/features/session/pending-signup';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
-import { useLocate } from '@/features/session/use-locate';
+import { addressLine, useLocate } from '@/features/session/use-locate';
 import { haptic } from '@/lib/haptics';
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
 export const placeIcon = (label: string) => (/^home$/i.test(label) ? House : /^work$/i.test(label) ? Briefcase : MapPin);
-const placeLine = (p: Pick<SavedPlace, 'name' | 'city' | 'address'>) => p.address || [p.name, p.city].filter(Boolean).join(', ');
+const placeLine = (p: Pick<SavedPlace, 'name' | 'city' | 'address'>) => addressLine(p.address ? [p.address] : [p.name, p.city]);
 
 /**
  * Full-screen location picker (Foodpanda style): live location, add a new
@@ -32,6 +38,19 @@ export default function Locations() {
   const { requireAuth } = useAuthGate();
   const { locate, locating } = useLocate();
   const places = usePlaces(!!user);
+  const remove = useDeletePlace();
+  const openRow = useRef<SwipeableMethods | null>(null);
+
+  const drop = (p: SavedPlace) => {
+    haptic.select();
+    openRow.current = null;
+    // Still browsing from there: keep the area, it just isn't a saved place any more.
+    if (place.savedId === p.id) setPlace({ ...place, source: 'map', savedId: undefined, label: undefined });
+    remove.mutate(p.id, {
+      onSuccess: () => toast(`${p.label} deleted`),
+      onError: (e) => Alert.alert('Couldn’t delete this location', errorMessage(e)),
+    });
+  };
 
   const useLive = async () => {
     if (await locate()) router.back();
@@ -90,6 +109,11 @@ export default function Locations() {
           <>
             <View style={styles.overline}>
               <Overline>Saved locations</Overline>
+              {places.data?.length ? (
+                <Text variant="caption" color={colors.textMuted}>
+                  Swipe left to delete
+                </Text>
+              ) : null}
             </View>
             {places.isPending ? (
               <View style={styles.list}>
@@ -110,49 +134,109 @@ export default function Locations() {
               </View>
             ) : (
               <View style={styles.list}>
-                {places.data.map((p) => {
-                  const Icon = placeIcon(p.label);
-                  const active = place.savedId === p.id;
-                  return (
-                    <View key={p.id} style={[styles.place, active && styles.placeActive]}>
-                      <Pressable
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: active }}
-                        accessibilityLabel={`${p.label}, ${placeLine(p)}`}
-                        onPress={() => choose(p)}
-                        style={({ pressed }) => [styles.placeMain, pressed && styles.pressed]}>
-                        <View style={[styles.icon, active && styles.iconActive]}>
-                          <Icon size={20} color={colors.ink} strokeWidth={2} />
-                        </View>
-                        <View style={styles.flex}>
-                          <View style={styles.labelRow}>
-                            <Text variant="bodyStrong" style={styles.shrink}>
-                              {p.label}
-                            </Text>
-                            {active ? <Check size={16} color={colors.limeText} strokeWidth={3} /> : null}
-                          </View>
-                          <Text variant="label" color={colors.textMuted}>
-                            {placeLine(p)}
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Edit ${p.label}`}
-                        hitSlop={8}
-                        onPress={() => router.push({ pathname: '/pick-location', params: { mode: 'edit', id: p.id } })}
-                        style={styles.edit}>
-                        <Pencil size={18} color={colors.ink} strokeWidth={1.9} />
-                      </Pressable>
-                    </View>
-                  );
-                })}
+                {places.data.map((p) => (
+                  <PlaceRow
+                    key={p.id}
+                    p={p}
+                    active={place.savedId === p.id}
+                    onChoose={() => choose(p)}
+                    onDelete={() => drop(p)}
+                    onSwipe={(row) => {
+                      // One row open at a time.
+                      if (openRow.current !== row) openRow.current?.close();
+                      openRow.current = row;
+                    }}
+                  />
+                ))}
               </View>
             )}
           </>
         )}
       </ScrollView>
     </View>
+  );
+}
+
+const DELETE_W = 84;
+
+/** A saved place. Tap to use it, the pencil to edit it, swipe left for Delete. */
+function PlaceRow({
+  p,
+  active,
+  onChoose,
+  onDelete,
+  onSwipe,
+}: {
+  p: SavedPlace;
+  active: boolean;
+  onChoose: () => void;
+  onDelete: () => void;
+  onSwipe: (row: SwipeableMethods | null) => void;
+}) {
+  const swipe = useRef<SwipeableMethods>(null);
+  return (
+    <Animated.View layout={LinearTransition.duration(220)} exiting={FadeOut.duration(160)}>
+      <Swipeable
+        ref={swipe}
+        friction={1.4}
+        rightThreshold={DELETE_W / 2}
+        overshootRight={false}
+        onSwipeableWillOpen={() => onSwipe(swipe.current)}
+        containerStyle={styles.swipe}
+        renderRightActions={(progress) => <DeleteAction label={p.label} progress={progress} onPress={onDelete} />}>
+        <View style={[styles.place, active && styles.placeActive]}>
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={`${p.label}, ${placeLine(p)}`}
+            accessibilityActions={[{ name: 'delete', label: `Delete ${p.label}` }]}
+            onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete()}
+            onPress={onChoose}
+            style={({ pressed }) => [styles.placeMain, pressed && styles.pressed]}>
+            <View style={[styles.icon, active && styles.iconActive]}>
+              {createElement(placeIcon(p.label), { size: 20, color: colors.ink, strokeWidth: 2 })}
+            </View>
+            <View style={styles.flex}>
+              <View style={styles.labelRow}>
+                <Text variant="bodyStrong" style={styles.shrink}>
+                  {p.label}
+                </Text>
+                {active ? <Check size={16} color={colors.limeText} strokeWidth={3} /> : null}
+              </View>
+              <Text variant="label" color={colors.textMuted}>
+                {placeLine(p)}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${p.label}`}
+            hitSlop={8}
+            onPress={() => router.push({ pathname: '/pick-location', params: { mode: 'edit', id: p.id } })}
+            style={styles.edit}>
+            <Pencil size={18} color={colors.ink} strokeWidth={1.9} />
+          </Pressable>
+        </View>
+      </Swipeable>
+    </Animated.View>
+  );
+}
+
+/** Its own rounded tile beside the row; it grows in as the row slides away. */
+function DeleteAction({ label, progress, onPress }: { label: string; progress: SharedValue<number>; onPress: () => void }) {
+  const style = useAnimatedStyle(() => {
+    const p = Math.min(1, progress.get());
+    return { opacity: p, transform: [{ scale: 0.8 + p * 0.2 }] };
+  });
+  return (
+    <Animated.View style={[styles.deleteWrap, style]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${label}`} onPress={onPress} style={({ pressed }) => [styles.delete, pressed && styles.deletePressed]}>
+        <Trash2 size={20} color={colors.danger} strokeWidth={2} />
+        <Text variant="caption" color={colors.danger} style={styles.deleteText}>
+          Delete
+        </Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -193,7 +277,7 @@ function ActionRow({
 
 const styles = createStyles(() => ({
   sticky: { paddingTop: space[2], paddingBottom: space[2] },
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter, paddingBottom: space[3] },
   title: { flex: 1, textAlign: 'center' },
   headerSpacer: { width: 48 },
@@ -212,7 +296,7 @@ const styles = createStyles(() => ({
     gap: space[3],
   },
   actionIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
-  overline: { marginTop: space[7], marginBottom: space[3] },
+  overline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space[2], marginTop: space[7], marginBottom: space[3] },
   list: { gap: space[2] },
   place: {
     flexDirection: 'row',
@@ -223,6 +307,11 @@ const styles = createStyles(() => ({
     borderColor: colors.border,
     overflow: 'hidden',
   },
+  swipe: { overflow: 'visible' }, // the row slides off the page's edge, not into a cut
+  deleteWrap: { width: DELETE_W, paddingLeft: space[2] },
+  delete: { flex: 1, borderRadius: radius.lg, backgroundColor: colors.dangerSoft, alignItems: 'center', justifyContent: 'center', gap: space[1] },
+  deletePressed: { opacity: 0.7 },
+  deleteText: { fontFamily: 'Geist_600SemiBold' },
   placeActive: { borderColor: colors.ink, borderWidth: 1.5 },
   placeMain: {
     flex: 1,

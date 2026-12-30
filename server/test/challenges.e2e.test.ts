@@ -115,7 +115,7 @@ d('find an opponent without a booking', () => {
     const bad = async (body: Json) => (await call('POST', '/v1/challenges', body, host.token)).status;
     expect(await bad({ ...base, sharePhone: undefined })).toBe(400); // consent to share a number is required
     expect(await bad({ ...base, teamName: 'x' })).toBe(400);
-    expect(await bad({ ...base, day: dayIn(7) })).toBe(400); // more than 6 days ahead
+    expect(await bad({ ...base, day: dayIn(61) })).toBe(400); // beyond the booking window (60 days)
     expect(await bad({ ...base, day: dayIn(-1) })).toBe(400); // the past
     expect(await bad({ ...base, from: 1320, to: 1080 })).toBe(400); // backwards
     expect(await bad({ ...base, from: 1090, to: 1140 })).toBe(400); // shorter than an hour
@@ -453,6 +453,12 @@ d('open challenges: sports', () => {
     expect(fb.status, JSON.stringify(fb.json)).toBe(200);
     expect(fb.json).toMatchObject({ sport: 'football', format: '5-a-side' });
     expect((await call('DELETE', `/v1/challenges/${fb.json.id}`, undefined, t.token)).status).toBe(200);
+
+    // Any day turfs can be booked, not just this week.
+    const far = await call('POST', '/v1/challenges', { ...base, venueId: V, day: dayIn(45), teamName: 'Plan Ahead FC' }, t.token);
+    expect(far.status, JSON.stringify(far.json)).toBe(200);
+    expect(far.json.day).toBe(dayIn(45));
+    expect((await call('DELETE', `/v1/challenges/${far.json.id}`, undefined, t.token)).status).toBe(200);
 
     // Badminton singles: a 2-player game, one player a side.
     const r = await open({ ...base, sport: 'badminton', format: '1-a-side' });

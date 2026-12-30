@@ -409,7 +409,7 @@ function TitleSheet({ visible, initial, saving, onClose, onSave }: { visible: bo
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1, minWidth: 0, gap: 1 },
   content: { paddingHorizontal: gutter, paddingTop: space[4], gap: space[4] },
   request: { gap: space[3] },

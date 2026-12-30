@@ -1,6 +1,7 @@
 import { createContext, use, useMemo, type ReactNode } from 'react';
 import { useWindowDimensions, View, type ModalProps } from 'react-native';
 
+import { Stripes } from '@/components/ui/stripes';
 import { colors } from '@/theme/tokens';
 
 /**
@@ -77,6 +78,8 @@ export function Page({ name, children }: { name: string; children: ReactNode }) 
     <PageMax value={max}>
       {/* The page colour on both sides too, in the current theme (screens re-mount on a switch). */}
       <View style={{ flex: 1, backgroundColor: name === 'verify' ? colors.deep : colors.bg }}>
+        {/* Full-window pages (photo, map, sign-in) draw their own background. */}
+        {FULL_PAGES.has(name) || name === 'verify' ? null : <Stripes />}
         <View style={style}>{children}</View>
       </View>
     </PageMax>

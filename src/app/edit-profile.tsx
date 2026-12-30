@@ -128,7 +128,7 @@ function DetailsForm() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   content: { paddingHorizontal: gutter, paddingTop: space[2], gap: space[3] },
   card: { padding: space[4] },

@@ -295,7 +295,7 @@ function Profile() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   offSheet: { gap: space[4], paddingHorizontal: gutter, paddingTop: space[2], paddingBottom: space[5] },
   guest: { gap: space[4], paddingHorizontal: gutter },
   scroll: { flex: 1 },

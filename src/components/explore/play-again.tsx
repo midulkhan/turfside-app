@@ -14,7 +14,8 @@ import { calendarDay, dhakaToday, formatClock, formatDay, weekday } from '@/lib/
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
-const CARD_W = 312;
+const CARD_W = 292;
+const MOST = 4;
 
 /** "Today 8 PM", "Fri 5:30 PM": the real date, so a 1 AM session listed under Friday says Saturday. */
 const shortTime = (t: PlayAgainItem['times'][number]) => {
@@ -23,7 +24,7 @@ const shortTime = (t: PlayAgainItem['times'][number]) => {
 };
 
 /**
- * "Play there again": turfs you've played at, each with the next free times near your usual hour.
+ * "Play there again": the last 4 turfs you've played at, each with the next free times near your usual hour.
  * A time opens the turf with that slot already picked. Hidden until you've played somewhere.
  */
 export const PlayAgain = memo(function PlayAgain({ signedIn }: { signedIn: boolean }) {
@@ -41,7 +42,7 @@ export const PlayAgain = memo(function PlayAgain({ signedIn }: { signedIn: boole
         snapToInterval={CARD_W + space[3]}
         snapToAlignment="start"
         decelerationRate="fast">
-        {data.map((item) => (
+        {data.slice(0, MOST).map((item) => (
           <AgainCard key={item.venue.id} item={item} />
         ))}
       </ScrollView>
@@ -76,15 +77,16 @@ function AgainCard({ item: { venue, lastPlayed, times } }: { item: PlayAgainItem
               accessibilityRole="button"
               accessibilityLabel={`Book ${venue.name}, ${shortTime(t)}, ${formatTaka(t.price)}`}
               onPress={() => open(t)}
+              hitSlop={{ top: 6, bottom: 6 }}
               style={styles.time}>
-              <Text variant="labelStrong" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={styles.timeText}>
+              <Text variant="labelStrong" style={styles.timeText}>
                 {`${shortTime(t)}, ${formatTaka(t.price)}`}
               </Text>
             </PressableScale>
           ))
         ) : (
           <PressableScale accessibilityRole="button" onPress={() => open()} style={styles.time}>
-            <Text variant="labelStrong">See all times</Text>
+            <Text variant="labelStrong" style={styles.timeText}>See all times</Text>
           </PressableScale>
         )}
       </View>
@@ -109,16 +111,17 @@ const styles = createStyles(() => ({
     borderColor: colors.border,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  photo: { width: 52, height: 52, borderRadius: radius.md },
-  times: { flexDirection: 'row', gap: space[2] },
-  timeText: { fontSize: 13 },
+  photo: { width: 44, height: 44, borderRadius: radius.md },
+  // Side by side; a long time and price takes its own line rather than being cut.
+  times: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  timeText: { fontSize: 12, lineHeight: 16 },
   time: {
-    flex: 1,
-    height: 44,
-    paddingHorizontal: space[1],
+    flexGrow: 1,
+    minHeight: 32,
+    paddingHorizontal: space[2],
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },

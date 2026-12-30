@@ -382,7 +382,7 @@ function TicketSkeleton() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   content: { paddingHorizontal: gutter, gap: space[4] },
   flex: { flex: 1 },
   stack: { gap: space[4] },

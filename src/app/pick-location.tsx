@@ -254,7 +254,7 @@ export default function PickLocation() {
                 {label ? [label.name, label.city].filter(Boolean).join(', ') : 'Finding address…'}
               </Text>
               <Text variant="label" color={colors.textMuted}>
-                {label?.full ?? ' '}
+                {label ? label.full : ' '}
               </Text>
             </View>
           </View>

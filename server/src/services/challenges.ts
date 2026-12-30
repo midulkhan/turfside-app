@@ -33,14 +33,14 @@ export type MyChallengeStatus = 'owner' | 'none' | AnswerStatus;
 
 const OPEN_AHEAD_MIN = 60;
 const CLOSE_BEFORE_MIN = 30;
-const DAYS_AHEAD = 6;
 const MAX_LIVE = 3;
 export const PAGE_SIZE = 10;
 /** 50 = the other team pays half the turf; 0 = the host pays it all. */
 export const CHALLENGE_PERCENTS = [50, 0] as const;
 
 const avatar = (key: string | null) => (key && storageEnabled() ? publicUrl(key) : null);
-const lastDay = () => addDays(dhakaToday(), Math.min(DAYS_AHEAD, config.BOOKING_HORIZON_DAYS));
+/** As far ahead as turfs can be booked. */
+const lastDay = () => addDays(dhakaToday(), config.BOOKING_HORIZON_DAYS);
 const kickoffOf = (r: { day: string; last_start_min: number }) => instant(r.day, r.last_start_min).getTime();
 
 export const CHALLENGE_SPORTS = ['football', 'cricket', 'badminton'] as const;
@@ -254,7 +254,7 @@ export async function open(
   const format = input.format ?? SPORT_FORMATS[sport][0]!;
   if (!SPORT_FORMATS[sport].includes(format)) throw new ApiError('invalid', SIZE_HELP[sport], 'format');
   if (!isDayKey(input.day) || input.day < dhakaToday() || input.day > lastDay())
-    throw new ApiError('invalid', `Pick a day from today to ${DAYS_AHEAD} days ahead.`, 'day');
+    throw new ApiError('invalid', `Pick a day from today to ${config.BOOKING_HORIZON_DAYS} days ahead.`, 'day');
   if (!(input.to > input.from)) throw new ApiError('invalid', 'The end of the time range must be after the start.', 'to');
   if (input.to - input.from < MIN_RANGE) throw new ApiError('invalid', 'Give a time range of at least an hour.', 'to');
   if (input.from >= 1440) throw new ApiError('invalid', 'Start the time range on the day you picked.', 'from');

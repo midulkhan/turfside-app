@@ -8,7 +8,7 @@ import { ScreenHeader } from '@/components/ui/headers';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { toast } from '@/components/ui/toast';
 import { createStyles } from '@/theme/styles';
-import { colors, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 
 /** "Open a challenge" from a turf page: the same form as Games ▸ Host, with that turf already picked. */
 export default function NewChallenge() {
@@ -35,4 +35,4 @@ export default function NewChallenge() {
   );
 }
 
-const styles = createStyles(() => ({ root: { flex: 1, backgroundColor: colors.bg } }));
+const styles = createStyles(() => ({ root: { flex: 1 } }));

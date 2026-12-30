@@ -606,7 +606,7 @@ function TakeBack({ c }: { c: Challenge }) {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1, minWidth: 0, gap: 1 },
   gap2: { gap: space[2] },
   gap3: { gap: space[3] },

@@ -200,7 +200,7 @@ export default function Search() {
 
 const styles = createStyles(() => ({
   sticky: { paddingTop: space[2], paddingBottom: space[2] },
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: gutter, paddingBottom: space[3] },
   areas: { paddingHorizontal: gutter, gap: space[3], paddingTop: space[3], paddingBottom: space[3] },

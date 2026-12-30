@@ -67,6 +67,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { PinDrop } from '@/components/icons/pin-drop';
 import { Alert } from '@/components/ui/dialog';
 import { SlotTicket } from '@/components/ticket/slot-ticket';
+import { Stripes } from '@/components/ui/stripes';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Button } from '@/components/ui/button';
 import { Card, Divider } from '@/components/ui/card';
@@ -481,6 +482,7 @@ export default function VenueScreen() {
 
         {/* Content sheet: rounded top, overlaps the photo and slides over it. */}
         <View style={[styles.body, { paddingHorizontal: edge }]}>
+          <Stripes fill style={styles.stripes} />
           {/* ── Title block ─────────────────────────────────────── */}
           {v ? (
             <Animated.View entering={titleWasMissing ? FadeIn.duration(180) : undefined} style={styles.titleBlock}>
@@ -1288,6 +1290,7 @@ const styles = createStyles(() => ({
     paddingTop: space[6],
     gap: space[4],
   },
+  stripes: { borderTopLeftRadius: SHEET_OVERLAP, borderTopRightRadius: SHEET_OVERLAP },
   titleBlock: { gap: space[2] },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   ratingBox: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },

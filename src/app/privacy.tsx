@@ -286,7 +286,7 @@ export default function Privacy() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   content: { paddingHorizontal: gutter, paddingTop: space[2], gap: space[3] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], minHeight: 64, paddingVertical: space[2] },

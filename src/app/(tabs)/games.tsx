@@ -10,10 +10,10 @@ import { HostOpen } from '@/components/games/host-open';
 import { MyGames } from '@/components/games/my-games';
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
 import { IconButton } from '@/components/ui/icon-button';
-import { PressableScale } from '@/components/ui/pressable-scale';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
+import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { useHasUnread } from '@/features/api/queries';
 import { useLiveMatchFeed } from '@/features/api/realtime';
 import { useFocusPoll, useNeedsAnswer, useRefreshGames } from '@/features/games/hooks';
@@ -21,7 +21,6 @@ import { GAMES_TABS, type GamesTabKey } from '@/features/games/open-games';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { useSession } from '@/features/session/session';
 import type { DayFilter } from '@/lib/games';
-import { haptic } from '@/lib/haptics';
 import { usePullToRefresh } from '@/lib/use-pull-to-refresh';
 import { createStyles } from '@/theme/styles';
 import { colors, gutter, space } from '@/theme/tokens';
@@ -56,7 +55,6 @@ export default function Games() {
   useLiveMatchFeed(front);
 
   const open = (t: GamesTabKey) => {
-    haptic.select();
     scrolled.setPast(false);
     router.setParams({ tab: t });
   };
@@ -76,41 +74,16 @@ export default function Games() {
               onPress={() => requireAuth('Sign in to see your notifications', () => router.push('/notifications'))}
             />
           </View>
-          <View style={styles.tabs} accessibilityRole="tablist">
-            {GAMES_TABS.map((t) => {
-              const on = t === tab;
-              const count = t === 'mine' ? owed.count : 0;
-              return (
-                <PressableScale
-                  key={t}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={count ? `${LABEL[t].full}, ${count} waiting for your answer` : LABEL[t].full}
-                  onPress={() => open(t)}
-                  hitSlop={{ top: 4, bottom: 4 }}
-                  style={styles.tab}>
-                  <Text
-                    variant="bodyStrong"
-                    color={on ? colors.text : colors.textMuted}
-                    style={styles.tabText}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}
-                    maxFontSizeMultiplier={1.1}>
-                    {LABEL[t].short}
-                  </Text>
-                  {count ? (
-                    <View style={styles.badge}>
-                      <Text variant="caption" color={colors.charcoal} style={styles.badgeText} maxFontSizeMultiplier={1.1}>
-                        {count > 9 ? '9+' : count}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {on ? <View style={styles.tabLine} /> : null}
-                </PressableScale>
-              );
-            })}
-          </View>
+          <UnderlineTabs
+            value={tab}
+            onChange={open}
+            items={GAMES_TABS.map((t) => ({
+              key: t,
+              label: LABEL[t].short,
+              hint: t === 'mine' && owed.count ? `${LABEL[t].full}, ${owed.count} waiting for your answer` : LABEL[t].full,
+              badge: t === 'mine' ? owed.count : 0,
+            }))}
+          />
         </View>
       </StickyHeader>
 
@@ -195,15 +168,8 @@ function Page({
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1, minWidth: 0, gap: 2 },
   sticky: { paddingHorizontal: gutter, paddingTop: space[4], gap: space[2] },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  // Underlined like the turf page's tabs: these are pages, not filters.
-  tabs: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: colors.border },
-  tab: { flexShrink: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  tabText: { fontSize: 15, flexShrink: 1 },
-  tabLine: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 3, borderRadius: 2, backgroundColor: colors.lime },
-  badge: { minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontSize: 11, lineHeight: 13, fontFamily: 'Geist_700Bold' },
 }));

@@ -60,7 +60,7 @@ export function rankSuggestions(c: { more: VenueRow[]; other: VenueRow[] }, from
 }
 
 // ── Play there again ─────────────────────────────────────────────────────────────────────
-const AGAIN_TURFS = 5;
+const AGAIN_TURFS = 4;
 const AGAIN_TIMES = 2;
 const AGAIN_DAYS = 7;
 const NEAR_USUAL_MIN = 120;

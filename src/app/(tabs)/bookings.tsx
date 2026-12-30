@@ -406,7 +406,7 @@ function Bookings() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   shrink: { flexShrink: 1, minWidth: 0 },
   header: { paddingHorizontal: gutter, gap: space[4], paddingBottom: space[3] },

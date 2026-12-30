@@ -61,7 +61,7 @@ export function Segmented<T extends string>({
 }
 
 const styles = createStyles(() => ({
-  wrap: { flexDirection: 'row', padding: 2, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, height: 32 },
+  wrap: { flexDirection: 'row', padding: 2, borderRadius: radius.pill, backgroundColor: colors.border, height: 32 },
   wrapLarge: { height: 44 },
   thumb: {
     position: 'absolute',

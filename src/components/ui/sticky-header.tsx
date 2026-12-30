@@ -34,7 +34,7 @@ export function useScrolled(threshold = 6) {
 }
 
 /**
- * Header that stays put while the content scrolls: page-coloured at the top,
+ * Header that stays put while the content scrolls: see-through at the top,
  * white with a hairline once the user scrolls. It also covers the status bar
  * area (pass `safeTop={false}` if the screen already pads for it).
  */
@@ -43,14 +43,14 @@ export function StickyHeader({
   children,
   style,
   safeTop = true,
-  from = colors.bg,
+  from = withAlpha(colors.bg, 0),
   floating,
 }: {
   progress: SharedValue<number>;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   safeTop?: boolean;
-  /** Background at rest (default: the page colour). */
+  /** Background at rest (default: see-through, so the page's stripes run on behind it). */
   from?: string;
   /** Overlay the content (e.g. over a photo) instead of sitting above it. */
   floating?: boolean;

@@ -9,7 +9,7 @@ import { StickyHeader } from '@/components/ui/sticky-header';
 import { Text } from '@/components/ui/text';
 import { useAuthGate } from '@/features/session/auth-gate';
 import { createStyles } from '@/theme/styles';
-import { colors, gutter, space } from '@/theme/tokens';
+import { gutter, space } from '@/theme/tokens';
 
 /**
  * A members-only tab (Bookings, Saved, Profile) seen by a guest: the tab's title and one clear
@@ -50,7 +50,7 @@ export function GuestTab({
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   sticky: { paddingHorizontal: gutter, paddingTop: space[4], paddingBottom: space[3] },
   body: { flexGrow: 1, justifyContent: 'center' },
 }));

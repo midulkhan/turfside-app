@@ -1,13 +1,12 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { router, useScrollToTop } from 'expo-router';
-import { Bell, ChevronDown, MapPin, Menu, Radar, Search } from 'lucide-react-native';
+import { Bell, ChevronDown, MapPin, Radar, Search } from 'lucide-react-native';
 import { useCallback, useMemo, useState, useRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
 import { BannerSlider } from '@/components/explore/banner-slider';
 import { PlayAgain } from '@/components/explore/play-again';
 import { Chip } from '@/components/ui/chip';
-import { SideMenu } from '@/components/navigation/side-menu';
 import { useTabBarSpace } from '@/components/navigation/tab-bar';
 import { SectionTitle } from '@/components/ui/headers';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
@@ -53,7 +52,7 @@ export default function Explore() {
   const unread = useHasUnread(!!user);
   const { requireAuth } = useAuthGate();
   const day = dhakaToday(); // Explore shows today's availability; the turf page picks other days
-  const [sheet, setSheet] = useState<null | 'menu' | 'distance'>(null);
+  const [sheet, setSheet] = useState<null | 'distance'>(null);
   const across = useTurfsAcross();
   const [sport, setSport] = useState<Sport | 'any'>('any');
   const scrolled = useScrolled();
@@ -175,22 +174,29 @@ export default function Explore() {
     <View style={styles.root}>
       <StickyHeader progress={scrolled.progress} style={styles.sticky}>
         <View style={styles.topBar}>
-          <IconButton icon={Menu} label="Menu" size={HEADER_BTN} onPress={() => setSheet('menu')} />
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel={placeSet ? `Playing near ${place.name}. Change location` : 'Set your location'}
             onPress={() => router.push('/locations')}
+            scaleTo={0.98}
             style={styles.place}>
-            <Text variant="caption" color={colors.textMuted} style={styles.placeKicker}>
-              {placeSet ? 'PLAYING NEAR' : 'SEE TURFS NEAR YOU'}
-            </Text>
-            <View style={styles.placeRow}>
-              <Text variant="labelStrong" align="center" style={styles.placeName}>
-                {!placeSet ? 'Set your location' : place.label ? `${place.label} · ${place.name}` : [place.name, place.city].filter(Boolean).join(', ')}
-              </Text>
-              <ChevronDown size={14} color={colors.textMuted} strokeWidth={2.4} />
+            <View style={styles.placeIcon}>
+              <MapPin size={20} color={colors.ink} strokeWidth={2} />
             </View>
-          </Pressable>
+            <View style={styles.placeText}>
+              <Text variant="caption" color={colors.textMuted}>
+                {placeSet ? 'Playing near' : 'See turfs near you'}
+              </Text>
+              <View style={styles.placeRow}>
+                <Text variant="bodyStrong" style={styles.placeName}>
+                  {!placeSet ? 'Set your location' : place.label ? `${place.label} · ${place.name}` : [place.name, place.city].filter(Boolean).join(', ')}
+                </Text>
+                <View style={styles.noShrink}>
+                  <ChevronDown size={16} color={colors.textMuted} strokeWidth={2.4} />
+                </View>
+              </View>
+            </View>
+          </PressableScale>
           <View style={styles.actions}>
             <IconButton
               icon={Bell}
@@ -239,17 +245,27 @@ export default function Explore() {
       />
 
       <DistanceWheel visible={sheet === 'distance'} value={radiusKm} onApply={setRadiusKm} onClose={() => setSheet(null)} />
-      <SideMenu visible={sheet === 'menu'} onClose={() => setSheet(null)} />
     </View>
   );
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   sticky: { paddingBottom: space[2] },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: gutter, paddingTop: space[2] },
-  place: { flex: 1, alignItems: 'center', gap: 1, minHeight: HEADER_BTN, justifyContent: 'center', paddingHorizontal: space[1] },
-  placeKicker: { fontSize: 10.5, lineHeight: 14, letterSpacing: 1.6 },
+  place: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: HEADER_BTN },
+  placeIcon: {
+    width: HEADER_BTN,
+    height: HEADER_BTN,
+    borderRadius: HEADER_BTN / 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noShrink: { flexShrink: 0 },
+  placeText: { flex: 1, minWidth: 0 },
   placeName: { flexShrink: 1 },
   actions: { flexDirection: 'row', gap: space[2] },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },

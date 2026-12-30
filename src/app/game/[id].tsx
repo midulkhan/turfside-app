@@ -521,7 +521,7 @@ function Loading() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   gap2: { gap: space[2] },
   in: { gap: space[3], borderRadius: radius.xl, padding: space[5] },
   more: { gap: space[3], marginTop: space[2] },

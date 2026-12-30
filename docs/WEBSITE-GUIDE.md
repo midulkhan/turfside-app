@@ -143,7 +143,7 @@ These were decided by the owner. The website must behave exactly the same as the
   between players. Each side may share a different number for that game. Never display a number the API didn't return.
 
 ### 3.4.1 Opponent requests without a booking (open challenges)
-- A signed-in captain can ask for an opponent **before booking**: a turf, a day (today to 6 days ahead), a time
+- A signed-in captain can ask for an opponent **before booking**: a turf, a day (today to the end of the booking window, `horizonDays` in `/v1/config`, 60 days), a time
   range (when the team is free: at least an hour, starting on that day, **not tied to the turf's sessions**),
   sport (one of the turf's sports: football, cricket or badminton; left out = football), match size for that sport
   (football 5–11-a-side, cricket 6/7/8/11-a-side, badminton `1-a-side` singles or `2-a-side` doubles; the host's

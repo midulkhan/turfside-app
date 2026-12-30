@@ -127,7 +127,7 @@ function NotificationRow({ n }: { n: NotificationItem }) {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   flex: { flex: 1 },
   // FlashList has no `gap`: each row carries its own spacing.
   list: { paddingHorizontal: gutter, paddingTop: space[2] },

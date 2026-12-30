@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Check, Search } from 'lucide-react-native';
+import { CalendarDays, Check, Search } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
@@ -20,6 +20,7 @@ import {
   usePhoneShare,
 } from '@/components/games/bits';
 import { Button } from '@/components/ui/button';
+import { CalendarModal } from '@/components/ui/calendar';
 import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import { Photo } from '@/components/ui/photo';
@@ -28,6 +29,7 @@ import { Text } from '@/components/ui/text';
 import * as api from '@/features/api/client';
 import { useOpenChallenge, useVenue } from '@/features/api/queries';
 import { ApiError, type Challenge, type MatchLevel, type Sport, type VenueSummary } from '@/features/api/types';
+import { useAppConfig } from '@/features/api/realtime';
 import { useIdempotency, useNow } from '@/features/games/hooks';
 import { useSession } from '@/features/session/session';
 import { gameText, MIN_RANGE, OPEN_AHEAD_MS, RANGES, rangeText, shortDay, sideText, SPORT_SIZES, TIME_STEPS } from '@/lib/games';
@@ -54,6 +56,9 @@ export function HostOpen({ turfId, onOpened }: { turfId?: string; onOpened: (c: 
   const today = dhakaToday(now);
   const [dayPick, setDay] = useState<DayKey | null>(null);
   const day = dayPick && dayPick >= today ? dayPick : today;
+  const [calendar, setCalendar] = useState(false);
+  const later = day > addDays(today, 6);
+  const horizon = useAppConfig().data?.horizonDays ?? 60; // as far ahead as turfs can be booked
   const [from, setFrom] = useState(19 * 60);
   const [to, setTo] = useState(22 * 60);
   const [picked, setPicked] = useState<Turf | null>(null);
@@ -158,7 +163,7 @@ export function HostOpen({ turfId, onOpened }: { turfId?: string; onOpened: (c: 
         )}
       </Block>
 
-      <Block title="2. Pick a day" sub="Up to 7 days ahead.">
+      <Block title="2. Pick a day" sub="Pick one of the next days, or any date from the calendar.">
         <View style={styles.days} accessibilityRole="radiogroup" accessibilityLabel="Day">
           {Array.from({ length: 7 }, (_, i) => addDays(today, i)).map((d) => {
             const on = d === day;
@@ -175,19 +180,46 @@ export function HostOpen({ turfId, onOpened }: { turfId?: string; onOpened: (c: 
                   clear();
                 }}
                 style={[styles.day, on && styles.dayOn]}>
-                <Text variant="caption" color={on ? colors.textOnDark : colors.textMuted}>
-                  {d === today ? 'Today' : weekday(d)}
-                </Text>
-                <Text variant="h3" color={on ? colors.lime : colors.text}>
-                  {dayOfMonth(d)}
-                </Text>
-                <Text variant="caption" color={on ? colors.textOnDark : colors.textMuted}>
-                  {formatDay(d, { year: false }).split(' ')[2]}
-                </Text>
+                <DayText d={d} today={today} on={on} />
               </PressableScale>
             );
           })}
+          {/* The eighth tile: any other date. Once picked, it shows that date. */}
+          <PressableScale
+            scaleTo={0.94}
+            accessibilityRole="button"
+            accessibilityState={{ selected: later }}
+            accessibilityLabel={later ? `${formatDay(day, { year: false })}. Change date` : 'Pick another date from the calendar'}
+            onPress={() => {
+              haptic.select();
+              setCalendar(true);
+            }}
+            style={[styles.day, styles.dayMore, later && styles.dayOn]}>
+            {later ? (
+              <DayText d={day} today={today} on />
+            ) : (
+              <>
+                <CalendarDays size={22} color={colors.text} strokeWidth={1.9} />
+                <Text variant="caption" color={colors.text}>
+                  Calendar
+                </Text>
+              </>
+            )}
+          </PressableScale>
         </View>
+        <CalendarModal
+          visible={calendar}
+          title="Pick a day"
+          value={[day]}
+          min={today}
+          max={addDays(today, horizon)}
+          onConfirm={([d]) => {
+            if (!d) return;
+            setDay(d);
+            clear();
+          }}
+          onClose={() => setCalendar(false)}
+        />
       </Block>
 
       <Block title="3. When can your team play?" sub="When your team is free. Teams see this time, and you book the session you want later.">
@@ -377,6 +409,22 @@ function TurfRow({ v, on, onPress }: { v: Turf; on?: boolean; onPress?: () => vo
   );
 }
 
+function DayText({ d, today, on }: { d: DayKey; today: DayKey; on: boolean }) {
+  return (
+    <>
+      <Text variant="caption" color={on ? colors.textOnDark : colors.textMuted}>
+        {d === today ? 'Today' : weekday(d)}
+      </Text>
+      <Text variant="h3" color={on ? colors.lime : colors.text}>
+        {dayOfMonth(d)}
+      </Text>
+      <Text variant="caption" color={on ? colors.textOnDark : colors.textMuted}>
+        {formatDay(d, { year: false }).split(' ')[2]}
+      </Text>
+    </>
+  );
+}
+
 const styles = createStyles(() => ({
   flex: { flex: 1, minWidth: 0 },
   gap2: { gap: space[2] },
@@ -392,7 +440,8 @@ const styles = createStyles(() => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayOn: { backgroundColor: colors.inverse },
+  dayMore: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong, gap: space[1] },
+  dayOn: { backgroundColor: colors.inverse, borderColor: colors.inverse, gap: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   times: { flexDirection: 'row', gap: space[3] },
   warn: { backgroundColor: colors.warningSoft, borderRadius: radius.md, borderWidth: 1, borderColor: colors.warningLine, padding: space[3] },

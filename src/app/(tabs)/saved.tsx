@@ -98,7 +98,7 @@ function Saved() {
 }
 
 const styles = createStyles(() => ({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1 },
   sticky: { paddingHorizontal: gutter, paddingTop: space[4], paddingBottom: space[3] },
   header: { paddingHorizontal: gutter, gap: space[1], paddingTop: space[2], paddingBottom: space[5] },
   item: { paddingHorizontal: gutter, paddingBottom: space[4] },
