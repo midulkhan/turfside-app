@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { router, useScrollToTop } from 'expo-router';
-import { Bell, ChevronDown, MapPin, Radar, Search } from 'lucide-react-native';
+import { Bell, ChevronDown, MapPin, Route, Search } from 'lucide-react-native';
 import { useCallback, useMemo, useState, useRef } from 'react';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 
@@ -13,7 +13,7 @@ import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { IconButton } from '@/components/ui/icon-button';
 import { END_THRESHOLD, ListLoader } from '@/components/ui/list-loader';
 import { PressableScale } from '@/components/ui/pressable-scale';
-import { DEFAULT_DISTANCE, DistanceWheel } from '@/components/ui/distance-wheel';
+import { DistanceWheel } from '@/components/ui/distance-wheel';
 import { EmptyState, ErrorState } from '@/components/ui/states';
 import { Text } from '@/components/ui/text';
 import { VenueCard } from '@/components/venue/venue-card';
@@ -146,13 +146,18 @@ export default function Explore() {
             Search turfs or areas
           </Text>
         </PressableScale>
-        <IconButton
-          icon={Radar}
-          label={placeSet ? `Distance, within ${radiusKm} km. Change` : 'Set your location to search by distance'}
-          variant={placeSet && radiusKm !== DEFAULT_DISTANCE ? 'lime' : 'light'}
-          size={SEARCH_H}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={placeSet ? `Distance, within ${radiusKm} km. Change` : 'Set your location to search by distance'}
           onPress={() => (placeSet ? setSheet('distance') : router.push('/locations'))}
-        />
+          style={styles.distance}>
+          <Route size={placeSet ? 18 : 22} color="#FFFFFF" strokeWidth={2.2} />
+          {placeSet ? (
+            <Text variant="caption" color="#FFFFFF" style={styles.distanceText} maxFontSizeMultiplier={1.1}>
+              {`${radiusKm} km`}
+            </Text>
+          ) : null}
+        </PressableScale>
       </View>
 
       <PlayAgain signedIn={!!user} />
@@ -271,6 +276,18 @@ const styles = createStyles(() => ({
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' },
   banners: { paddingTop: space[3], paddingBottom: space[4] },
   searchRow: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter },
+  distance: {
+    width: SEARCH_H,
+    height: SEARCH_H,
+    borderRadius: SEARCH_H / 2,
+    backgroundColor: colors.night,
+    borderWidth: 1,
+    borderColor: colors.borderOnDark, // keeps its edge on the dark page
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  distanceText: { fontSize: 10, lineHeight: 12, fontFamily: 'Geist_600SemiBold' },
   sports: { flexDirection: 'row', gap: space[2], paddingHorizontal: gutter, paddingTop: space[4] },
   search: {
     flex: 1,

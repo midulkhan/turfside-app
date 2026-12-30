@@ -14,7 +14,7 @@ import { calendarDay, dhakaToday, formatClock, formatDay, weekday } from '@/lib/
 import { colors, gutter, radius, space } from '@/theme/tokens';
 import { createStyles } from '@/theme/styles';
 
-const CARD_W = 292;
+const CARD_W = 304;
 const MOST = 4;
 
 /** "Today 8 PM", "Fri 5:30 PM": the real date, so a 1 AM session listed under Friday says Saturday. */
@@ -79,7 +79,7 @@ function AgainCard({ item: { venue, lastPlayed, times } }: { item: PlayAgainItem
               onPress={() => open(t)}
               hitSlop={{ top: 6, bottom: 6 }}
               style={styles.time}>
-              <Text variant="labelStrong" style={styles.timeText}>
+              <Text variant="labelStrong" style={styles.timeText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.1}>
                 {`${shortTime(t)}, ${formatTaka(t.price)}`}
               </Text>
             </PressableScale>
@@ -112,13 +112,13 @@ const styles = createStyles(() => ({
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   photo: { width: 44, height: 44, borderRadius: radius.md },
-  // Side by side; a long time and price takes its own line rather than being cut.
-  times: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  // Always two equal buttons in one row; a very long time and price gets slightly smaller letters.
+  times: { flexDirection: 'row', gap: space[2] },
   timeText: { fontSize: 12, lineHeight: 16 },
   time: {
-    flexGrow: 1,
-    minHeight: 32,
-    paddingHorizontal: space[2],
+    flex: 1,
+    height: 32,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.pill,

@@ -1,14 +1,16 @@
 import { router } from 'expo-router';
 import { Briefcase, Check, House, LocateFixed, MapPin, MapPinned, Pencil, Plus, Trash2, X } from 'lucide-react-native';
-import { createElement, useRef } from 'react';
+import { createElement, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { FadeOut, LinearTransition, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { Easing, FadeOut, LinearTransition, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Alert } from '@/components/ui/dialog';
 import { Overline } from '@/components/ui/headers';
 import { IconButton } from '@/components/ui/icon-button';
+import { Shatter } from '@/components/ui/shatter';
 import { StickyHeader, useScrolled } from '@/components/ui/sticky-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -157,9 +159,12 @@ export default function Locations() {
   );
 }
 
-const DELETE_W = 84;
+/** The round button and the gap before it. */
+const DELETE_SIZE = 40;
+const DELETE_W = DELETE_SIZE + space[3];
+const BREAK_MS = 620;
 
-/** A saved place. Tap to use it, the pencil to edit it, swipe left for Delete. */
+/** A saved place. Tap to use it, the pencil to edit it, swipe left for Delete (asks first, then the card breaks into pieces). */
 function PlaceRow({
   p,
   active,
@@ -174,8 +179,37 @@ function PlaceRow({
   onSwipe: (row: SwipeableMethods | null) => void;
 }) {
   const swipe = useRef<SwipeableMethods>(null);
+  const reduce = useReducedMotion();
+  const box = useRef({ w: 0, h: 0 });
+  const [breaking, setBreaking] = useState<{ w: number; h: number } | null>(null);
+  const t = useSharedValue(0);
+  // The card is gone by the time the first half of its pieces are in the air.
+  const cardStyle = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - t.get() * 2.4), transform: [{ scale: 1 - t.get() * 0.04 }] }));
+
+  const destroy = () => {
+    if (reduce) return onDelete();
+    setBreaking(box.current);
+    t.set(
+      withTiming(1, { duration: BREAK_MS, easing: Easing.out(Easing.quad) }, (done) => {
+        if (done) scheduleOnRN(onDelete);
+      }),
+    );
+  };
+  const ask = () =>
+    Alert.alert(`Delete “${p.label}”?`, placeLine(p), [
+      { text: 'No', style: 'cancel', onPress: () => swipe.current?.close() },
+      { text: 'Yes', style: 'destructive', onPress: destroy },
+    ]);
+
   return (
-    <Animated.View layout={LinearTransition.duration(220)} exiting={FadeOut.duration(160)}>
+    <Animated.View
+      layout={LinearTransition.duration(220)}
+      exiting={FadeOut.duration(120)}
+      pointerEvents={breaking ? 'none' : 'auto'}
+      style={breaking ? styles.onTop : undefined}
+      onLayout={(e) => {
+        box.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height };
+      }}>
       <Swipeable
         ref={swipe}
         friction={1.4}
@@ -183,14 +217,14 @@ function PlaceRow({
         overshootRight={false}
         onSwipeableWillOpen={() => onSwipe(swipe.current)}
         containerStyle={styles.swipe}
-        renderRightActions={(progress) => <DeleteAction label={p.label} progress={progress} onPress={onDelete} />}>
-        <View style={[styles.place, active && styles.placeActive]}>
+        renderRightActions={(progress) => <DeleteAction label={p.label} progress={progress} gone={t} onPress={ask} />}>
+        <Animated.View style={[styles.place, active && styles.placeActive, cardStyle]}>
           <Pressable
             accessibilityRole="radio"
             accessibilityState={{ selected: active }}
             accessibilityLabel={`${p.label}, ${placeLine(p)}`}
             accessibilityActions={[{ name: 'delete', label: `Delete ${p.label}` }]}
-            onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && onDelete()}
+            onAccessibilityAction={(e) => e.nativeEvent.actionName === 'delete' && ask()}
             onPress={onChoose}
             style={({ pressed }) => [styles.placeMain, pressed && styles.pressed]}>
             <View style={[styles.icon, active && styles.iconActive]}>
@@ -216,25 +250,24 @@ function PlaceRow({
             style={styles.edit}>
             <Pencil size={18} color={colors.ink} strokeWidth={1.9} />
           </Pressable>
-        </View>
+        </Animated.View>
+        {breaking ? <Shatter progress={t} w={breaking.w} h={breaking.h} /> : null}
       </Swipeable>
     </Animated.View>
   );
 }
 
-/** Its own rounded tile beside the row; it grows in as the row slides away. */
-function DeleteAction({ label, progress, onPress }: { label: string; progress: SharedValue<number>; onPress: () => void }) {
+/** A small round button beside the row; it grows in as the row slides away. */
+function DeleteAction({ label, progress, gone, onPress }: { label: string; progress: SharedValue<number>; gone: SharedValue<number>; onPress: () => void }) {
   const style = useAnimatedStyle(() => {
     const p = Math.min(1, progress.get());
-    return { opacity: p, transform: [{ scale: 0.8 + p * 0.2 }] };
+    const left = Math.max(0, 1 - gone.get() * 4);
+    return { opacity: p * left, transform: [{ scale: (0.6 + p * 0.4) * (0.5 + left * 0.5) }] };
   });
   return (
     <Animated.View style={[styles.deleteWrap, style]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${label}`} onPress={onPress} style={({ pressed }) => [styles.delete, pressed && styles.deletePressed]}>
-        <Trash2 size={20} color={colors.danger} strokeWidth={2} />
-        <Text variant="caption" color={colors.danger} style={styles.deleteText}>
-          Delete
-        </Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${label}`} hitSlop={8} onPress={onPress} style={({ pressed }) => [styles.delete, pressed && styles.deletePressed]}>
+        <Trash2 size={18} color={colors.danger} strokeWidth={2} />
       </Pressable>
     </Animated.View>
   );
@@ -308,10 +341,10 @@ const styles = createStyles(() => ({
     overflow: 'hidden',
   },
   swipe: { overflow: 'visible' }, // the row slides off the page's edge, not into a cut
-  deleteWrap: { width: DELETE_W, paddingLeft: space[2] },
-  delete: { flex: 1, borderRadius: radius.lg, backgroundColor: colors.dangerSoft, alignItems: 'center', justifyContent: 'center', gap: space[1] },
+  onTop: { zIndex: 1 }, // pieces fly over the other rows
+  deleteWrap: { width: DELETE_W, alignItems: 'flex-end', justifyContent: 'center' },
+  delete: { width: DELETE_SIZE, height: DELETE_SIZE, borderRadius: DELETE_SIZE / 2, backgroundColor: colors.dangerSoft, alignItems: 'center', justifyContent: 'center' },
   deletePressed: { opacity: 0.7 },
-  deleteText: { fontFamily: 'Geist_600SemiBold' },
   placeActive: { borderColor: colors.ink, borderWidth: 1.5 },
   placeMain: {
     flex: 1,
