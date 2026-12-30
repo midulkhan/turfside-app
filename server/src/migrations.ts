@@ -85,6 +85,7 @@ import m080 from '../db/migrations/080_reserved_slots.sql';
 import m081 from '../db/migrations/081_swimming_pool.sql';
 import m082 from '../db/migrations/082_refund_policy_hours.sql';
 import m083 from '../db/migrations/083_pool_checkout.sql';
+import m084 from '../db/migrations/084_ops_logs.sql';
 
 const MIGRATIONS: [string, string][] = [
   ['001_init', m001],
@@ -170,6 +171,7 @@ const MIGRATIONS: [string, string][] = [
   ['081_swimming_pool', m081],
   ['082_refund_policy_hours', m082],
   ['083_pool_checkout', m083],
+  ['084_ops_logs', m084],
 ];
 
 /** Reported on /health: 'pending' until migrations have run on this process. */

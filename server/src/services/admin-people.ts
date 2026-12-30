@@ -13,6 +13,7 @@ import { bkashEnabled, isSimulated, refundPayment } from '../lib/bkash';
 import { audit, type AdminAuth } from './admin-auth';
 import { taka, tellOwner, tellPlayer } from './admin-notify';
 import { sessionsChanged } from './live-sessions';
+import { recordOps } from './ops-log';
 import { reviewsCacheKey } from './reviews';
 import { invalidateVenue } from './venues';
 
@@ -164,7 +165,7 @@ async function historyOf(entity: string, id: string) {
 export const bookingsQuery = z.object({
   q: z.string().trim().max(80).optional(),
   status: z.enum(['all', 'upcoming', 'played', 'cancelled', 'unpaid']).default('all'),
-  source: z.enum(['app', 'link', 'walkin']).optional(),
+  source: z.enum(['app', 'web', 'link', 'walkin']).optional(),
   venueId: z.string().max(40).optional(),
   userId: z.string().uuid().optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -328,6 +329,37 @@ const PAYMENT_LIST = `
     join venues v on v.id = b.venue_id
     left join users u on u.id = p.user_id`;
 
+export const paymentsQuery = z.object({
+  q: z.string().trim().max(80).optional(),
+  /** paid = money received (also if it was given back later); failed = refused, stopped or run out. */
+  state: z.enum(['all', 'paid', 'failed', 'open', 'refunds']).default('all'),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  ...page,
+});
+const PAY_STATE = {
+  all: null,
+  paid: ['completed', 'refund_required', 'refunded'],
+  failed: ['failed', 'cancelled'],
+  open: ['initiated', 'pending'],
+  refunds: ['refund_required', 'refunded'],
+};
+/** Every payment players started in the app or on the website, newest first. Days are Dhaka's. */
+export async function listPayments(f: z.infer<typeof paymentsQuery>) {
+  const digits = phoneOf(f.q);
+  const rows = await q<PaymentRow>(
+    `${PAYMENT_LIST}
+      where ($1::text is null or b.code ilike $1 or v.name ilike $1 or u.name ilike $1 or p.trx_id ilike $1 or p.invoice ilike $1 or p.id::text ilike $1
+             or ($2::text is not null and u.phone like $2))
+        and ($3::text[] is null or p.status = any($3))
+        and ($4::date is null or p.created_at >= $4::date::timestamp at time zone 'Asia/Dhaka')
+        and ($5::date is null or p.created_at < ($5::date + 1)::timestamp at time zone 'Asia/Dhaka')
+      order by p.created_at desc, p.id limit $6 offset $7`,
+    [likeOf(f.q), digits ? `%${digits}%` : null, PAY_STATE[f.state], f.from ?? null, f.to ?? null, f.size, (f.page - 1) * f.size],
+  );
+  return { items: rows.map(paymentItem), total: num(rows[0]?.total), page: f.page, size: f.size };
+}
+
 export const refundsQuery = z.object({ state: z.enum(['waiting', 'done']).default('waiting'), ...page });
 
 export async function listRefunds(f: z.infer<typeof refundsQuery>) {
@@ -381,6 +413,8 @@ export async function refund(by: AdminAuth, id: string, input: z.infer<typeof re
     throw new ApiError('conflict', 'This payment doesn’t need a refund.');
   }
   const amount = num(p.refund_amount ?? p.amount);
+  const log = (level: 'info' | 'error', code: string, message: string, trxId?: string | null) =>
+    recordOps({ kind: 'payment', level, source: 'admin', code, message, paymentId: id, bookingId: p.booking_id, amount, userId: p.user_id ?? undefined, details: { trxId } });
   const release = () => q("update payments set refund_method = null where id = $1 and status = 'refund_required'", [id]);
   if (amount !== input.expectedAmount) {
     await release();
@@ -404,11 +438,13 @@ export async function refund(by: AdminAuth, id: string, input: z.infer<typeof re
         res = await refundPayment({ paymentID: p.provider_payment_id, trxID: p.trx_id, amountPoisha: amount, reason: input.note || 'Booking cancelled' });
       } catch (e) {
         // No answer: bKash may or may not have sent it. Keep the claim so nobody sends it again blind.
+        log('error', 'refund_unknown', 'A refund was asked for and bKash didn’t answer. Check the bKash panel.');
         await audit(actorId(by), 'payment.refund_unknown', 'payment', id, { amount, error: (e as Error).message });
         throw new ApiError('payment_failed', 'bKash didn’t answer. Check the bKash merchant panel before trying again.');
       }
       if (res.statusCode !== '0000' || !res.refundTrxID) {
         await release();
+        log('error', 'refund_failed', `bKash refused a refund: ${res.statusMessage || 'no reason given'}`);
         await audit(actorId(by), 'payment.refund_failed', 'payment', id, { amount, bkash: res.statusMessage });
         throw new ApiError('payment_failed', `bKash said no: ${res.statusMessage || 'refund refused'}.`);
       }
@@ -432,6 +468,7 @@ export async function refund(by: AdminAuth, id: string, input: z.infer<typeof re
     return true;
   });
   if (!done) throw new ApiError('conflict', 'This payment is already refunded.');
+  log('info', 'refunded', input.method === 'bkash' ? 'Refund sent by bKash' : 'Refund sent by hand', reference);
   await audit(actorId(by), 'payment.refund', 'payment', id, { amount, method: input.method, reference, bookingId: p.booking_id });
   await audit(actorId(by), 'payment.refund', 'booking', p.booking_id, { amount, method: input.method });
   // The app notification was written with the refund; this is the email.

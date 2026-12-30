@@ -10,6 +10,28 @@ import { HOLDING, expireUnpaid } from './matches';
 import { expireChallenges } from './challenges';
 import { refreshDays } from './venues';
 import { sendBookingEmails } from './booking-emails';
+import { recordOps, type OpsLevel } from './ops-log';
+
+/** One line in the team's system logs (kept 48 hours) for something that happened to a payment. */
+const logPayment = (
+  p: { id: string; amount?: number; booking_id?: string | null; user_id?: string | null; invoice?: string },
+  level: OpsLevel,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+) =>
+  recordOps({
+    kind: 'payment',
+    level,
+    source: 'server',
+    code,
+    message,
+    paymentId: p.id,
+    bookingId: p.booking_id,
+    amount: p.amount == null ? undefined : Number(p.amount),
+    userId: p.user_id ?? undefined,
+    details: { invoice: p.invoice, ...details },
+  });
 
 /** Which turf-days an order (or a single booking) covers, for refreshing the slot cache after a change. */
 async function daysOf(orderId: string | null, bookingId?: string) {
@@ -203,8 +225,10 @@ async function openCheckout(payment: PaymentRow, userId: string, returnUrl: stri
       "update payments set provider_payment_id = $2, status = 'pending', last_response = jsonb_build_object('bkashURL', $3::text, 'returnUrl', $4::text), updated_at = now() where id = $1",
       [payment.id, paymentID, bkashURL, safeReturnUrl(returnUrl)],
     );
+    logPayment(payment, 'info', 'started', 'bKash checkout opened');
     return { paymentId: payment.id, checkoutUrl: bkashURL };
   } catch (e) {
+    logPayment(payment, 'error', 'not_opened', `bKash checkout didn’t open: ${(e as Error).message}`);
     await q("update payments set status = 'failed', updated_at = now() where id = $1", [payment.id]);
     await onFail();
     throw e;
@@ -353,11 +377,13 @@ export async function finalize(paymentId: string): Promise<Finalized> {
   if (!ok) {
     if (result.transactionStatus !== 'Completed') return { status: 'pending', check: unpaid ? 'unpaid' : 'unknown' };
     // bKash took money but the amount or invoice doesn't match ours: keep it open for a person to check.
-    await q(
+    const first = await q(
       `insert into audit_log(action, entity, entity_id, data) select 'payment.mismatch', 'payment', $1, $2
-        where not exists (select 1 from audit_log where action = 'payment.mismatch' and entity_id = $1)`,
+        where not exists (select 1 from audit_log where action = 'payment.mismatch' and entity_id = $1) returning id`,
       [p.id, JSON.stringify({ trxID: result.trxID, amount: result.amount, invoice: result.merchantInvoiceNumber })],
     );
+    if (first.length)
+      logPayment(p, 'error', 'mismatch', 'bKash took money, but the amount or invoice doesn’t match ours. Check it by hand.', { trxId: result.trxID, bkashAmount: result.amount });
     return { status: 'pending', check: 'unknown' };
   }
 
@@ -431,6 +457,11 @@ export async function finalize(paymentId: string): Promise<Finalized> {
     }
     return { status: confirmed ? 'confirmed' : 'refund_required', bookingId: p.booking_id, days: slots.map((x) => [x.venue_id, x.day] as const), fresh: confirmed };
   });
+  // `days` is only there when this call settled it, so each payment is logged once.
+  if ('days' in out) {
+    if (out.status === 'confirmed') logPayment(p, 'info', 'paid', 'Payment received, booking confirmed', { trxId: result.trxID });
+    else logPayment(p, 'error', 'paid_too_late', 'Paid, but the slot was already gone. A refund is due.', { trxId: result.trxID });
+  }
   if ('days' in out && out.days) await refreshDays(out.days.map(([venueId, day]) => ({ venueId, day })));
   // Confirmation emails (player + turf owner): only from the call that confirmed it, in the background.
   if ('fresh' in out && out.fresh) void sendBookingEmails(p.id);
@@ -454,7 +485,7 @@ export async function closeUnpaid(paymentId: string, status: 'cancel' | 'failure
 /** Close a payment known to be unpaid (see closeUnpaid) and free the slot again for a retry. */
 async function abandon(paymentId: string, status: 'cancelled' | 'failed') {
   const touched = await tx(async (c) => {
-    const p = (await c.query<{ booking_id: string; order_id: string | null; status: string; kind: string }>('select booking_id, order_id, status, kind from payments where id = $1 for update', [paymentId])).rows[0];
+    const p = (await c.query<{ booking_id: string; order_id: string | null; status: string; kind: string; amount: number; user_id: string | null; invoice: string }>('select booking_id, order_id, status, kind, amount, user_id, invoice from payments where id = $1 for update', [paymentId])).rows[0];
     if (!p || p.status !== 'pending') return null;
     await c.query('update payments set status = $2, updated_at = now() where id = $1', [paymentId, status]);
     if (p.kind === 'share') return null; // the spot stays reserved until its own deadline
@@ -466,7 +497,10 @@ async function abandon(paymentId: string, status: 'cancelled' | 'failed') {
     }
     return p;
   });
-  if (touched) await refreshDays(await daysOf(touched.order_id, touched.booking_id));
+  if (touched) {
+    logPayment({ id: paymentId, ...touched }, 'warn', status, status === 'cancelled' ? 'The player stopped at bKash without paying' : 'bKash refused the payment');
+    await refreshDays(await daysOf(touched.order_id, touched.booking_id));
+  }
 }
 
 export async function paymentStatus(userId: string, paymentId: string) {
@@ -485,8 +519,8 @@ export async function paymentStatus(userId: string, paymentId: string) {
 
 /** Scheduled job: settle pending payments whose callback was missed, and release expired holds. */
 export async function reconcile() {
-  const pending = await q<{ id: string; expired: boolean; booking_id: string; order_id: string | null; kind: string }>(
-    `select p.id, p.kind, p.booking_id, p.order_id,
+  const pending = await q<{ id: string; expired: boolean; booking_id: string; order_id: string | null; kind: string; amount: number; user_id: string | null; invoice: string }>(
+    `select p.id, p.kind, p.booking_id, p.order_id, p.amount, p.user_id, p.invoice,
             case when p.kind = 'share' then p.created_at < now() - interval '20 minutes'
                  else coalesce(o.hold_expires_at, b.hold_expires_at) < now() - interval '2 minutes' end as expired
        from payments p join bookings b on b.id = p.booking_id left join orders o on o.id = p.order_id
@@ -501,21 +535,23 @@ export async function reconcile() {
       // bKash couldn't say (or said something odd): the money may have been taken, so the payment
       // stays pending and is asked again on later runs (oldest-checked first); a late success is
       // confirmed if the slots are still free, else refunded. The slots are let go meanwhile.
-      await tx(async (c) => {
+      const firstTime = await tx(async (c) => {
         await c.query('update payments set updated_at = now() where id = $1', [p.id]);
-        await c.query(
+        const noted = await c.query(
           `insert into audit_log(action, entity, entity_id, data) select 'payment.unresolved', 'payment', $1, '{}'::jsonb
-            where not exists (select 1 from audit_log where action = 'payment.unresolved' and entity_id = $1)`,
+            where not exists (select 1 from audit_log where action = 'payment.unresolved' and entity_id = $1) returning id`,
           [p.id],
         );
-        if (p.kind === 'share') return;
+        if (p.kind === 'share') return noted.rowCount;
         if (p.order_id) {
           await c.query("update orders set status = 'expired' where id = $1 and status = 'pending'", [p.order_id]);
           await c.query("update bookings set status = 'expired' where order_id = $1 and status = 'pending'", [p.order_id]);
         } else {
           await c.query("update bookings set status = 'expired' where id = $1 and status = 'pending'", [p.booking_id]);
         }
+        return noted.rowCount;
       });
+      if (firstTime) logPayment(p, 'error', 'unknown', 'bKash can’t say whether this was paid. We keep asking; the slot was let go.');
       if (p.kind !== 'share') await refreshDays(await daysOf(p.order_id, p.booking_id));
     } else if (p.kind === 'share') {
       await q("update payments set status = 'failed', updated_at = now() where id = $1 and status = 'pending'", [p.id]);
@@ -529,6 +565,7 @@ export async function reconcile() {
           await c.query("update bookings set status = 'expired' where id = $1 and status = 'pending'", [p.booking_id]);
         }
       });
+      logPayment(p, 'warn', 'expired', 'The time to pay ran out and nothing was paid');
       await refreshDays(await daysOf(p.order_id, p.booking_id));
     }
   }

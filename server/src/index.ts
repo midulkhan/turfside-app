@@ -11,6 +11,22 @@ import { invalidateVenue } from './services/venues';
 import { sendWalkinReminders } from './services/walkin-reminders';
 import { runAccountJobs } from './services/account-grace';
 import * as media from './services/media';
+import { flushOps, purgeOps, recordOps, startOps } from './services/ops-log';
+
+/**
+ * A crash of the server itself: note it in the system logs, then stop as Node would anyway (Passenger
+ * starts a fresh process). Never waits more than 2 seconds for the note to be written.
+ */
+const crash = (what: string) => (e: unknown) => {
+  console.error(what, e);
+  const err = e instanceof Error ? e : new Error(String(e));
+  recordOps({ kind: 'crash', level: 'error', source: 'server', code: what, message: err.message || err.name, details: { stack: err.stack } });
+  const quit = () => process.exit(1);
+  setTimeout(quit, 2000);
+  void flushOps(true).then(quit, quit);
+};
+process.on('uncaughtException', crash('uncaughtException'));
+process.on('unhandledRejection', crash('unhandledRejection'));
 
 async function main() {
   const app = await buildApp();
@@ -29,6 +45,13 @@ async function main() {
     // New photo uploads are optimized in the background; replaced photos' old files deleted a day on.
     // (Live only: tests run the job themselves, and a test storage server is too slow for it in the background.)
     if (isProd) setInterval(() => void media.optimizeNew(5).then(() => media.deleteMoved()).catch((e) => app.log.warn(e, 'media jobs failed')), 2 * 60_000).unref();
+  }
+
+  // System logs (services/ops-log): written in the background, deleted after 48 hours. The reliable
+  // clean-up is pg_cron; this one covers databases without it.
+  if (config.DATABASE_URL) {
+    startOps();
+    setInterval(() => void purgeOps(), 30 * 60_000).unref();
   }
 
   await app.listen({ port: config.PORT, host: '0.0.0.0' });
@@ -61,6 +84,7 @@ async function main() {
 
   const stop = async () => {
     await app.close().catch(() => {});
+    await flushOps(true).catch(() => {});
     await closeDb().catch(() => {});
     process.exit(0);
   };

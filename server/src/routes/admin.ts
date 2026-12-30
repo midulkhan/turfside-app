@@ -16,6 +16,9 @@
  *   PATCH /v1/admin/team/:id                          owner: { name?, role?, disabled? }
  *   GET  /v1/admin/audit?before&adminId&limit         owner: admin activity, newest first
  *   GET  /v1/admin/stats                              counts for the overview (players, partners, turfs, bookings, money, refunds, reports)
+ *   GET  /v1/admin/insights?from&to                   the business between two Dhaka days (left out = all time): money, bookings, payments, players, top turfs, busiest hours, day by day
+ *   GET  /v1/admin/logs?kind&level&source&hours&q&before&limit   owner: system logs of the last 48 hours, newest first
+ *   GET  /v1/admin/logs/summary?hours                 owner: failure rate, crashes, payments, most common problems
  *   GET  /v1/admin/settings · PATCH (owner)            { turfApproval }: new turfs wait for approval before going live
  *   GET  /v1/admin/venues?state&q&ownerId&page&size   turfs (state: live, waiting, held, draft, removed)
  *   GET  /v1/admin/venues/:id                         one turf, its owner, bookings and admin history
@@ -54,6 +57,7 @@
  *   POST /v1/admin/platform-offers/image { contentType, size }   presigned upload for a card image
  *   GET  /v1/admin/gateways                           payment gateway settings (secrets never returned, only set/last 4)
  *   PUT  /v1/admin/gateways/:id                       owner: { enabled?, mode?, values?, clear? }
+ *   GET  /v1/admin/payments?q&state&from&to&page&size  every payment players started
  *   GET  /v1/admin/refunds?state&page&size            payments to give back (waiting) and given back (done)
  *   POST /v1/admin/refunds/:paymentId                 { method: bkash | manual, expectedAmount, reference?, note?, confirmStuck? }
  */
@@ -77,6 +81,8 @@ import * as turfs from '../services/admin-turfs';
 import { taka, tellOwner } from '../services/admin-notify';
 import * as media from '../services/media';
 import * as terms from '../services/partner-terms';
+import * as insights from '../services/admin-insights';
+import * as ops from '../services/ops-log';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -185,6 +191,11 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
       return { ...s, paidThisWeek: null, money: { ...s.money, commission: null, paidInApp: null, registrationFees: null, paidToPartners: null } };
     return s;
   });
+  // The business over any dates, next to the same length of time before. Support sees counts, not money.
+  app.get('/v1/admin/insights', R(), async (req) => insights.insights(parse(insights.insightsQuery, req.query), req.admin!.role !== 'support'));
+  // System logs (failed requests, payments, crashes; kept 48 hours): owners only, they hold error details.
+  app.get('/v1/admin/logs', R('owner'), async (req) => ops.listLogs(parse(ops.logsQuery, req.query)));
+  app.get('/v1/admin/logs/summary', R('owner'), async (req) => ops.logsSummary(parse(ops.logsSummaryQuery, req.query)));
   app.get('/v1/admin/settings', R(), async () => turfs.getSettings());
   app.patch('/v1/admin/settings', W('owner'), async (req) => turfs.setSettings(req.admin!, parse(turfs.settingsInput, req.body)));
 
@@ -278,6 +289,7 @@ export function registerAdminRoutes(app: FastifyInstance, { parse }: { parse: Pa
   app.post('/v1/admin/platform-offers/:id/off', W(...M), async (req) => platformOffers.setActive(req.admin!, id(req), false));
   app.get('/v1/admin/gateways', R(...M), async () => gateways.listGateways());
   app.put('/v1/admin/gateways/:id', W('owner'), async (req) => gateways.saveGateway(req.admin!, parse(z.object({ id: z.string().max(20) }), req.params).id, parse(gateways.gatewayInput, req.body)));
+  app.get('/v1/admin/payments', R(...M), async (req) => people.listPayments(parse(people.paymentsQuery, req.query)));
   app.get('/v1/admin/refunds', R(...M), async (req) => people.listRefunds(parse(people.refundsQuery, req.query)));
   app.post('/v1/admin/refunds/:id', W(...M), async (req) => people.refund(req.admin!, id(req), parse(people.refundInput, req.body)));
 

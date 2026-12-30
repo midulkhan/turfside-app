@@ -1,6 +1,7 @@
 import { cacheGet, cacheSet } from '../cache';
 import { config } from '../config';
 import { ApiError } from '../errors';
+import { recordOps } from '../services/ops-log';
 
 /**
  * bKash Tokenized Checkout client.
@@ -28,13 +29,25 @@ function base() {
 }
 
 async function call<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
-  const res = await fetch(`${base()}${path}`, {
+  const url = `${base()}${path}`;
+  const from = Date.now();
+  // Trouble with bKash goes to the team's system logs: the call, its answer code and words, how long it
+  // took. Never the request itself (it carries our keys).
+  const trouble = (message: string, level: 'warn' | 'error', status?: number, code?: string) =>
+    recordOps({ kind: 'payment', level, source: 'bkash', method: 'POST', route: `bKash ${path}`, status, code: code || 'bkash_error', message, ms: Date.now() - from });
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
+  }).catch((e: Error) => {
+    trouble(e.name === 'TimeoutError' ? 'bKash didn’t answer within 15 seconds' : `Couldn’t reach bKash: ${e.message}`, 'error', undefined, 'no_answer');
+    throw e;
   });
   const json = (await res.json().catch(() => ({}))) as T;
+  const said = json as { statusCode?: string; statusMessage?: string } | null;
+  if (!res.ok) trouble(said?.statusMessage || `bKash answered ${res.status}`, 'error', res.status, said?.statusCode);
+  else if (said?.statusCode && said.statusCode !== '0000') trouble(said.statusMessage || 'bKash said no', 'warn', res.status, said.statusCode);
   // No promise about charges here: this also runs after the player approved on bKash (execute/status).
   if (!res.ok) throw new ApiError('payment_failed', 'bKash isn’t answering right now. Try again in a minute.');
   return json;

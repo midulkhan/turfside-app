@@ -264,6 +264,7 @@ export async function overview() {
        (select count(*) from venues where status not in ('published', 'suspended')) turfs_unpublished,
        (select count(*) from venues) turfs_all,
        (select count(*) from reviews where hidden_at is null) reviews,
+       (select round(avg(rating), 1) from reviews where hidden_at is null) rating,
        (select count(*) from reviews where hidden_at is not null) reviews_removed,
        (select count(*) from player_requests) squads,
        (select count(*) from player_requests r join bookings b on b.id = r.booking_id
@@ -281,7 +282,7 @@ export async function overview() {
     paidToPartners: { month: n('payouts_month'), allTime: n('payouts_all') },
     totals: {
       turfs: { all: n('turfs_all'), live: n('turfs_live'), unpublished: n('turfs_unpublished'), removed: n('turfs_removed') },
-      reviews: { visible: n('reviews'), removed: n('reviews_removed'), reportedEver: n('reports_all') },
+      reviews: { visible: n('reviews'), removed: n('reviews_removed'), reportedEver: n('reports_all'), rating: r?.rating == null ? null : n('rating') },
       squads: { all: n('squads'), lookingNow: n('squads_open') },
       bookings: { done: n('bookings_all'), cancelled: n('bookings_cancelled') },
       playersBlocked: n('players_blocked'),

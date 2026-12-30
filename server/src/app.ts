@@ -63,6 +63,7 @@ import * as pools from './services/pools';
 import { allVenueRows, availabilityFor, daySlots, detail, getVenueRow, getVenueRowCached, haversineKm, photoUrl, refLabel, searchMatch, shareUrl, summary, venueSports } from './services/venues';
 import { PAGE_CSP, turfCard, turfPage, venueByCode } from './services/turf-link';
 import { matchCard, matchPage } from './services/match-link';
+import { crashInput, noteError, noteRequest, reportCrash } from './services/ops-log';
 
 // Partner inbox news goes out as pushes too (the TurfSides Partner app).
 addPushSource(pushOwnerNews);
@@ -206,6 +207,9 @@ export async function buildApp() {
       if (req.method !== 'GET' && reply.statusCode < 400) void kickPush();
     });
 
+  // Failed requests go to the system logs (kept 48 hours; written in the background, after the answer).
+  app.addHook('onResponse', async (req, reply) => noteRequest(req, reply));
+
   await app.register(helmet, {
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
     crossOriginResourcePolicy: { policy: 'cross-origin' }, // images are loaded by the app
@@ -224,6 +228,7 @@ export async function buildApp() {
   };
 
   app.setErrorHandler((err, req, reply) => {
+    noteError(req, err);
     if (err instanceof ApiError) return reply.status(err.status).send({ error: { code: err.code, message: err.message, ...(err.field ? { field: err.field } : {}) } });
     const status = (err as { statusCode?: number }).statusCode;
     if (status === 429) return reply.status(429).send({ error: { code: 'rate_limited', message: 'Too many requests. Slow down a little.' } });
@@ -1407,6 +1412,13 @@ export async function buildApp() {
     // A few turfs whose Google Maps link couldn't be read yet (in the background; never blocks the job).
     void owner.relocateFromLinks(5).catch(() => undefined);
     return out;
+  });
+
+  // Crash reports from the apps and websites, for the team's system logs. No account needed (a crash can
+  // happen before sign-in), so nothing in it is trusted: it is cut to size and only ever shown as text.
+  app.post('/v1/crash-reports', { config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: perSession } } }, async (req) => {
+    reportCrash(req, parse(crashInput, req.body));
+    return { ok: true };
   });
 
   app.get('/v1/config', async () => ({
